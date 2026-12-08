@@ -1,0 +1,206 @@
+package com.c11.cartool.rec;
+
+/**
+ * QCarCam 原生接口（[v0.3.38] JNI 框架层）。
+ *
+ * <h3>状态说明</h3>
+ * 本类只定义<b>接口与调用流程</b>。核心参数（input 表、buffer 数量、格式枚举）
+ * 需实机标定，标记为 {@code ⚠待标定}。
+ *
+ * <h3>为什么用 JNI 而不是外部 ELF</h3>
+ * 现有 {@code QCarCamEngine} 通过 ProcessBuilder 调 cam_probe/xp_capture 跑批处理：
+ * <ul>
+ *   <li>无法拿实时帧流（只能录完再读文件）</li>
+ *   <li>无法在录制中做运动检测 / 异常判定</li>
+ *   <li>每次启动进程开销大</li>
+ * </ul>
+ * JNI 直调 {@code libais_client.so} 可拿到回调式帧流，CPU 占用更低（共享内存零拷贝）。
+ *
+ * <h3>调用流程</h3>
+ * <pre>
+ * initialize()         初始化 AIS
+ * queryInputs()        查询可用 input 表        ⚠ 返回值语义待标定
+ * open(inputId)        打开指定摄像头
+ * setBuffers(count)    设置帧缓冲数量           ⚠ 数量待标定
+ * start()              开始采集
+ *   → onFrame(...)     帧回调（持续）
+ * stop()               停止采集
+ * close()              关闭
+ * uninitialize()       释放
+ * </pre>
+ *
+ * <h3>安全</h3>
+ * 所有 native 调用包 try/catch；库缺失时 {@link #isAvailable()} 返回 false，
+ * 上层自动降级到 ProcessBuilder 方案。
+ */
+public final class QCarCamJni {
+
+    private static final String TAG = "QCarCamJni";
+
+    /** 库是否加载成功 */
+    private static volatile boolean sLoaded = false;
+    /** 加载失败原因 */
+    private static volatile String sLoadError = "";
+
+    static {
+        try {
+            System.loadLibrary("qccamjni");
+            sLoaded = true;
+        } catch (Throwable t) {
+            sLoadError = String.valueOf(t);
+            sLoaded = false;
+            android.util.Log.w(TAG, "qccamjni 加载失败（将降级到外部工具方案）: " + sLoadError);
+        }
+    }
+
+    /** 原生库是否可用 */
+    public static boolean isAvailable() { return sLoaded; }
+
+    public static String loadError() { return sLoadError; }
+
+    // ══════════════════════════════════════════════════════════
+    // 帧回调
+    // ══════════════════════════════════════════════════════════
+
+    /**
+     * 帧回调接口。
+     * <p>回调在 native 采集线程，实现方需自行切线程处理 UI。</p>
+     */
+    public interface FrameCallback {
+        /**
+         * @param inputId   摄像头 input 编号
+         * @param data      帧数据（UYVY 原始格式）⚠ 格式待标定
+         * @param width     宽
+         * @param height    高
+         * @param stride    行跨度（字节）
+         * @param timestampNanos 采集时间戳（纳秒）
+         * @param frameSeq  帧序号（递增）
+         */
+        void onFrame(int inputId, byte[] data, int width, int height,
+                     int stride, long timestampNanos, long frameSeq);
+    }
+
+    /** 错误回调 */
+    public interface ErrorCallback {
+        void onError(int code, String message);
+    }
+
+    private static volatile FrameCallback sFrameCb = null;
+    private static volatile ErrorCallback sErrorCb = null;
+
+    public static void setCallbacks(FrameCallback frameCb, ErrorCallback errorCb) {
+        sFrameCb = frameCb;
+        sErrorCb = errorCb;
+    }
+
+    /** 由 native 层调用（勿直接调用） */
+    static void dispatchFrame(int inputId, byte[] data, int width, int height,
+                              int stride, long tsNanos, long seq) {
+        FrameCallback cb = sFrameCb;
+        if (cb != null) {
+            try {
+                cb.onFrame(inputId, data, width, height, stride, tsNanos, seq);
+            } catch (Throwable t) {
+                android.util.Log.w(TAG, "帧回调异常: " + t);
+            }
+        }
+    }
+
+    /** 由 native 层调用（勿直接调用） */
+    static void dispatchError(int code, String msg) {
+        ErrorCallback cb = sErrorCb;
+        if (cb != null) {
+            try {
+                cb.onError(code, msg);
+            } catch (Throwable t) {
+                android.util.Log.w(TAG, "错误回调异常: " + t);
+            }
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // 生命周期（native 实现）
+    // ══════════════════════════════════════════════════════════
+
+    /**
+     * 初始化 AIS。
+     * @param libDir 含 libais_client.so / libuhab.so 的目录（dlopen 用）
+     * @return 0=成功，负数=失败
+     */
+    public static native int initialize(String libDir);
+
+    /**
+     * 查询可用 input 表。
+     * @return 每项 3 个 int：[inputId, 类型, 状态]  ⚠ 语义待标定
+     */
+    public static native int[] queryInputs();
+
+    /**
+     * 打开摄像头。
+     * @param inputId input 编号（从 queryInputs 获取）  ⚠ 具体编号待标定
+     * @return 0=成功
+     */
+    public static native int open(int inputId);
+
+    /**
+     * 设置帧缓冲。
+     * @param bufferCount 缓冲数量  ⚠ 建议 4~8，待实机标定
+     * @return 0=成功
+     */
+    public static native int setBuffers(int bufferCount);
+
+    /** 开始采集（帧通过 dispatchFrame 回调） */
+    public static native int start();
+
+    /** 停止采集 */
+    public static native int stop();
+
+    /** 关闭当前摄像头 */
+    public static native int close();
+
+    /** 释放 AIS */
+    public static native int uninitialize();
+
+    /** 获取最近一次错误码 */
+    public static native int lastError();
+
+    // ══════════════════════════════════════════════════════════
+    // 高层封装：安全调用（自动处理未加载/异常）
+    // ══════════════════════════════════════════════════════════
+
+    /** 完整启动流程（安全版）。返回 true=已开始采集 */
+    public static boolean safeStart(String libDir, int inputId, int bufferCount) {
+        if (!sLoaded) return false;
+        try {
+            int r = initialize(libDir);
+            if (r != 0) { android.util.Log.w(TAG, "initialize 失败: " + r); return false; }
+
+            r = open(inputId);
+            if (r != 0) { android.util.Log.w(TAG, "open(" + inputId + ") 失败: " + r);
+                uninitialize(); return false; }
+
+            r = setBuffers(bufferCount);
+            if (r != 0) { android.util.Log.w(TAG, "setBuffers 失败: " + r);
+                close(); uninitialize(); return false; }
+
+            r = start();
+            if (r != 0) { android.util.Log.w(TAG, "start 失败: " + r);
+                close(); uninitialize(); return false; }
+
+            return true;
+        } catch (Throwable t) {
+            android.util.Log.w(TAG, "safeStart 异常: " + t);
+            return false;
+        }
+    }
+
+    /** 完整停止流程（安全版） */
+    public static void safeStop() {
+        if (!sLoaded) return;
+        try { stop(); } catch (Throwable ignored) { }
+        try { close(); } catch (Throwable ignored) { }
+        try { uninitialize(); } catch (Throwable ignored) { }
+    }
+
+    private QCarCamJni() { }
+}

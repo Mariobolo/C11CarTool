@@ -24,3 +24,7 @@ Thumbs.db
 /RELEASE-v*.md
 /THEME-AUDIT.md
 /WORKLOG.md
+
+# CMake build artifacts
+.cxx/
+**/.cxx/

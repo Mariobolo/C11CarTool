@@ -1,0 +1,381 @@
+/*
+ * QCarCam JNI 实现骨架 [v0.3.38]
+ *
+ * 设计要点：
+ *  1. 全部通过 dlopen/dlsym 动态加载 libais_client.so，不产生编译期依赖
+ *     → 即使车机没有该库也能正常编译与安装（运行时降级）
+ *  2. 所有 AIS 调用做空指针检查，任何一步失败返回负错误码
+ *  3. 帧回调通过 JNI 调用 Java 层 dispatchFrame
+ *
+ * ⚠ 待实机标定项（已在代码中标注 TODO-CALIBRATE）：
+ *   - AIS 结构体字段布局（ais_s_param / ais_s_buffers）
+ *   - input 表返回格式与语义
+ *   - 帧格式（UYVY / NV12）与 stride 计算
+ *   - buffer 数量与内存类型
+ */
+
+#include <jni.h>
+#include <android/log.h>
+#include <dlfcn.h>
+#include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
+#include <time.h>
+
+#define LOG_TAG "QCarCamJni"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  LOG_TAG, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN,  LOG_TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+/* ══════════════════════════════════════════════════════════
+ * 错误码
+ * ══════════════════════════════════════════════════════════ */
+#define QC_OK               0
+#define QC_ERR_NOT_LOADED  -1
+#define QC_ERR_NOT_INIT    -2
+#define QC_ERR_NO_SYMBOL   -3
+#define QC_ERR_CALL_FAIL   -4
+#define QC_ERR_STATE       -5
+
+/* ══════════════════════════════════════════════════════════
+ * AIS 函数指针类型（⚠ 签名待实机标定，此处按 qcarcam_* 通用约定声明）
+ * ══════════════════════════════════════════════════════════ */
+typedef int (*fn_qcarcam_initialize)(void);
+typedef int (*fn_qcarcam_uninitialize)(void);
+typedef int (*fn_qcarcam_open)(int input_id);
+typedef int (*fn_qcarcam_close)(void);
+typedef int (*fn_qcarcam_start)(void);
+typedef int (*fn_qcarcam_stop)(void);
+typedef int (*fn_qcarcam_s_buffers)(int count);
+typedef int (*fn_qcarcam_get_frame)(void* out_frame, int timeout_ms);
+typedef int (*fn_qcarcam_release_frame)(void* frame);
+
+static struct {
+    void* handle;
+    fn_qcarcam_initialize     initialize;
+    fn_qcarcam_uninitialize   uninitialize;
+    fn_qcarcam_open           open;
+    fn_qcarcam_close          close;
+    fn_qcarcam_start          start;
+    fn_qcarcam_stop           stop;
+    fn_qcarcam_s_buffers      s_buffers;
+    fn_qcarcam_get_frame      get_frame;
+    fn_qcarcam_release_frame  release_frame;
+} g_ais;
+
+/* ══════════════════════════════════════════════════════════
+ * 全局状态
+ * ══════════════════════════════════════════════════════════ */
+static JavaVM*      g_vm = NULL;
+static jobject      g_callback_obj = NULL;   /* 全局引用，指向 QCarCamJni 类 */
+static jmethodID    g_dispatch_frame = NULL;
+static jmethodID    g_dispatch_error = NULL;
+
+static volatile int g_initialized = 0;
+static volatile int g_opened = 0;
+static volatile int g_running = 0;
+static volatile int g_last_error = 0;
+
+static pthread_t    g_capture_thread;
+static int          g_thread_started = 0;
+
+/* ══════════════════════════════════════════════════════════
+ * 工具
+ * ══════════════════════════════════════════════════════════ */
+static void throw_java(JNIEnv* env, const char* msg) {
+    jclass cls = (*env)->FindClass(env, "java/lang/RuntimeException");
+    if (cls) (*env)->ThrowNew(env, cls, msg);
+}
+
+static void call_dispatch_error(JNIEnv* env, int code, const char* msg) {
+    if (!g_callback_obj || !g_dispatch_error) return;
+    jstring js = (*env)->NewStringUTF(env, msg ? msg : "");
+    (*env)->CallStaticVoidMethod(env, g_callback_obj, g_dispatch_error,
+                                 (jint) code, js);
+    if (js) (*env)->DeleteLocalRef(env, js);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+}
+
+static void call_dispatch_frame(JNIEnv* env, int inputId, const void* data,
+                                int w, int h, int stride, long long tsNanos,
+                                long long seq) {
+    if (!g_callback_obj || !g_dispatch_frame) return;
+    int size = stride * h;
+    if (size <= 0) return;
+    jbyteArray arr = (*env)->NewByteArray(env, size);
+    if (!arr) return;
+    (*env)->SetByteArrayRegion(env, arr, 0, size, (const jbyte*) data);
+    (*env)->CallStaticVoidMethod(env, g_callback_obj, g_dispatch_frame,
+                                 (jint) inputId, arr, (jint) w, (jint) h,
+                                 (jint) stride, (jlong) tsNanos, (jlong) seq);
+    (*env)->DeleteLocalRef(env, arr);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+}
+
+/* ══════════════════════════════════════════════════════════
+ * 采集线程
+ * ══════════════════════════════════════════════════════════ */
+static void* capture_loop(void* arg) {
+    JNIEnv* env = NULL;
+    if ((*g_vm)->AttachCurrentThread(g_vm, &env, NULL) != JNI_OK) {
+        LOGE("AttachCurrentThread failed");
+        return NULL;
+    }
+
+    LOGI("capture_loop started");
+    long long seq = 0;
+
+    /* ⚠ TODO-CALIBRATE: 帧结构体布局未知，此处用固定大小缓冲占位。
+     * 实机标定后应替换为真正的 qcarcam_frame 结构。 */
+    const int FRAME_W = 1920;      /* ⚠ 待标定 */
+    const int FRAME_H = 1080;      /* ⚠ 待标定 */
+    const int STRIDE  = FRAME_W * 2;   /* UYVY: 2 字节/像素  ⚠ 待标定 */
+    size_t bufSize = (size_t) STRIDE * FRAME_H;
+    unsigned char* frameBuf = (unsigned char*) malloc(bufSize);
+
+    if (!frameBuf) {
+        LOGE("malloc frame buffer failed");
+        call_dispatch_error(env, QC_ERR_CALL_FAIL, "帧缓冲分配失败");
+        (*g_vm)->DetachCurrentThread(g_vm);
+        return NULL;
+    }
+
+    while (g_running) {
+        if (g_ais.get_frame) {
+            int r = g_ais.get_frame(frameBuf, 500 /*ms 超时*/);
+            if (r == 0) {
+                struct timespec ts;
+                clock_gettime(CLOCK_MONOTONIC, &ts);
+                long long nanos = (long long) ts.tv_sec * 1000000000LL + ts.tv_nsec;
+                call_dispatch_frame(env, 0, frameBuf, FRAME_W, FRAME_H,
+                                    STRIDE, nanos, seq++);
+            } else {
+                /* 超时/无帧，继续等待 */
+                g_last_error = r;
+            }
+        } else {
+            /* 没有 get_frame 符号：说明该库不支持拉模式
+             * ⚠ TODO-CALIBRATE: 可能需要改用回调模式（ais_s_buffers 注册回调） */
+            call_dispatch_error(env, QC_ERR_NO_SYMBOL,
+                                "libais_client.so 缺少 qcarcam_get_frame，需改用回调模式");
+            break;
+        }
+    }
+
+    free(frameBuf);
+    LOGI("capture_loop exit, frames=%lld", seq);
+    (*g_vm)->DetachCurrentThread(g_vm);
+    return NULL;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * JNI 方法
+ * ══════════════════════════════════════════════════════════ */
+
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
+    g_vm = vm;
+    return JNI_VERSION_1_6;
+}
+
+/* 辅助：从 libDir 加载库并解析符号 */
+static int load_lib(const char* libDir) {
+    if (g_ais.handle) return QC_OK;
+
+    char path[512];
+    /* ⚠ 库名待确认：可能是 libais_client.so 或 libqcarcam_client.so */
+    const char* names[] = { "libais_client.so", "libqcarcam_client.so", NULL };
+    int loaded = 0;
+
+    for (int i = 0; names[i]; i++) {
+        snprintf(path, sizeof(path), "%s/%s", libDir, names[i]);
+        g_ais.handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+        if (g_ais.handle) {
+            LOGI("loaded %s", path);
+            loaded = 1;
+            break;
+        }
+        LOGW("dlopen %s failed: %s", path, dlerror());
+    }
+    if (!loaded) return QC_ERR_NOT_LOADED;
+
+    /* 解析符号（缺失不算致命，运行时判断） */
+    g_ais.initialize    = (fn_qcarcam_initialize)    dlsym(g_ais.handle, "qcarcam_initialize");
+    g_ais.uninitialize  = (fn_qcarcam_uninitialize)  dlsym(g_ais.handle, "qcarcam_uninitialize");
+    g_ais.open          = (fn_qcarcam_open)          dlsym(g_ais.handle, "qcarcam_open");
+    g_ais.close         = (fn_qcarcam_close)         dlsym(g_ais.handle, "qcarcam_close");
+    g_ais.start         = (fn_qcarcam_start)         dlsym(g_ais.handle, "qcarcam_start");
+    g_ais.stop          = (fn_qcarcam_stop)          dlsym(g_ais.handle, "qcarcam_stop");
+    g_ais.s_buffers     = (fn_qcarcam_s_buffers)     dlsym(g_ais.handle, "qcarcam_s_buffers");
+    g_ais.get_frame     = (fn_qcarcam_get_frame)     dlsym(g_ais.handle, "qcarcam_get_frame");
+    g_ais.release_frame = (fn_qcarcam_release_frame) dlsym(g_ais.handle, "qcarcam_release_frame");
+
+    LOGI("symbols: init=%p open=%p start=%p get_frame=%p",
+         (void*) g_ais.initialize, (void*) g_ais.open,
+         (void*) g_ais.start, (void*) g_ais.get_frame);
+    return QC_OK;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_c11_cartool_rec_QCarCamJni_initialize(JNIEnv* env, jclass clazz, jstring libDir) {
+    if (!libDir) { throw_java(env, "libDir is null"); return QC_ERR_CALL_FAIL; }
+
+    const char* dir = (*env)->GetStringUTFChars(env, libDir, NULL);
+    if (!dir) return QC_ERR_CALL_FAIL;
+
+    int r = load_lib(dir);
+    (*env)->ReleaseStringUTFChars(env, libDir, dir);
+
+    if (r != QC_OK) {
+        g_last_error = r;
+        return r;
+    }
+    if (!g_ais.initialize) {
+        g_last_error = QC_ERR_NO_SYMBOL;
+        return QC_ERR_NO_SYMBOL;
+    }
+
+    r = g_ais.initialize();
+    if (r != 0) {
+        LOGE("qcarcam_initialize returned %d", r);
+        g_last_error = r;
+        return QC_ERR_CALL_FAIL;
+    }
+
+    g_initialized = 1;
+    g_last_error = 0;
+    LOGI("initialize OK");
+    return QC_OK;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_c11_cartool_rec_QCarCamJni_queryInputs(JNIEnv* env, jclass clazz) {
+    /* ⚠ TODO-CALIBRATE: 需要 qcarcam_query_inputs，返回结构未知。
+     * 当前返回空数组，实机标定后补全。 */
+    jintArray arr = (*env)->NewIntArray(env, 0);
+    LOGW("queryInputs: not calibrated yet, returning empty");
+    return arr;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_c11_cartool_rec_QCarCamJni_open(JNIEnv* env, jclass clazz, jint inputId) {
+    if (!g_initialized) return QC_ERR_NOT_INIT;
+    if (!g_ais.open) { g_last_error = QC_ERR_NO_SYMBOL; return QC_ERR_NO_SYMBOL; }
+
+    int r = g_ais.open((int) inputId);
+    if (r != 0) {
+        LOGE("qcarcam_open(%d) returned %d", inputId, r);
+        g_last_error = r;
+        return QC_ERR_CALL_FAIL;
+    }
+    g_opened = 1;
+    LOGI("open(%d) OK", inputId);
+    return QC_OK;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_c11_cartool_rec_QCarCamJni_setBuffers(JNIEnv* env, jclass clazz, jint count) {
+    if (!g_initialized) return QC_ERR_NOT_INIT;
+    if (!g_ais.s_buffers) {
+        /* ⚠ 部分实现不需要显式设置 buffer，缺失不视为致命 */
+        LOGW("qcarcam_s_buffers not found, skip");
+        return QC_OK;
+    }
+    int r = g_ais.s_buffers((int) count);
+    if (r != 0) {
+        LOGE("qcarcam_s_buffers(%d) returned %d", count, r);
+        g_last_error = r;
+        return QC_ERR_CALL_FAIL;
+    }
+    LOGI("setBuffers(%d) OK", count);
+    return QC_OK;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_c11_cartool_rec_QCarCamJni_start(JNIEnv* env, jclass clazz) {
+    if (!g_opened) return QC_ERR_STATE;
+    if (!g_ais.start) { g_last_error = QC_ERR_NO_SYMBOL; return QC_ERR_NO_SYMBOL; }
+
+    int r = g_ais.start();
+    if (r != 0) {
+        LOGE("qcarcam_start returned %d", r);
+        g_last_error = r;
+        return QC_ERR_CALL_FAIL;
+    }
+
+    /* 建立回调全局引用 */
+    if (!g_callback_obj) {
+        jclass c = (*env)->FindClass(env, "com/c11/cartool/rec/QCarCamJni");
+        if (c) {
+            g_callback_obj = (jobject) (*env)->NewGlobalRef(env, c);
+            g_dispatch_frame = (*env)->GetStaticMethodID(env, c, "dispatchFrame",
+                "(I[BIIIIJJ)V");
+            g_dispatch_error = (*env)->GetStaticMethodID(env, c, "dispatchError",
+                "(ILjava/lang/String;)V");
+            (*env)->DeleteLocalRef(env, c);
+            if (!g_dispatch_frame || !g_dispatch_error) {
+                LOGW("dispatch method id lookup failed");
+            }
+        }
+    }
+
+    g_running = 1;
+    if (!g_thread_started) {
+        if (pthread_create(&g_capture_thread, NULL, capture_loop, NULL) == 0) {
+            g_thread_started = 1;
+        } else {
+            g_running = 0;
+            LOGE("pthread_create failed");
+            return QC_ERR_CALL_FAIL;
+        }
+    }
+
+    LOGI("start OK");
+    return QC_OK;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_c11_cartool_rec_QCarCamJni_stop(JNIEnv* env, jclass clazz) {
+    g_running = 0;
+    if (g_thread_started) {
+        pthread_join(g_capture_thread, NULL);
+        g_thread_started = 0;
+    }
+    if (g_ais.stop) {
+        int r = g_ais.stop();
+        if (r != 0) LOGW("qcarcam_stop returned %d", r);
+    }
+    LOGI("stop OK");
+    return QC_OK;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_c11_cartool_rec_QCarCamJni_close(JNIEnv* env, jclass clazz) {
+    if (g_ais.close && g_opened) {
+        int r = g_ais.close();
+        if (r != 0) LOGW("qcarcam_close returned %d", r);
+    }
+    g_opened = 0;
+    return QC_OK;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_c11_cartool_rec_QCarCamJni_uninitialize(JNIEnv* env, jclass clazz) {
+    if (g_ais.uninitialize && g_initialized) {
+        int r = g_ais.uninitialize();
+        if (r != 0) LOGW("qcarcam_uninitialize returned %d", r);
+    }
+    g_initialized = 0;
+
+    if (g_callback_obj) {
+        (*env)->DeleteGlobalRef(env, g_callback_obj);
+        g_callback_obj = NULL;
+    }
+    g_dispatch_frame = NULL;
+    g_dispatch_error = NULL;
+    return QC_OK;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_c11_cartool_rec_QCarCamJni_lastError(JNIEnv* env, jclass clazz) {
+    return (jint) g_last_error;
+}

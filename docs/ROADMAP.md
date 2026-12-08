@@ -251,7 +251,7 @@ GET  /api/pending-install
 ## 四、P3 — 行车记录与哨兵
 
 ### T-08 QCarCam JNI 直调
-**状态**：☐ 未开始　**优先级**：P3　**预估**：1 周
+**状态**：🔄 **框架已完成**（v0.3.38，核心参数待实机标定）　**优先级**：P3
 
 **现状**：`QCarCamEngine`（129 行）通过 `ProcessBuilder` 调用外部 ELF（`cam_enum` / `cam_probe` / `xp_capture`）跑批处理，拿不到实时帧流。
 
@@ -414,7 +414,7 @@ qcarcam_initialize → qcarcam_open → qcarcam_s_buffers
 | T-05 | 静默 ADB 一键安装 | P1 | ✅ 已完成 | T-04 |
 | T-06 | 二维码文件上传 | P2 | ✅ 已完成 | — |
 | T-07 | 3D 模型 C16→C11 | — | **已终止** | — |
-| T-08 | QCarCam JNI 直调 | P3 | 1 周 | — |
+| T-08 | QCarCam JNI 直调 | P3 | 🔄 框架已完成 | — |
 | T-09 | 完整行车记录 | P3 | 🔄 逻辑已完成 | T-08 |
 | T-10 | 车控功能补全 | P4 | ✅ 已完成 | — |
 | T-11 | 未打通通道 | — | 研究 | — |
