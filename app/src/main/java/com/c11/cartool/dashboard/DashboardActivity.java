@@ -796,6 +796,16 @@ public class DashboardActivity extends Activity implements DashboardRepository.C
 
         // 行车数值（全部走最后已知值缓存）
         setIntCached("soc", s.batterySoc, "%");
+        // [v0.3.34] 来源标注：SOC/电压/电流显示实际通道（UDS/logcat/缓存）
+        if (s.socSource != null && !s.socSource.isEmpty()) {
+            t("soc").setChannel(s.socSource);
+        }
+        if (s.voltageSource != null && !s.voltageSource.isEmpty()) {
+            t("volt").setChannel(s.voltageSource);
+        }
+        if (s.currentSource != null && !s.currentSource.isEmpty()) {
+            t("current").setChannel(s.currentSource);
+        }
         // [v0.3.30] SOH 走 UDS 通道（真实值，读不到显示 --）
         if (s.soh >= 0) {
             t("soh").setValue(String.format(java.util.Locale.US, "%.1f", s.soh), "%");

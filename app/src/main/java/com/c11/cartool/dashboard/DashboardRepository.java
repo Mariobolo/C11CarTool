@@ -4,6 +4,8 @@ import com.c11.cartool.Logger;
 import com.c11.cartool.Sh;
 import com.c11.cartool.vehicle.LogcatVehicleSource;
 import com.c11.cartool.vehicle.UdsClient;
+import com.c11.cartool.vehicle.SignalMerger;
+import com.c11.cartool.vehicle.SignalReading;
 
 /**
  * 仪表盘数据采集器（单一后台线程，5s 一轮）。
@@ -31,6 +33,9 @@ public class DashboardRepository {
     /** [v0.3.30] 上次成功 UDS 采集时间与结果缓存 */
     private volatile long lastUdsAt = 0L;
     private volatile com.c11.cartool.vehicle.UdsClient.Battery lastUds = null;
+
+    /** [v0.3.34] 多源信号融合器：SOC/电压/电流走 UDS 优先 + 时效兜底 */
+    private final SignalMerger merger = new SignalMerger();
 
     /** 仪表盘每轮抓取的 TAG（与一键全测核心集对齐，去掉无车辆数据的 Wallpaper）。 */
     private static final String[] LOG_TAGS = {
@@ -108,12 +113,16 @@ public class DashboardRepository {
     private void collectOnce() {
         DashboardSnapshot snap = new DashboardSnapshot();
         snap.ts = System.currentTimeMillis();
+        // [v0.3.34] 每轮开始新融合周期（清空本轮读数，保留上次缓存）
+        merger.newRound();
 
         if (!Sh.isAdbConnected()) {
             snap.adbConnected = false;
             snap.adbUid = Sh.getAdbUid();
             // [v0.3.30] UDS 通道独立于 ADB：ADB 断开时仍采集电池参数
             collectUds(snap);
+            // [v0.3.34] 无 logcat 时也应用融合（此时只有 UDS 或缓存）
+            applyMerged(snap);
             deliver(snap);
             return;
         }
@@ -158,6 +167,9 @@ public class DashboardRepository {
         // 与 ADB 完全独立：即使 ADB 断开，本段仍可采集。
         collectUds(snap);
 
+        // ── [v0.3.34] 多源融合：SOC/电压/电流取最优来源 ──
+        applyMerged(snap);
+
         deliver(snap);
     }
 
@@ -194,9 +206,23 @@ public class DashboardRepository {
     private void applyUdsCache(DashboardSnapshot snap) {
         UdsClient.Battery b = lastUds;
         if (b == null) return;
+        // [v0.3.34] UDS 侧 SOC/电压/电流提交给融合器（优先级 30，时间戳=采集时刻）
+        // 时间戳用 lastUdsAt 而非当前时间，保证 30s 采集周期内的时效判断正确
+        if (b.soc >= 0) {
+            merger.submit(new SignalReading("soc", b.soc, "UDS",
+                    SignalMerger.PRIO_UDS, lastUdsAt));
+        }
+        if (b.packVoltage >= 0) {
+            merger.submit(new SignalReading("voltage", b.packVoltage, "UDS",
+                    SignalMerger.PRIO_UDS, lastUdsAt));
+        }
+        if (b.current >= 0) {
+            merger.submit(new SignalReading("current", b.current, "UDS",
+                    SignalMerger.PRIO_UDS, lastUdsAt));
+        }
+
+        // SOH 仅 UDS 独有，直接写；深度参数直接写
         snap.soh       = b.soh;
-        snap.voltage   = b.packVoltage >= 0 ? b.packVoltage : snap.voltage;
-        snap.current   = b.current >= 0 ? b.current : snap.current;
         snap.cellMinV  = b.cellMinV;
         snap.cellMaxV  = b.cellMaxV;
         snap.cellAvgV  = b.cellAvgV;
@@ -207,6 +233,29 @@ public class DashboardRepository {
         snap.cellDeltaT = b.getCellDeltaT();
         snap.ac12v     = b.ac12v;
         snap.dc12v     = b.dc12v;
+    }
+
+    /**
+     * [v0.3.34] 应用融合结果到快照：SOC/电压/电流取「UDS 优先 + 时效兜底」。
+     * 在每个 deliver 前调用，并写入来源标注供 UI 显示。
+     */
+    private void applyMerged(DashboardSnapshot snap) {
+        long now = System.currentTimeMillis();
+        SignalMerger.Merged soc = merger.get("soc", now);
+        if (soc != null) {
+            snap.batterySoc = Math.round(soc.value);
+            snap.socSource = soc.channelLabel();
+        }
+        SignalMerger.Merged volt = merger.get("voltage", now);
+        if (volt != null) {
+            snap.voltage = volt.value;
+            snap.voltageSource = volt.channelLabel();
+        }
+        SignalMerger.Merged cur = merger.get("current", now);
+        if (cur != null) {
+            snap.current = cur.value;
+            snap.currentSource = cur.channelLabel();
+        }
     }
 
     /** settings list global 输出 "key=value" 逐行解析（白名单），同时收集 settings 渠道信号行。 */
@@ -444,6 +493,20 @@ public class DashboardRepository {
         snap.batterySoc = intOf(xml(r, "figure"), intOf(event(r, 3162), -1), -1);
         snap.voltage = floatOf(event(r, 3130), -1);
         snap.current = floatOf(event(r, 3131), -1);
+        // [v0.3.34] 提交 logcat 通道读数（优先级 20）
+        long now = System.currentTimeMillis();
+        if (snap.batterySoc >= 0) {
+            merger.submit(new SignalReading("soc", snap.batterySoc, "logcat",
+                    SignalMerger.PRIO_LOGCAT, now));
+        }
+        if (snap.voltage >= 0) {
+            merger.submit(new SignalReading("voltage", snap.voltage, "logcat",
+                    SignalMerger.PRIO_LOGCAT, now));
+        }
+        if (snap.current >= 0) {
+            merger.submit(new SignalReading("current", snap.current, "logcat",
+                    SignalMerger.PRIO_LOGCAT, now));
+        }
         // [v0.3.17] 车速取权威 ESCI_VEHICLESPEED(11166)，XML speed 兜底；
         // 1108 实为油门踏板位置（实车日志实测），不再兜底车速
         snap.speedKmh = intOf(event(r, 11166), intOf(xml(r, "speed"), -1), -1);

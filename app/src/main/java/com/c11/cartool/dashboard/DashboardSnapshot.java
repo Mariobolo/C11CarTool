@@ -50,6 +50,10 @@ public class DashboardSnapshot {
      */
     public volatile float soh         = -1;
     public volatile float voltage     = -1;  // eventId 3130 V
+    /** [v0.3.34] 数据来源标注（UDS / logcat / 缓存），供 UI 显示 */
+    public volatile String socSource = "";
+    public volatile String voltageSource = "";
+    public volatile String currentSource = "";
     public volatile float current     = -1;  // eventId 3131 A
     public volatile int  speedKmh     = -1;  // eventId 1108
     public volatile String gear       = "";  // eventId 1110 meaning(R/N/D)
