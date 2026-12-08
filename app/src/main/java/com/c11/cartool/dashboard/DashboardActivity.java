@@ -575,8 +575,10 @@ public class DashboardActivity extends Activity implements DashboardRepository.C
         dock.setBackgroundColor(DashboardTheme.BAR_BG);
 
         // [v0.3.20] 13 项：原 8 常用 + 状态条操作移入（信号/车控/主题/辅助/Web）
+        // [v0.3.31] 新增「权限」项，点击进入权限自检页
         String[] items = {"❄ 空调", "💧 除雾", "↻ 循环", "🎥 360", "📂 后备箱", "🔒 锁车",
-                "🔓 解锁", "📊 信号", "🎛 车控", "🎨 主题", "🧩 辅助", "📱 扫码", "🌐 Web"};
+                "🔓 解锁", "📊 信号", "🎛 车控", "🎨 主题", "🧩 辅助", "🔑 权限",
+                "📱 扫码", "🌐 Web"};
         for (int i = 0; i < items.length; i++) {
             final int idx = i;
             TextView b = new TextView(this);
@@ -604,8 +606,9 @@ public class DashboardActivity extends Activity implements DashboardRepository.C
             case 8: showPage(2); break;   // 车控
             case 9: toggleTheme(); break; // 主题
             case 10: startActivity(new Intent(this, com.c11.cartool.assist.AssistActivity.class)); break; // 辅助
-            case 11: showWebInfoDialog(); break; // 扫码
-            case 12: showWebInfoDialog(); break; // Web
+            case 11: startActivity(new Intent(this, com.c11.cartool.assist.PermissionsActivity.class)); break; // [v0.3.31] 权限
+            case 12: showWebInfoDialog(); break; // 扫码
+            case 13: showWebInfoDialog(); break; // Web
             default: break;
         }
     }

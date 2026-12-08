@@ -76,6 +76,14 @@
             android:screenOrientation="landscape"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
+        <!-- [v0.3.31] 权限自检页：打开即静默自检与授权，最小打扰 -->
+        <activity
+            android:name=".assist.PermissionsActivity"
+            android:exported="false"
+            android:label="C11 车控 · 权限自检"
+            android:screenOrientation="landscape"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation" />
 
         <!-- 开机广播接收器：启动开机顺序自动化服务 -->
         <receiver

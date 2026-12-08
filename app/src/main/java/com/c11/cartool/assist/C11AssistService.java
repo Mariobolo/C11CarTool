@@ -20,6 +20,13 @@ public class C11AssistService extends AccessibilityService {
 
     private static final String TAG = "C11Assist";
 
+    /**
+     * 无障碍服务的完整组件名（用于自检与静默启用）。
+     * [v0.3.31] 供 {@link PermissionCenter} 判断/写入 enabled_accessibility_services。
+     */
+    public static final String SERVICE_NAME =
+            "com.c11.cartool/com.c11.cartool.assist.C11AssistService";
+
     private static final String DEMO_PKG = "com.leapmotor.system";
     private static final String DEMO_ACT = "com.leapmotor.system.demo.DemoActivity";
     private static final String ADB_TEXT = "turn on adb wifi";

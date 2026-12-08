@@ -315,6 +315,15 @@ public final class Sh {
                             } catch (Exception e) {
                                 Logger.warn(TAG, "无障碍自授权异常: " + e.getMessage());
                             }
+                            // [v0.3.31] 连接成功即静默授予其余系统权限
+                            // （WRITE_SECURE_SETTINGS / READ_LOGS / 悬浮窗），用户零打扰
+                            try {
+                                int n = com.c11.cartool.assist.PermissionCenter
+                                        .autoGrant(appContext);
+                                Logger.info(TAG, "静默权限授予: " + n + " 项");
+                            } catch (Throwable e) {
+                                Logger.warn(TAG, "静默权限授予异常: " + e.getMessage());
+                            }
                             notifyStateChanged();
                         }
                     }
