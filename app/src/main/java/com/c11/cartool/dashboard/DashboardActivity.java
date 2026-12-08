@@ -368,11 +368,11 @@ public class DashboardActivity extends Activity implements DashboardRepository.C
         toggle("sentinel", "哨兵模式", "sentinel");
         toggle("speechspeak", "语音播报", "speechspeak");
         // [v0.3.12] P0 修复：场景模式 actionRun→action（子线程执行，见 ISSUES-20261005 P0-1）
-        action("scene_rest", "⚠小憩模式", () -> vc.scene("REST_MODE"));
-        action("scene_camp", "⚠露营模式", () -> vc.scene("CAMPING_MODE"));
+        action("scene_rest", "小憩模式", () -> vc.scene("REST_MODE"));
+        action("scene_camp", "露营模式", () -> vc.scene("CAMPING_MODE"));
         action("scene_save", "⚠省电模式", () -> vc.scene("POWER_SAVE_MODE"));
         action("scene_guard", "⚠守护模式", () -> vc.scene("GUARD_MODE"));
-        action("scene_senti", "⚠哨兵(广播)", () -> vc.scene("SENTINEL_MODE"));
+        action("scene_senti", "哨兵模式", () -> vc.scene("SENTINEL_MODE"));
         // [FIX-20260928] 行人警示音 / 后视镜折叠：合并开/关 + 状态点；通道改 handMessage 语音家族
         pairTile("ped_pair", "行人警示音", () -> vc.pedestrianAlert(true), () -> vc.pedestrianAlert(false));
         pairTile("mirror_fold", "后视镜折叠", () -> vc.mirrorFold(true), () -> vc.mirrorFold(false));

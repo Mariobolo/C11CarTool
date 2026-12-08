@@ -190,6 +190,9 @@ public class ControlListPage extends LinearLayout {
         other.add(tog("车窗锁", () -> vc.windowForbitOn(), () -> vc.windowForbitOff(), "strCarWindowForbit", false));
         other.add(tog("行人警示音⚠", () -> vc.pedestrianAlert(true), () -> vc.pedestrianAlert(false), null, true));
         other.add(cmd("空调界面", () -> vc.openAcPage(), false));
+        // [v0.3.36] 副屏导航栏控制（8=隐藏 / 0=显示）
+        other.add(cmd("隐藏副屏导航栏", () -> vc.setNavVisibility(true), false));
+        other.add(cmd("显示副屏导航栏", () -> vc.setNavVisibility(false), false));
         groups.put("其它", other);
 
         // 渲染

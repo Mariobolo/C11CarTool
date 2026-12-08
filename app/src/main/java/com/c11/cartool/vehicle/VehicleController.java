@@ -445,9 +445,34 @@ public class VehicleController {
         }
     }
 
-    // ═══ 场景模式（tocarcontrol 广播：小憩 / 露营 / 省电 / 守护 / 哨兵 / 行人警示，待真机验证）═══
+    // ═══ 场景模式（tocarcontrol 广播：小憩 / 露营 / 省电 / 守护 / 哨兵 / 行人警示）═══
     public boolean scene(String type) {
         return sendLegacy(ACTION_TO_CAR_CONTROL, type, 1);
+    }
+
+    /**
+     * [v0.3.36] 副屏导航栏显示控制。
+     *
+     * <p>零跑爱奇艺定制应用提供广播接口：
+     * {@code com.leapmotor.iqiyi.action.nav.visibility}，extra {@code visibility}：
+     * 8=隐藏、0=显示。普通应用即可发送，无需特殊权限。</p>
+     *
+     * @param hide true=隐藏导航栏，false=显示
+     */
+    public boolean setNavVisibility(boolean hide) {
+        try {
+            android.content.Intent i = new android.content.Intent(
+                    "com.leapmotor.iqiyi.action.nav.visibility");
+            i.putExtra("visibility", hide ? 8 : 0);
+            i.addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+            context.sendBroadcast(i);
+            Logger.info(TAG, "副屏导航栏: " + (hide ? "隐藏" : "显示") + "(visibility="
+                    + (hide ? 8 : 0) + ")");
+            return true;
+        } catch (Throwable t) {
+            Logger.warn(TAG, "setNavVisibility 失败: " + t);
+            return false;
+        }
     }
 
     /**
