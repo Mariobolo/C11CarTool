@@ -31,6 +31,7 @@ public class PermissionsActivity extends Activity {
     private TextView summary;
     private TextView hint;
     private Button retryBtn;
+    private TextView boostDetail;
 
     private static final int BG        = 0xFF0E1116;
     private static final int CARD_BG   = 0xFF161B22;
@@ -92,8 +93,26 @@ public class PermissionsActivity extends Activity {
         retryBtn.setOnClickListener(v -> runCheckAsync(true));
         root.addView(retryBtn);
 
+        // [v0.3.33] 增强能力一键安装
+        Button boostBtn = new Button(this);
+        boostBtn.setText("⚡ 一键启用增强能力");
+        boostBtn.setAllCaps(false);
+        LinearLayout.LayoutParams blp =
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        blp.topMargin = dp(10);
+        boostBtn.setLayoutParams(blp);
+        boostBtn.setOnClickListener(v -> doBoostInstall());
+        root.addView(boostBtn);
+
+        boostDetail = new TextView(this);
+        boostDetail.setTextColor(TEXT_DIM);
+        boostDetail.setTextSize(12);
+        boostDetail.setPadding(0, dp(8), 0, 0);
+        root.addView(boostDetail);
+
         sv.addView(root);
         setContentView(sv);
+        refreshBoostDetail();
     }
 
     /** 异步执行：自检 → 静默授权 → 再自检 → 刷新 UI */
@@ -214,6 +233,32 @@ public class PermissionsActivity extends Activity {
             }
         }
         return row;
+    }
+
+    /** 刷新增强能力状态摘要 */
+    private void refreshBoostDetail() {
+        try {
+            EnhanceInstaller.Env env = EnhanceInstaller.check(getApplicationContext());
+            boostDetail.setText("增强能力: " + (env.installed ? env.installedVersion : "未安装")
+                    + "\n" + env.recommend);
+        } catch (Throwable t) {
+            boostDetail.setText("增强能力: 检测失败");
+        }
+    }
+
+    /** 一键安装增强能力 */
+    private void doBoostInstall() {
+        hint.setText("正在准备增强能力…");
+        EnhanceInstaller.install(this, new EnhanceInstaller.Callback() {
+            public void onProgress(String msg) {
+                hint.setText(msg);
+            }
+            public void onDone(boolean ok, String detail) {
+                hint.setText(detail);
+                refreshBoostDetail();
+                runCheckAsync(false);
+            }
+        });
     }
 
     private int dp(int v) {
