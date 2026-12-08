@@ -232,9 +232,9 @@ public class DashboardActivity extends Activity implements DashboardRepository.C
         // 行车信息
         group("🚗 行车信息");
         tile("soc", TileView.Type.VALUE, "电量", 1, 1);
-        // [v0.3.21] SOH 占位：通道 UDS 0x722 2201F2 / DoIP(13400) 待实车标定，不放假数据
+        // [v0.3.30] SOH 已接入 UDS 诊断通道（BMS DID 0x01F2），显示真实健康度
         TileView sohTile = tile("soh", TileView.Type.VALUE, "电池健康", 1, 1);
-        sohTile.setSub("待标定·UDS/DoIP");
+        sohTile.setSub("SOH");
         sohTile.setChannel("UDS");
         tile("range", TileView.Type.VALUE, "续航", 1, 1);
         tile("volt", TileView.Type.VALUE, "电压", 1, 1);
@@ -262,6 +262,18 @@ public class DashboardActivity extends Activity implements DashboardRepository.C
         tile("tire_fr", TileView.Type.VALUE, "右前轮", 1, 1);
         tile("tire_rl", TileView.Type.VALUE, "左后轮", 1, 1);
         tile("tire_rr", TileView.Type.VALUE, "右后轮", 1, 1);
+
+        // [v0.3.30] 电池深度参数（UDS 诊断通道，纯 TCP 只读，不依赖 ADB）
+        group("🔋 电池深度（UDS）");
+        tile("cell_delta", TileView.Type.VALUE, "单体压差", 1, 1);
+        tile("cell_minv", TileView.Type.VALUE, "最低单体", 1, 1);
+        tile("cell_maxv", TileView.Type.VALUE, "最高单体", 1, 1);
+        tile("cell_avgv", TileView.Type.VALUE, "平均单体", 1, 1);
+        tile("cell_mint", TileView.Type.VALUE, "最低温度", 1, 1);
+        tile("cell_maxt", TileView.Type.VALUE, "最高温度", 1, 1);
+        tile("cell_deltat", TileView.Type.VALUE, "单体温差", 1, 1);
+        tile("v12_ac", TileView.Type.VALUE, "AC 12V", 1, 1);
+        tile("v12_dc", TileView.Type.VALUE, "DC 12V", 1, 1);
 
         // 车门 / 舱盖
         group("🚪 车门 / 舱盖");
@@ -781,6 +793,14 @@ public class DashboardActivity extends Activity implements DashboardRepository.C
 
         // 行车数值（全部走最后已知值缓存）
         setIntCached("soc", s.batterySoc, "%");
+        // [v0.3.30] SOH 走 UDS 通道（真实值，读不到显示 --）
+        if (s.soh >= 0) {
+            t("soh").setValue(String.format(java.util.Locale.US, "%.1f", s.soh), "%");
+            t("soh").setSub(s.udsOk ? "UDS · 实时" : "UDS · 缓存");
+        } else {
+            t("soh").setValue("--", "");
+            t("soh").setSub("UDS 无数据");
+        }
         setIntCached("range", s.rangeDyn >= 0 ? s.rangeDyn : s.rangeStd, "km");
         setFloatCached("volt", s.voltage, "V");
         setFloatCached("current", s.current, "A");
@@ -804,6 +824,17 @@ public class DashboardActivity extends Activity implements DashboardRepository.C
         setTire("tire_fr", s, 1);
         setTire("tire_rl", s, 2);
         setTire("tire_rr", s, 3);
+
+        // [v0.3.30] 电池深度参数（UDS 通道）
+        setCellTile("cell_delta", s.cellDeltaV, "V", 3);
+        setCellTile("cell_minv", s.cellMinV, "V", 3);
+        setCellTile("cell_maxv", s.cellMaxV, "V", 3);
+        setCellTile("cell_avgv", s.cellAvgV, "V", 3);
+        setCellTile("cell_mint", s.cellMinT, "℃", 0);
+        setCellTile("cell_maxt", s.cellMaxT, "℃", 0);
+        setCellTile("cell_deltat", s.cellDeltaT, "℃", 0);
+        setCellTile("v12_ac", s.ac12v, "V", 1);
+        setCellTile("v12_dc", s.dc12v, "V", 1);
 
         // 车门 / 舱盖（[FIX-20260928] 记住最近有效值，不再回退“未读取到”）
         setDoorCached("door_fl", s.doorStates, 0);
@@ -900,6 +931,28 @@ public class DashboardActivity extends Activity implements DashboardRepository.C
             Float c = cacheFloat.get(id);
             if (c != null) t(id).setValue(fmt1(c), "缓");
             else t(id).setFailed();
+        }
+    }
+
+    /**
+     * [v0.3.30] 电池参数瓦片：按指定小数位显示，读不到显示 --（不放假数据）。
+     *
+     * @param id   瓦片 id
+     * @param value 值（&lt;0 表示无值）
+     * @param unit  单位
+     * @param dec   小数位数（0~3）
+     */
+    private void setCellTile(String id, float value, String unit, int dec) {
+        if (value >= 0) {
+            cacheFloat.put(id, value);
+            t(id).setValue(String.format(java.util.Locale.US, "%." + dec + "f", value), unit);
+        } else {
+            Float c = cacheFloat.get(id);
+            if (c != null) {
+                t(id).setValue(String.format(java.util.Locale.US, "%." + dec + "f", c), "缓");
+            } else {
+                t(id).setValue("--", "");
+            }
         }
     }
 

@@ -44,7 +44,10 @@ public class DashboardSnapshot {
 
     // ── logcat 解析（高频实时量） ──
     public volatile int  batterySoc   = -1;  // figure / eventId 3162 %
-    /** 电池健康度 SOH %（UDS 0x722 DID 2201F2 / SOME/IP，待实车标定），-1 无值 */
+    /**
+     * 电池健康度 SOH %（UDS BMS DID 0x01F2），-1 无值。
+     * [v0.3.30] 已接入 UDS 诊断通道，见 {@link com.c11.cartool.vehicle.UdsClient}
+     */
     public volatile float soh         = -1;
     public volatile float voltage     = -1;  // eventId 3130 V
     public volatile float current     = -1;  // eventId 3131 A
@@ -68,6 +71,34 @@ public class DashboardSnapshot {
     /** 上一轮 settings/logcat 是否成功（用于显示数据有效性） */
     public volatile boolean settingsOk = false;
     public volatile boolean logcatOk = false;
+
+    // ── UDS 诊断通道（电池深度参数，[v0.3.30] 新增） ──
+
+    /** 本轮 UDS 采集是否成功 */
+    public volatile boolean udsOk = false;
+    /** UDS 最近一次读取时间（毫秒），0=从未成功 */
+    public volatile long udsTs = 0;
+
+    /** 单体最低电压（V），-1 无值 */
+    public volatile float cellMinV = -1;
+    /** 单体最高电压（V），-1 无值 */
+    public volatile float cellMaxV = -1;
+    /** 单体平均电压（V），-1 无值 */
+    public volatile float cellAvgV = -1;
+    /** 单体压差（V）= 最高 - 最低，-1 无值（电池健康核心指标） */
+    public volatile float cellDeltaV = -1;
+    /** 单体最低温度（℃），-1 无值 */
+    public volatile float cellMinT = -1;
+    /** 单体最高温度（℃），-1 无值 */
+    public volatile float cellMaxT = -1;
+    /** 单体平均温度（℃），-1 无值 */
+    public volatile float cellAvgT = -1;
+    /** 单体温差（℃），-1 无值 */
+    public volatile float cellDeltaT = -1;
+    /** AC 12V 电压（V），-1 无值 */
+    public volatile float ac12v = -1;
+    /** DC 12V 电压（V），-1 无值 */
+    public volatile float dc12v = -1;
 
     /** 全车信号清单（分组、多渠道标注，每轮采集重新组装，供信号清单页渲染）。 */
     public final java.util.ArrayList<SignalRow> rows =

@@ -3,6 +3,7 @@ package com.c11.cartool.dashboard;
 import com.c11.cartool.Logger;
 import com.c11.cartool.Sh;
 import com.c11.cartool.vehicle.LogcatVehicleSource;
+import com.c11.cartool.vehicle.UdsClient;
 
 /**
  * 仪表盘数据采集器（单一后台线程，5s 一轮）。
@@ -23,6 +24,13 @@ public class DashboardRepository {
 
     private static final String TAG = "DashRepo";
     private static final long INTERVAL_MS = 5000;
+
+    /** [v0.3.30] UDS 采集周期（毫秒）。UDS 整轮约 5~6 秒，不宜每轮都跑。 */
+    private static final long UDS_INTERVAL_MS = 30000L;
+
+    /** [v0.3.30] 上次成功 UDS 采集时间与结果缓存 */
+    private volatile long lastUdsAt = 0L;
+    private volatile com.c11.cartool.vehicle.UdsClient.Battery lastUds = null;
 
     /** 仪表盘每轮抓取的 TAG（与一键全测核心集对齐，去掉无车辆数据的 Wallpaper）。 */
     private static final String[] LOG_TAGS = {
@@ -104,6 +112,8 @@ public class DashboardRepository {
         if (!Sh.isAdbConnected()) {
             snap.adbConnected = false;
             snap.adbUid = Sh.getAdbUid();
+            // [v0.3.30] UDS 通道独立于 ADB：ADB 断开时仍采集电池参数
+            collectUds(snap);
             deliver(snap);
             return;
         }
@@ -144,7 +154,59 @@ public class DashboardRepository {
         // ── 组装全车信号清单（settings / event / node / TPMS / GPS / 行程，多渠道并列）──
         buildRows(snap, settingsRows, pr);
 
+        // ── UDS 诊断通道：电池深度参数（[v0.3.30]）──
+        // 与 ADB 完全独立：即使 ADB 断开，本段仍可采集。
+        collectUds(snap);
+
         deliver(snap);
+    }
+
+    /**
+     * UDS 采集（[v0.3.30] 新增）。
+     * <p>纯 TCP 只读通道，不依赖 ADB/root。速率限制 500ms/请求，整轮约 5~6 秒，
+     * 因此仅在距上次成功采集超过 {@link #UDS_INTERVAL_MS} 时执行，避免拖慢主循环。</p>
+     */
+    private void collectUds(DashboardSnapshot snap) {
+        long now = System.currentTimeMillis();
+        if (now - lastUdsAt < UDS_INTERVAL_MS) {
+            // 未到采集周期：沿用上次结果（字段已在 snap 中重置为 -1，这里补齐缓存）
+            applyUdsCache(snap);
+            return;
+        }
+        try {
+            UdsClient.Battery b = UdsClient.readBattery();
+            if (b != null && b.hasAny()) {
+                lastUds = b;
+                lastUdsAt = now;
+                snap.udsOk = true;
+                snap.udsTs = now;
+            } else {
+                snap.udsOk = false;
+            }
+        } catch (Throwable t) {
+            Logger.warn(TAG, "UDS 采集异常: " + t);
+            snap.udsOk = false;
+        }
+        applyUdsCache(snap);
+    }
+
+    /** 把缓存的上次 UDS 结果写入快照（保证 UI 不闪回 --） */
+    private void applyUdsCache(DashboardSnapshot snap) {
+        UdsClient.Battery b = lastUds;
+        if (b == null) return;
+        snap.soh       = b.soh;
+        snap.voltage   = b.packVoltage >= 0 ? b.packVoltage : snap.voltage;
+        snap.current   = b.current >= 0 ? b.current : snap.current;
+        snap.cellMinV  = b.cellMinV;
+        snap.cellMaxV  = b.cellMaxV;
+        snap.cellAvgV  = b.cellAvgV;
+        snap.cellDeltaV = b.getCellDeltaV();
+        snap.cellMinT  = b.cellMinT;
+        snap.cellMaxT  = b.cellMaxT;
+        snap.cellAvgT  = b.cellAvgT;
+        snap.cellDeltaT = b.getCellDeltaT();
+        snap.ac12v     = b.ac12v;
+        snap.dc12v     = b.dc12v;
     }
 
     /** settings list global 输出 "key=value" 逐行解析（白名单），同时收集 settings 渠道信号行。 */

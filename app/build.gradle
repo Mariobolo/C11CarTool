@@ -10,8 +10,8 @@ android {
         applicationId "com.c11.cartool"
         minSdk 28
         targetSdk 28
-        versionCode 35
-        versionName "0.3.29"
+        versionCode 36
+        versionName "0.3.30"
     }
 
     buildTypes {
