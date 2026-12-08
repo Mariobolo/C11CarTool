@@ -176,8 +176,8 @@ public class CamPreviewActivity extends Activity {
         note.setPadding(dp(8), dp(6), dp(8), dp(6));
         ctl.addView(note);
 
-        // [v0.3.28] QCarCam 原生直采（灵眸引擎：cam_enum/cam_probe/xp_capture + libais_client.so）
-        ctl.addView(sectionTitle("QCarCam 直采（高通8155 原生，灵眸机制）"));
+        // [v0.3.28] QCarCam 原生直采（cam_enum/cam_probe/xp_capture + libais_client.so）
+        ctl.addView(sectionTitle("QCarCam 直采（高通 8155 原生通道）"));
         qcLogView = new TextView(this);
         qcLogView.setTextSize(12);
         qcLogView.setTextColor(0xFFB0BEC5);

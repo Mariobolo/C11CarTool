@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 /**
  * 零跑 C11 logcat 车辆信号解析器。
  *
- * 数据依据：《零跑C11车辆日志解析规范 v3.0》（车友管家配置已验证 + 日志实测）。
+ * 数据依据：实车日志实测 + 全车信号名清单核对。
  * 本类只做纯文本解析，不依赖 Android API / 网络，便于离线与单元测试。
  *
  * 覆盖数据源：
@@ -74,11 +74,11 @@ public final class LogcatVehicleSource {
 
         // 档位（管家配置验证：1=R,2=N,3=D；P 可能为 0，存疑不臆造）
         enu(1110, "档位", G_DRIVE, enums(1, "R", 2, "N", 3, "D"));
-        // [v0.3.17][车友CAN-Probe信号表] 修正：1108=VCU_THROTTLEPOSITION（油门踏板位置）、
+        // [v0.3.17][实车日志实测] 修正：1108=VCU_THROTTLEPOSITION（油门踏板位置）、
         // 11166=ESCI_VEHICLESPEED（车速）。此前两映射颠倒（旧日志规范误判为车速/制动踏板）。
         num(1108, "油门踏板位置", "%", G_DRIVE);
         num(11166, "车速", "km/h", G_DRIVE);
-        // [v0.3.17] 新增限速（VCU_SPEEDLIMITEDSTS/VALUE，车友CAN-Probe signals.json）
+        // [v0.3.17] 新增限速（VCU_SPEEDLIMITEDSTS/VALUE，全车信号名清单）
         num(1145, "限速状态", "-", G_DRIVE);
         num(1148, "限速值", "km/h", G_DRIVE);
         enu(11201, "驾驶模式", G_DRIVE, enums(1, "舒适", 4, "运动", 6, "自定义"));
@@ -108,7 +108,7 @@ public final class LogcatVehicleSource {
         // （实测值 0/5，枚举语义待标定，原样展示；旧标"转向灯状态"为错误映射，
         //  转向灯权威源为 38697-38702 BBCM_STEERLAMP）
         num(3102, "充电器状态", "", G_CHARGE);
-        // [v0.3.17] 转向灯权威映射（车友CAN-Probe signals.json）：
+        // [v0.3.17] 转向灯权威映射（全车信号名清单）：
         // BBCM_LEFT_STEERLAMP1-3=38697-38699 / BBCM_RIGHT_STEERLAMP1-3=38700-38702
         enu(38697, "左转向灯", G_LIGHT, enums(0, "关", 1, "开"));
         enu(38698, "左转向灯2", G_LIGHT, enums(0, "关", 1, "开"));

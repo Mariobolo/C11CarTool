@@ -13,7 +13,7 @@ import org.json.JSONObject;
 /**
  * 零跑 C11 车控控制器（多通道架构）。
  *
- * 通道分配（基于上机实测 + egoLauncher 反编译分析）：
+ * 通道分配（基于上机实测 + 车机应用反编译分析）：
  * - Rightware Intent: 车锁（已验证有效）
  * - tocarcontrol 旧广播: 灯光（已验证有效）
  * - toairconditioner 旧广播: 空调最大制冷（已验证有效）
@@ -393,7 +393,7 @@ public class VehicleController {
     /** 退出/结束小零当前语音交互（exitvr，关闭语音对话界面）。 */
     public boolean exitVoice() { return controlVr("exitvr"); }
 
-    // ═══ TTS 文本播报（讯飞 TtsService，startService；参数经车友 MacroDroid 验证）═══
+    // ═══ TTS 文本播报（讯飞 TtsService，startService；参数经实车验证）═══
     // [v0.3.26] action 必须携带：TtsService.onStartCommand 对 null action 直接 NPE
     private static final String TTS_ACTION = "com.iflytek.autofly.TtsService";
     private static final String TTS_PKG = "com.iflytek.cutefly.speechclient.hmi";

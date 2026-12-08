@@ -5,7 +5,7 @@ import android.util.Log;
 import java.lang.reflect.Method;
 
 /**
- * [v0.3.28] 系统 AVM 控制反射（灵眸 DVR 机制）。
+ * [v0.3.28] 系统 AVM 控制反射（车机 AVM 原生通道）。
  *
  * <p>零跑 framework 层提供 {@code lmos.framework.core.cam.AvmCtrlManager}（boot classpath），
  * 普通应用可反射取单例并调用：

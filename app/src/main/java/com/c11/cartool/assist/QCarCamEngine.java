@@ -11,7 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * [v0.3.28] QCarCam 原生摄像头引擎（高通 8155 / SA8155P，灵眸 DVR 机制）。
+ * [v0.3.28] QCarCam 原生摄像头引擎（高通 8155 / SA8155P，车机原生摄像头通道）。
  *
  * <p>零跑 C11 车机摄像头不暴露给 Android Camera2，而是由高通 QCarCam 硬件抽象管理：
  * <ul>
