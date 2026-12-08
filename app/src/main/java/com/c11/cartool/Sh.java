@@ -108,6 +108,13 @@ public final class Sh {
     // ═══ 心跳保活（每 20s 一次，断线自动重连）═══
     private static final long KEEPALIVE_INTERVAL_MS = 20000;
     private static final int MAX_RECONNECT_ATTEMPTS = 3;
+    /**
+     * [v0.3.32] 放弃后的深度退避：每 N 个心跳周期(默认 60s)重试一次。
+     * 原实现 3 次失败即置 adbClient=null 永久放弃，只能等用户手动操作；
+     * 改为进入慢速重试，车机 ADB 恢复后自动重连，无需用户干预。
+     */
+    private static final int DEEP_BACKOFF_CYCLES = 3;
+    private static int deepBackoffCounter = 0;
     private static Thread keepAliveThread = null;
     private static volatile boolean keepAliveRunning = false;
     private static volatile long lastAdbStateChange = 0;
@@ -135,12 +142,20 @@ public final class Sh {
                     if (!adbClient.isConnected()) {
                         // 断线：尝试自动重连（带次数上限，避免无意义风暴）
                         if (failStreak >= MAX_RECONNECT_ATTEMPTS) {
-                            Logger.warn(TAG, "自动重连已达上限(" + MAX_RECONNECT_ATTEMPTS + ")，暂停重试，等待用户手动操作");
+                            // [v0.3.32] 不再永久放弃：进入深度退避慢速重试
+                            // 保留 adbClient，避免状态彻底丢失；每 60s 试一次
+                            deepBackoffCounter++;
+                            if (deepBackoffCounter < DEEP_BACKOFF_CYCLES) {
+                                continue;
+                            }
+                            deepBackoffCounter = 0;
+                            Logger.warn(TAG, "自动重连连续失败 "
+                                    + MAX_RECONNECT_ATTEMPTS
+                                    + " 次，转入慢速重试（每 60s 一次）");
                             failStreak = 0;
-                            adbClient = null;
                             adbUid = -1;
                             notifyStateChanged();
-                            continue;
+                            // 不置 adbClient=null，继续走下面重连逻辑
                         }
                         failStreak++;
                         Logger.warn(TAG, "心跳检测到断线，自动重连(" + failStreak + "/" + MAX_RECONNECT_ATTEMPTS + ")...");
@@ -151,6 +166,7 @@ public final class Sh {
                         }
                         if (adbClient.connect(15000)) {
                             failStreak = 0;
+                            deepBackoffCounter = 0;   // [v0.3.32] 成功后重置退避
                             lastConnectTime = System.currentTimeMillis();
                             Logger.ok(TAG, "自动重连成功");
                             detectUidAfterConnect();
