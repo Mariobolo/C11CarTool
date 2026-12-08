@@ -48,8 +48,16 @@ public class WebServer {
     public static int lastStartedPort() { return lastStartedPort; }
     private com.c11.cartool.vehicle.VehicleController vehicleController;
 
+    /** [v0.3.35] 上传文件保存需要 Context */
+    private android.content.Context appContext = null;
+
     public void setVehicleController(com.c11.cartool.vehicle.VehicleController vc) {
         this.vehicleController = vc;
+    }
+
+    /** [v0.3.35] 由 Activity 注入 Context（用于上传目录） */
+    public void setContext(android.content.Context ctx) {
+        this.appContext = ctx == null ? null : ctx.getApplicationContext();
     }
 
     /** 获取当前鉴权 token（用于生成二维码 URL） */
@@ -222,6 +230,22 @@ public class WebServer {
         }
     }
 
+    /**
+     * [v0.3.35] 从 InputStream 逐字节读一行（CRLF 或 LF）。
+     * 不使用 BufferedReader，避免预读破坏二进制上传的字节位置。
+     */
+    private static String readLineRaw(InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        int b;
+        while ((b = in.read()) >= 0) {
+            if (b == '\n') break;
+            if (b != '\r') baos.write(b);
+            if (baos.size() > 8192) break;   // 防超长行
+        }
+        if (b < 0 && baos.size() == 0) return null;
+        return new String(baos.toByteArray(), StandardCharsets.UTF_8);
+    }
+
     private void handleClient(Socket client) {
         try {
             // [SECURITY v0.3.11] 连接读超时：恶意/僵死连接连上不发数据，8s 后线程退出，防连接耗尽
@@ -229,9 +253,10 @@ public class WebServer {
             InputStream in = client.getInputStream();
             OutputStream out = client.getOutputStream();
 
-            // 读取请求行
-            BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-            String requestLine = reader.readLine();
+            // ═══ [v0.3.35] 逐字节读请求行与 header（不用 BufferedReader）═══
+            // 原因：BufferedReader 会预读缓冲，导致上传时 InputStream 字节位置丢失。
+            // 逐字节读取保证 header 之后 in 的位置正好是 body 起点。
+            String requestLine = readLineRaw(in);
             if (requestLine == null) {
                 client.close();
                 return;
@@ -248,11 +273,11 @@ public class WebServer {
             String method = parts[0];
             String path = parts[1];
 
-            // 读取请求头（跳过，直到空行）
+            // 读取请求头（直到空行）
             Map<String, String> headers = new HashMap<>();
             String line;
             int contentLength = 0;
-            while ((line = reader.readLine()) != null && !line.isEmpty()) {
+            while ((line = readLineRaw(in)) != null && !line.isEmpty()) {
                 int colon = line.indexOf(':');
                 if (colon > 0) {
                     String key = line.substring(0, colon).trim().toLowerCase();
@@ -262,6 +287,16 @@ public class WebServer {
                         try { contentLength = Integer.parseInt(value); } catch (NumberFormatException ignored) {}
                     }
                 }
+            }
+
+            // ═══ [v0.3.35] 二进制上传分流 ═══
+            // 上传走 InputStream 直接读字节，不能经过 BufferedReader（会破坏二进制）
+            // 注意：必须在通用 contentLength 上限检查之前分流，因为上传允许 200MB
+            String pure = path.contains("?") ? path.substring(0, path.indexOf('?')) : path;
+            if (pure.equals("/api/upload") && method.equals("POST")) {
+                handleUploadRoute(path, headers, contentLength, in, out);
+                client.close();
+                return;
             }
 
             // 读取请求体
@@ -274,9 +309,9 @@ public class WebServer {
             }
             String body = "";
             if (contentLength > 0) {
-                char[] buf = new char[contentLength];
-                int read = reader.read(buf, 0, contentLength);
-                if (read > 0) body = new String(buf, 0, read);
+                byte[] buf = new byte[contentLength];
+                int read = in.read(buf, 0, contentLength);
+                if (read > 0) body = new String(buf, 0, read, StandardCharsets.UTF_8);
             }
 
             // 路由
@@ -369,8 +404,146 @@ public class WebServer {
             return;
         }
 
+        // [v0.3.35] 查询待安装项
+        if (purePath.equals("/api/pending-install") && method.equals("GET")) {
+            String json;
+            com.c11.cartool.util.PendingInstallManager.Pending p =
+                    com.c11.cartool.util.PendingInstallManager.get();
+            if (p == null) {
+                json = "{\"success\":true,\"pending\":false}";
+            } else {
+                json = "{\"success\":true,\"pending\":true,\"item\":" + p.toJson() + "}";
+            }
+            sendResponse(out, 200, "application/json; charset=utf-8",
+                    json.getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        // [v0.3.35] 确认安装 / 取消
+        if (purePath.equals("/api/install-confirm") && method.equals("POST")) {
+            String json = confirmInstall(body);
+            sendResponse(out, 200, "application/json; charset=utf-8",
+                    json.getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
         // 404
         sendResponse(out, 404, "text/plain", "Not Found".getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * [v0.3.35] 处理二进制上传请求。
+     * 直接从 InputStream 读字节（不经 BufferedReader），支持最大 200MB。
+     */
+    private void handleUploadRoute(String path, Map<String, String> headers,
+                                   int contentLength, InputStream in, OutputStream out) {
+        try {
+            // 鉴权（与 route() 一致）
+            if (!isTokenValid(path, headers)) {
+                sendResponse(out, 401, "application/json; charset=utf-8",
+                        "{\"success\":false,\"error\":\"unauthorized\"}".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+
+            // 解析 type 参数
+            String type = "config";
+            int q = path.indexOf('?');
+            if (q > 0) {
+                String qs = path.substring(q + 1);
+                for (String kv : qs.split("&")) {
+                    if (kv.startsWith("type=")) type = kv.substring(5).trim();
+                }
+            }
+
+            // 解析 multipart boundary
+            String ct = headers.get("content-type");
+            String boundary = null;
+            if (ct != null && ct.toLowerCase().contains("multipart/form-data")) {
+                int i = ct.indexOf("boundary=");
+                if (i >= 0) {
+                    boundary = ct.substring(i + 9).trim();
+                    if (boundary.startsWith("\"") && boundary.endsWith("\"")) {
+                        boundary = boundary.substring(1, boundary.length() - 1);
+                    }
+                }
+            }
+            if (boundary == null || boundary.isEmpty()) {
+                sendResponse(out, 400, "application/json; charset=utf-8",
+                        "{\"success\":false,\"error\":\"missing multipart boundary\"}".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+
+            com.c11.cartool.util.FileUploadHandler.Result r =
+                    com.c11.cartool.util.FileUploadHandler.handle(
+                            in, boundary, type, contentLength, appContext);
+
+            if (!r.ok) {
+                String json = "{\"success\":false,\"error\":\"" + escapeJson(r.message) + "\"}";
+                sendResponse(out, 400, "application/json; charset=utf-8",
+                        json.getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+
+            // APK 上传成功 → 进入待安装确认队列
+            if (r.kind == com.c11.cartool.util.UploadFileUtil.Kind.APK) {
+                com.c11.cartool.util.PendingInstallManager.set(
+                        com.c11.cartool.util.PendingInstallManager.fromApk(
+                                appContext, r.savedPath, r.fileName));
+            }
+
+            String json = "{\"success\":true,\"file\":\"" + escapeJson(r.fileName)
+                    + "\",\"type\":\"" + type + "\",\"path\":\""
+                    + escapeJson(r.savedPath) + "\"}";
+            sendResponse(out, 200, "application/json; charset=utf-8",
+                    json.getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable t) {
+            Logger.error(TAG, "upload 异常: " + t);
+            try {
+                sendResponse(out, 500, "application/json; charset=utf-8",
+                        ("{\"success\":false,\"error\":\"" + escapeJson(String.valueOf(t)) + "\"}")
+                                .getBytes(StandardCharsets.UTF_8));
+            } catch (IOException ignored) { }
+        }
+    }
+
+    /** [v0.3.35] 处理安装确认（由用户点击后调用） */
+    private String confirmInstall(String body) {
+        final com.c11.cartool.util.PendingInstallManager.Pending p =
+                com.c11.cartool.util.PendingInstallManager.get();
+        if (p == null) return "{\"success\":false,\"error\":\"no pending install\"}";
+
+        // 解析 action
+        String action = "cancel";
+        try {
+            if (body != null && body.contains("action")) {
+                int i = body.indexOf("action");
+                int c = body.indexOf(':', i);
+                if (c > 0) {
+                    String v = body.substring(c + 1).trim();
+                    if (v.startsWith("\"")) v = v.substring(1);
+                    int e = v.indexOf('"');
+                    if (e > 0) v = v.substring(0, e);
+                    action = v.trim();
+                }
+            }
+        } catch (Throwable ignored) { }
+
+        if ("cancel".equals(action)) {
+            com.c11.cartool.util.PendingInstallManager.clear();
+            return "{\"success\":true,\"action\":\"cancel\"}";
+        }
+
+        // install / update 都走 pm install -r（update 即覆盖安装）
+        try {
+            Sh.Result r = Sh.run("pm install -r " + p.path, 180000);
+            String out = (r.out == null ? "" : r.out).trim();
+            boolean ok = r.ok() && (out.contains("Success") || out.isEmpty());
+            com.c11.cartool.util.PendingInstallManager.clear();
+            return "{\"success\":" + ok + ",\"action\":\"" + action
+                    + "\",\"output\":\"" + escapeJson(out) + "\"}";
+        } catch (Throwable t) {
+            return "{\"success\":false,\"error\":\"" + escapeJson(String.valueOf(t)) + "\"}";
+        }
     }
 
     // ═══ API 实现 ═══
@@ -417,9 +590,12 @@ public class WebServer {
     }
 
     /** 需鉴权的 API（/api/info 作为发现/自检端点保持公开）。 */
-    private static boolean isProtectedApi(String p) {
+        private static boolean isProtectedApi(String p) {
         return "/api/control".equals(p) || "/api/status".equals(p)
-            || "/api/logs".equals(p) || "/api/diagnostic".equals(p);
+        || "/api/logs".equals(p) || "/api/diagnostic".equals(p)
+        // [v0.3.35] 上传与安装确认必须鉴权
+        || "/api/upload".equals(p) || "/api/pending-install".equals(p)
+        || "/api/install-confirm".equals(p);
     }
 
     /** 校验 X-Auth-Token 头或 query ?t= 是否匹配。 */

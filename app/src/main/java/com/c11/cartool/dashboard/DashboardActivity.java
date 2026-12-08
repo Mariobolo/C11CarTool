@@ -108,6 +108,8 @@ public class DashboardActivity extends Activity implements DashboardRepository.C
         vc = new VehicleController(this);
         webServer = new WebServer();
         webServer.setVehicleController(vc);
+        // [v0.3.35] 注入 Context，用于上传文件保存目录
+        webServer.setContext(this);
 
         Logger.clearCmdLog();
         Logger.title(AppInfo.TITLE + " 启动");
