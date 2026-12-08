@@ -3,6 +3,7 @@ build/
 .gradle/
 local.properties
 *.apk
+!app/src/main/assets/boost/c11_boost.apk
 *.aab
 *.log
 
