@@ -18,6 +18,8 @@ import android.widget.TextView;
 
 import com.c11.cartool.Logger;
 
+import java.io.File;
+
 /**
  * 行车记录控制页（[v0.3.39]）。
  *
