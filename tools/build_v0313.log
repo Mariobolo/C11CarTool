@@ -1,0 +1,56 @@
+﻿> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:compileDebugAidl NO-SOURCE
+> Task :app:compileDebugRenderscript NO-SOURCE
+> Task :app:generateDebugBuildConfig UP-TO-DATE
+> Task :app:javaPreCompileDebug UP-TO-DATE
+> Task :app:checkDebugAarMetadata UP-TO-DATE
+> Task :app:generateDebugResValues UP-TO-DATE
+> Task :app:mapDebugSourceSetPaths UP-TO-DATE
+> Task :app:generateDebugResources UP-TO-DATE
+> Task :app:mergeDebugResources UP-TO-DATE
+> Task :app:createDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksDebug UP-TO-DATE
+> Task :app:processDebugMainManifest UP-TO-DATE
+> Task :app:processDebugManifest UP-TO-DATE
+> Task :app:processDebugManifestForPackage UP-TO-DATE
+> Task :app:processDebugResources UP-TO-DATE
+
+> Task :app:compileDebugJavaWithJavac
+gradle.bat : D:\Stu\Android\C11_TEST\projects\C11CarTool\app\src\main\java\com\c11\cartool\Car3DActivity.java:164: ����
+: δ������쳣����JSONException; ���������в���������Ա��׳�
+所在位置 行:1 字符: 61
++ ... 0.10+9-GA"; & "C:\Mario\gradle-7.5.1\bin\gradle.bat" -p "D:\Stu\Andro ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (D:\Stu\Android\...в���������Ա��׳�:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+        if (v != null) for (float x : v) a.put(x);
+                                              ^
+D:\Stu\Android\C11_TEST\projects\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\DashboardActivity.java:988: ���
+�: �Ҳ�������
+            Logger.e("��3D��ģʧ��: " + e);
+                  ^
+  ����:   ���� e(String)
+  λ��: �� Logger
+ע: D:\Stu\Android\C11_TEST\projects\C11CarTool\app\src\main\java\com\c11\cartool\MainActivity.javaʹ�û򸲸����ѹ�ʱ�� API��
+ע: �й���ϸ��Ϣ, ��ʹ�� -Xlint:deprecation ���±��롣
+2 ������
+
+> Task :app:compileDebugJavaWithJavac FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileDebugJavaWithJavac'.
+13 actionable tasks: 1 executed, 12 up-to-date
+> Compilation failed; see the compiler error output for details.
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+
+* Get more help at https://help.gradle.org
+
+BUILD FAILED in 8s

@@ -268,6 +268,13 @@ public class RecordingActivity extends Activity {
         controller.stateMachine().setAutoStartOnBoot(settings.autoStartOnBoot());
         controller.stateMachine().setQuotaPercent(settings.quotaPercent());
 
+        // [v0.3.42] 注入 MediaCodec+MediaMuxer 帧写入器（录像链路后端）
+        // 写入位置：app 外部私有目录（MediaMuxer 需要真实文件路径，SAF treeUri 无直接路径）。
+        // ⚠ 后续增强：close() 后复制到用户 SAF 目录。
+        File recDir = new File(getExternalFilesDir(null), "recordings");
+        if (!recDir.exists()) recDir.mkdirs();
+        controller.setFrameSink(new MediaCodecFrameSink(recDir));
+
         // ⚠ QCarCam 参数待实机标定，此处用占位值
         String libDir = new java.io.File(getFilesDir(), "qccam/lib").getAbsolutePath();
         boolean ok = controller.start(libDir, 0 /* ⚠ inputId 待标定 */,
