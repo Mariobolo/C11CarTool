@@ -195,8 +195,26 @@ public class VehicleController {
         return cleaned;
     }
 
-    /** settings put global 后回读校验；回读与写入一致才返回 true */
+    /**
+     * settings 写入 + 回读校验。
+     *
+     * <p>[v0.3.42] 通道优化：优先用 {@link DirectVehicleControl} 通过
+     * ContentResolver 直写（本地 Binder，~5-20ms，无 ADB 流、无拥堵），
+     * ContentResolver 无权限/失败时才回退到原 ADB shell（~100-300ms）。
+     * 一次改动，本类所有 29 处 putGlobal 调用点全部提速。</p>
+     */
     private boolean putGlobal(String key, String value) {
+        // ★ 首选：ContentResolver 直写（无 ADB、无语音、无拥堵）
+        if (context != null && DirectVehicleControl.canWrite(context)) {
+            boolean ok = DirectVehicleControl.setVerified(context, key, value);
+            if (ok) {
+                Logger.info(TAG, "settings 直控 " + key + "=" + value + " ✅(ContentResolver)");
+                return true;
+            }
+            Logger.warn(TAG, "ContentResolver 直写失败，回退 ADB: " + key + "=" + value);
+        }
+
+        // 回退：原 ADB shell 通道
         key = sanitizeShellArg(key);
         value = sanitizeShellArg(value);
         Sh.Result w = Sh.run("settings put global " + key + " " + value, 8000);

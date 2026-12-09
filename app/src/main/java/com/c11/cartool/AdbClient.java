@@ -140,39 +140,66 @@ public final class AdbClient {
     }
 
     /**
-     * 构造 ADB 格式的公钥（base64(二进制) + " user@host\0"）
+     * 构造 ADB 格式的公钥（base64(二进制) + " user@host\0"）。
+     *
+     * <h3>[v0.3.41] 重大修复：公钥二进制格式错误导致"始终允许"无效</h3>
+     *
+     * <p><b>问题现象</b>：车机点"始终允许"后，下次连接仍然弹授权框，
+     * 而其它第三方软件没有此问题。</p>
+     *
+     * <p><b>根因</b>：原实现生成的是 SSH2 格式（3字节长度 + 'A' 标记 +
+     * 256字节大端 modulus + exponent，共 263 字节），但 ADB 的
+     * {@code adb_keys} 需要 Android crypto 的 {@code RSAPublicKey} 结构，
+     * 共 <b>524 字节</b>：
+     * <pre>
+     *   uint32 words         词数 = (bitlen+31)/32，2048 位 = 64
+     *   uint32 n0inv         = -1 / n[0] mod 2^32
+     *   uint32 modulus[words]   小端
+     *   uint32 rr[words]        小端，= 2^(2*words*32) mod n
+     *   uint32 exponent        通常 65537
+     * </pre>
+     * 格式不符 → adbd 存进 adb_keys 后<b>下次读取解析失败直接跳过</b>
+     * → 认不出该公钥 → 再弹窗 → "始终允许"形同无效。</p>
+     *
+     * <p>修复后长度 263→524 字节，与标准 ADB 公钥一致。</p>
      */
     private byte[] buildAdbPublicKey(RSAPublicKey rsaPub) throws Exception {
-        BigInteger modulus = rsaPub.getModulus();
-        BigInteger exponent = rsaPub.getPublicExponent();
+        BigInteger n = rsaPub.getModulus();
+        BigInteger e = rsaPub.getPublicExponent();
 
-        // 二进制格式: 3字节长度 + 'A' + 256字节modulus + 3字节exponent
-        byte[] modBytes = modulus.toByteArray();
-        // modulus 可能是 257 字节（带符号位），需要去掉前导 0
-        if (modBytes.length > 256) {
-            byte[] tmp = new byte[256];
-            System.arraycopy(modBytes, modBytes.length - 256, tmp, 0, 256);
-            modBytes = tmp;
-        } else if (modBytes.length < 256) {
-            byte[] tmp = new byte[256];
-            System.arraycopy(modBytes, 0, tmp, 256 - modBytes.length, modBytes.length);
-            modBytes = tmp;
-        }
+        // 词数：2048 位 → 64 个 32 位字
+        int words = (n.bitLength() + 31) / 32;
+        BigInteger MASK32 = BigInteger.ONE.shiftLeft(32).subtract(BigInteger.ONE);
 
-        byte[] expBytes = exponent.toByteArray();
-        // 总长度 = 1(tag) + 256(mod) + expBytes.length
-        int totalLen = 1 + 256 + expBytes.length;
-        ByteBuffer buf = ByteBuffer.allocate(3 + totalLen);
-        buf.put((byte) ((totalLen >> 16) & 0xff));
-        buf.put((byte) ((totalLen >> 8) & 0xff));
-        buf.put((byte) (totalLen & 0xff));
-        buf.put((byte) 'A');
-        buf.put(modBytes);
-        buf.put(expBytes);
+        // n0inv = -1 / n[0] mod 2^32（n[0] 是 modulus 的最低 32 位）
+        BigInteger n0 = n.and(MASK32);
+        BigInteger n0inv = n0.modInverse(BigInteger.ONE.shiftLeft(32));
+        n0inv = BigInteger.ONE.shiftLeft(32).subtract(n0inv).and(MASK32);
 
-        String b64 = Base64.encodeToString(buf.array(), Base64.NO_WRAP);
+        // rr = 2^(2*words*32) mod n（Montgomery R^2）
+        BigInteger rr = BigInteger.ONE.shiftLeft(2 * words * 32).mod(n);
+
+        ByteBuffer buf = ByteBuffer.allocate(4 + 4 + 4 * words + 4 * words + 4);
+        buf.order(ByteOrder.LITTLE_ENDIAN);
+        buf.putInt(words);
+        buf.putInt(n0inv.intValue());
+        putLittleEndian(buf, n, words);
+        putLittleEndian(buf, rr, words);
+        buf.putInt(e.intValue());
+
+        byte[] keyBytes = buf.array();
+        String b64 = Base64.encodeToString(keyBytes, Base64.NO_WRAP);
         String keyStr = b64 + " c11cartool@android\0";
         return keyStr.getBytes("UTF-8");
+    }
+
+    /** 把 BigInteger 按 words 个 32 位小端字写入缓冲 */
+    private static void putLittleEndian(ByteBuffer buf, BigInteger v, int words) {
+        BigInteger MASK32 = BigInteger.ONE.shiftLeft(32).subtract(BigInteger.ONE);
+        for (int i = 0; i < words; i++) {
+            BigInteger w = v.shiftRight(i * 32).and(MASK32);
+            buf.putInt(w.intValue());
+        }
     }
 
     /** ADB 公钥指纹（SHA-256 前 8 字节，冒号分隔），用于核对每次连接是否同一密钥 */

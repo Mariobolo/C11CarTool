@@ -26,11 +26,28 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
 
     /** 帧写入器（由上层注入；实机接入 MediaCodec 后实现） */
     public interface FrameSink {
-        /** 开始一段新文件 */
+        /**
+         * 开始一段新文件。
+         *
+         * <p>[v0.3.41] 断电安全要求：实现方应配合
+         * {@link SafeMp4Writer} 的语义——写文件先落
+         * {@code <name>.mp4.tmp}，{@link #close()} 里调 {@code muxer.stop()}
+         * 拿到 moov 后 rename 成 {@code <name>.mp4}，失败则隔离成
+         * {@code <name>.mp4.broken}。启动时用
+         * {@link SafeMp4Writer#sweepOrphans(java.io.File)} 清理残留。
+         * 详见 {@link SafeMp4Writer} 的断电保护设计。</p>
+         */
         boolean open(String segmentName, int width, int height, int fps);
         /** 写入一帧 */
         void write(byte[] data, int width, int height, int stride, long tsNanos);
-        /** 结束当前文件，返回文件大小（字节）；失败返回 -1 */
+        /**
+         * 结束当前文件，返回文件大小（字节）；失败返回 -1。
+         *
+         * <p>[v0.3.41] 断电安全：本方法即 SafeMp4Writer 的
+         * {@code finalize()} 语义——必须先 {@code muxer.stop()} 拿到 moov，
+         * 再 flush + fsync + rename。若 muxer.stop() 失败，返回 -1 且
+         * 隔离成 .broken，绝不返回一个"看似成功但无法播放"的文件。</p>
+         */
         long close();
         /** 当前已写入字节数（用于配额预判） */
         long currentBytes();
@@ -117,6 +134,36 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
         finishCurrentSegment();
         sm.stop();
     }
+
+    /**
+     * [v0.3.41] 电源断电立即收尾的接入点。
+     *
+     * <p>由上层（录制常驻服务/开机自动化）每轮采集到 ACC 状态后调用，
+     * 当检测到 ACC OFF 边沿时立即触发 {@link #stop()}，保证 SafeMp4Writer
+     * 在 QNX 拔电前完成 finalize（写 moov + rename）。</p>
+     *
+     * <p>推荐用法（配合 {@link PowerStateWatcher}）：</p>
+     * <pre>
+     * PowerStateWatcher watcher = new PowerStateWatcher(new Listener() {
+     *     public void onAccOff() { controller.stop(); }
+     *     public void onAccOn()  { /* 可选：ACC ON 时按需重启录制 *&#47; }
+     * });
+     * // 每轮采集：watcher.feed(读取 camera_acc_sts 的值)
+     * </pre>
+     *
+     * <p>⚠ 接入前提：录制链路实机跑通后（QCarCam 标定 B6 完成）再接，
+     * 现在 controller.start() 的参数仍是占位值。</p>
+     *
+     * @param accRaw settings global camera_acc_sts 的整数值（-1=读不到）
+     */
+    public void feedPowerState(int accRaw) {
+        if (watcher == null) return;
+        watcher.feed(accRaw);
+    }
+
+    /** 电源监听器（由上层注入；null 表示未启用断电收尾） */
+    public void setPowerWatcher(PowerStateWatcher w) { this.watcher = w; }
+    private volatile PowerStateWatcher watcher = null;
 
     // ══════════════════════════════════════════════════════════
     // 帧回调

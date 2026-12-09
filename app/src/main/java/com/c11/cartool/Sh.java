@@ -390,19 +390,62 @@ public final class Sh {
     }
 
     // ═══ 启动自动连接（打开 App 即后台重试）═══
-    // [v0.3.26] 开机策略按用户要求调整：间隔 10s、上限 90s（9 次尝试），
-    // 成功即停；全部失败后放弃自动连接（省资源，用户可点状态条手动连接）。
-    private static final int AUTO_CONNECT_MAX_ATTEMPTS = 9;
+    // [v0.3.26] 开机策略：间隔 10s、上限 90s（9 次尝试）
+    // [v0.3.41] 减少重复授权弹窗优化（2026-12-09）：
+    //   问题：每次 connectAdb 未授权都会弹一次"允许调试"框；实测无障碍服务冷启动
+    //         需约 25s 才生效，而原策略 10s 间隔猛冲 9 次 → 前 2~3 次弹窗无人点 → 堆积卡死。
+    //   方案：① 首次连接前先等无障碍就绪（最多 30s）；② 指数退避替代固定间隔；
+    //         ③ 同一时刻只连一个地址（去掉 127.0.0.1/wlan0 双线并进）。
+    private static final int AUTO_CONNECT_MAX_ATTEMPTS = 6;
     private static final long AUTO_CONNECT_INTERVAL_MS = 10000;
+    /** 指数退避上限（毫秒）：10s→20s→40s→80s→80s… */
+    private static final long AUTO_CONNECT_MAX_BACKOFF_MS = 80000;
+    /** 首次连接前等待无障碍就绪的上限（毫秒）。实测冷启动约需 25s。 */
+    private static final long A11Y_READY_WAIT_MS = 30000;
+    /** 无障碍就绪检查间隔（毫秒） */
+    private static final long A11Y_READY_POLL_MS = 2000;
 
     /**
-     * 启动时自动连接 ADB：后台最多尝试 {@value #AUTO_CONNECT_MAX_ATTEMPTS} 次，
-     * 每次间隔 {@value #AUTO_CONNECT_INTERVAL_MS}ms；成功即停，全部失败后放弃
-     * （用户仍可点状态条手动连接）。
-     * 与心跳分工：自动连接负责"从无到有"，心跳负责"连接建立后的断线重连与 uid 刷新"。
+     * 等待无障碍服务就绪（最多 {@link #A11Y_READY_WAIT_MS}）。
+     *
+     * <p>为什么需要：无障碍就绪前，ADB 授权弹窗没人自动点，会导致弹窗堆积。
+     * 先等它就绪，能显著减少"白弹"的授权框。</p>
+     *
+     * <p>注意：本方法不依赖 ADB（用本地 settings 读），无障碍未启用时最多等到超时。</p>
+     */
+    private static void awaitA11yReady() {
+        long deadline = System.currentTimeMillis() + A11Y_READY_WAIT_MS;
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                // 本地读取（不依赖 ADB）：enabled_accessibility_services 含本包即视为就绪
+                String pkg = appContext == null ? null : appContext.getPackageName();
+                if (pkg != null) {
+                    String v = android.provider.Settings.Secure.getString(
+                            appContext.getContentResolver(),
+                            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+                    if (v != null && v.contains(pkg)) {
+                        Logger.info(TAG, "无障碍服务已就绪，开始自动连接 ADB");
+                        return;
+                    }
+                }
+            } catch (Throwable ignored) { }
+            try { Thread.sleep(A11Y_READY_POLL_MS); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+        }
+        Logger.warn(TAG, "等待无障碍就绪超时（" + A11Y_READY_WAIT_MS
+                + "ms），继续尝试连接（授权框可能无人自动点）");
+    }
+
+    /**
+     * 启动时自动连接 ADB：先等无障碍就绪，再按【指数退避】尝试。
+     *
+     * <p>v0.3.41 变更：原固定 10s 间隔 ×9 次会放大重复授权弹窗，改为
+     * 10s→20s→40s→80s 退避，总尝试上限降到 6 次，显著减少弹窗次数。</p>
      */
     public static void autoConnect(String host, int port, int timeoutMs) {
         submitAsync(() -> {
+            awaitA11yReady();
+            long backoff = AUTO_CONNECT_INTERVAL_MS;
             for (int attempt = 1; attempt <= AUTO_CONNECT_MAX_ATTEMPTS; attempt++) {
                 Logger.info(TAG, "自动连接 ADB（第" + attempt + "/" + AUTO_CONNECT_MAX_ATTEMPTS + "次）...");
                 if (connectAdb(host, port, timeoutMs) && isAdbConnected()) {
@@ -410,8 +453,9 @@ public final class Sh {
                     return;
                 }
                 if (attempt < AUTO_CONNECT_MAX_ATTEMPTS) {
-                    try { Thread.sleep(AUTO_CONNECT_INTERVAL_MS); }
+                    try { Thread.sleep(backoff); }
                     catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+                    backoff = Math.min(backoff * 2, AUTO_CONNECT_MAX_BACKOFF_MS);
                 }
             }
             Logger.warn(TAG, "自动连接 " + AUTO_CONNECT_MAX_ATTEMPTS
@@ -421,8 +465,8 @@ public final class Sh {
 
     /**
      * 自动连接本地 adbd（真机/模拟器通用）。
-     * 候选地址依次为 127.0.0.1 与 wlan0 自身 IP（应对 adbd 只绑 wlan0 接口的情况），
-     * 整体最多尝试 6 次、间隔 5s，任一成功即停，全败才放弃。
+     * [v0.3.41] 改为【单地址优先 + 失败再换】：不再 127.0.0.1/wlan0 双线并进，
+     * 避免同一轮里对两个地址各弹一次授权框。
      */
     public static void autoConnectLocal() {
         java.util.List<String> hosts = new ArrayList<>();
@@ -432,9 +476,14 @@ public final class Sh {
         autoConnectMulti(hosts.toArray(new String[0]), 5555, 10000);
     }
 
-    /** 多地址轮替自动连接（总尝试上限 6 次，候选地址按顺序循环）；每次失败原因落日志，不静默。 */
+    /**
+     * 多地址轮替自动连接。
+     * [v0.3.41] 指数退避 + 无障碍就绪等待；地址轮替保持不变（每轮换一个地址试）。
+     */
     private static void autoConnectMulti(String[] hosts, int port, int timeoutMs) {
         submitAsync(() -> {
+            awaitA11yReady();
+            long backoff = AUTO_CONNECT_INTERVAL_MS;
             for (int attempt = 1; attempt <= AUTO_CONNECT_MAX_ATTEMPTS; attempt++) {
                 String host = hosts[(attempt - 1) % hosts.length];
                 Logger.info(TAG, "自动连接 ADB（第" + attempt + "/" + AUTO_CONNECT_MAX_ATTEMPTS
@@ -446,8 +495,9 @@ public final class Sh {
                 Logger.warn(TAG, "连接失败 " + host + ":" + port
                         + "（adbd 未监听该地址、被 SELinux 拦截或未授权；详见命令日志）");
                 if (attempt < AUTO_CONNECT_MAX_ATTEMPTS) {
-                    try { Thread.sleep(AUTO_CONNECT_INTERVAL_MS); }
+                    try { Thread.sleep(backoff); }
                     catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+                    backoff = Math.min(backoff * 2, AUTO_CONNECT_MAX_BACKOFF_MS);
                 }
             }
             Logger.warn(TAG, "自动连接 " + AUTO_CONNECT_MAX_ATTEMPTS

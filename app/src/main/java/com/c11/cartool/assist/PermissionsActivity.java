@@ -32,6 +32,8 @@ public class PermissionsActivity extends Activity {
     private TextView hint;
     private Button retryBtn;
     private TextView boostDetail;
+    /** [v0.3.41] B13: system_sdk_service 探测结果展示 */
+    private TextView sdkDetail;
 
     private static final int BG        = 0xFF0E1116;
     private static final int CARD_BG   = 0xFF161B22;
@@ -110,9 +112,83 @@ public class PermissionsActivity extends Activity {
         boostDetail.setPadding(0, dp(8), 0, 0);
         root.addView(boostDetail);
 
+        // ── [v0.3.41] B13: system_sdk_service 探测面板 ──
+        TextView sdkTitle = new TextView(this);
+        sdkTitle.setText("系统 SDK 通道探测（system_sdk_service）");
+        sdkTitle.setTextColor(BLUE);
+        sdkTitle.setTextSize(15);
+        sdkTitle.setPadding(0, dp(24), 0, dp(8));
+        root.addView(sdkTitle);
+
+        Button sdkProbe = new Button(this);
+        sdkProbe.setText("🔍 探测 system_sdk_service");
+        sdkProbe.setAllCaps(false);
+        LinearLayout.LayoutParams slp =
+                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
+        sdkProbe.setLayoutParams(slp);
+        sdkProbe.setOnClickListener(v -> doSdkProbe());
+        root.addView(sdkProbe);
+
+        sdkDetail = new TextView(this);
+        sdkDetail.setTextColor(TEXT_DIM);
+        sdkDetail.setTextSize(12);
+        sdkDetail.setPadding(0, dp(8), 0, 0);
+        sdkDetail.setText("未探测。点击上方按钮检测该通道是否可用（零漏洞权限放大器）。\n"
+                + "只读项：VIN / whitelist / 音频配置 / 车型\n"
+                + "写入项：启停 leap_logcat（⚠ 必须用 getprop 复核实际效果）");
+        root.addView(sdkDetail);
+
         sv.addView(root);
         setContentView(sv);
         refreshBoostDetail();
+    }
+
+    /** [v0.3.41] B13: 探测 system_sdk_service，展示可用性与只读数据 */
+    private void doSdkProbe() {
+        sdkDetail.setText("探测中…");
+        new Thread(() -> {
+            final StringBuilder sb = new StringBuilder();
+            try {
+                boolean avail = com.c11.cartool.vehicle.SystemSdkBridge.isAvailable();
+                sb.append("服务可用: ").append(avail ? "✓ 是" : "✗ 否（服务未注册或 SELinux 拒绝 find）").append("\n");
+                if (!avail) {
+                    sb.append("\n可能原因：\n")
+                      .append("  · 系统未启动到该服务\n")
+                      .append("  · 当前域无 find 权限（shell 域无权限，App/untrusted_app 应有）\n");
+                } else {
+                    // 只读探测
+                    com.c11.cartool.vehicle.SystemSdkBridge.Result vin =
+                            com.c11.cartool.vehicle.SystemSdkBridge.getVinCode();
+                    sb.append("VIN: ").append(vin.ok ? (vin.hasStr() ? vin.strVal : "(空)") : ("✗ " + vin.error)).append("\n");
+
+                    com.c11.cartool.vehicle.SystemSdkBridge.Result model =
+                            com.c11.cartool.vehicle.SystemSdkBridge.getCarModel();
+                    sb.append("车型编号: ").append(model.ok ? String.valueOf(model.intVal) : ("✗ " + model.error)).append("\n");
+
+                    com.c11.cartool.vehicle.SystemSdkBridge.Result ac =
+                            com.c11.cartool.vehicle.SystemSdkBridge.getAudioConfig();
+                    sb.append("音频配置: ").append(ac.ok ? String.valueOf(ac.intVal) : ("✗ " + ac.error)).append("\n");
+
+                    com.c11.cartool.vehicle.SystemSdkBridge.Result logEn =
+                            com.c11.cartool.vehicle.SystemSdkBridge.isLogEnable();
+                    sb.append("logcat 开关(isLogEnable): ").append(logEn.ok ? String.valueOf(logEn.boolVal) : ("✗ " + logEn.error)).append("\n");
+
+                    com.c11.cartool.vehicle.SystemSdkBridge.Result wl =
+                            com.c11.cartool.vehicle.SystemSdkBridge.getVmosWhiteAppList();
+                    sb.append("whitelist: ").append(wl.ok
+                            ? (wl.hasStr() ? (wl.strVal.length() > 200 ? wl.strVal.substring(0, 200) + "…" : wl.strVal) : "(空)")
+                            : ("✗ " + wl.error)).append("\n");
+
+                    sb.append("\n⚠ 写入类方法未在此自动调用（会启停 uid0 进程）。\n")
+                      .append("如需验证，用 DF 触发流程里的 code 6→5。");
+                }
+            } catch (Throwable t) {
+                sb.append("探测异常: ").append(t);
+            }
+            final String out = sb.toString();
+            main.post(() -> sdkDetail.setText(out));
+            Logger.info(TAG, "system_sdk 探测:\n" + out);
+        }, "sdk-probe").start();
     }
 
     /** 异步执行：自检 → 静默授权 → 再自检 → 刷新 UI */
