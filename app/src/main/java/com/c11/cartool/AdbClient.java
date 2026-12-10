@@ -77,15 +77,16 @@ public final class AdbClient {
     private PrivateKey privateKey;
     private PublicKey publicKey;
     /**
-     * [v0.3.43 修复] ADB 公钥有两种格式，必须严格分离：
+     * [v0.3.45 ★纠正] ADB 公钥两种格式的用途（以 cgutman/AdbLib 为准）：
      * <ul>
      *   <li>{@link #adbPublicKeyRaw}: 524 字节二进制 RSAPublicKey 结构 ——
-     *       AUTH_TYPE_RSA_PUBLIC 包的 payload（发给 adbd）必须是这个。</li>
-     *   <li>{@link #adbPublicKeyLine}: base64(raw) + " comment\\0" ——
-     *       adb_keys 文件格式 / 诊断展示用，绝不能当 AUTH payload 发。</li>
+     *       仅用于内部计算 base64，【不直接发给 adbd】。</li>
+     *   <li>{@link #adbPublicKeyLine}: base64(raw) + " user@host" + NUL ——
+     *       ★ 这才是 AUTH_TYPE_RSA_PUBLIC 要发的内容（AdbLib 原注释：
+     *       "base64 encoded with a user@host suffix and terminated with a NUL"）。</li>
      * </ul>
-     * 旧实现把 base64 文本当 AUTH payload 发，adbd 解析成 words=0x41414151
-     * → 授权记录损坏 → "一律允许"失效（日志 Invalid base64 key）。
+     * 历史误判：报告184/v0.3.43 认为 AUTH 要发裸二进制，方向错误。
+     * v0.3.45 纠正为发 base64+注释+NUL（与 AdbLib 一致）。
      */
     private byte[] adbPublicKeyRaw;   // 524 字节二进制，AUTH payload
     private byte[] adbPublicKeyLine;  // base64+comment，adb_keys 格式
@@ -362,10 +363,25 @@ public final class AdbClient {
                     }
                 }
 
-                // [v0.3.43 修复] AUTH_TYPE_RSA_PUBLIC 必须发【524字节二进制结构】，
-                // 不是 base64 文本！adbd 收到后自己 base64 编码写入 adb_keys。
-                if (adbPublicKeyRaw != null) {
-                    sendMessage(A_AUTH, AUTH_TYPE_RSA_PUBLIC, 0, adbPublicKeyRaw);
+                /*
+                 * [v0.3.45 ★★重要纠正] AUTH_TYPE_RSA_PUBLIC 要发的是
+                 * 【base64(524字节结构) + " user@host" + NUL】文本，
+                 * 不是裸 524 字节二进制！
+                 *
+                 * 参考实现（cgutman/AdbLib AdbCrypto.getAdbPublicKeyPayload）：
+                 *   "The key is base64 encoded with a user@host suffix
+                 *    and terminated with a NUL"
+                 *   keyString.append(base64.encodeToString(convertedKey));
+                 *   keyString.append(" unknown@unknown");
+                 *   keyString.append('\0');
+                 *
+                 * ★ 报告184 的"必须发二进制"结论是【错的】，v0.3.43 沿用了错误方向。
+                 *   adbd 的 adb_auth 收到 RSA_PUBLIC 后按【base64 文本】解析，
+                 *   才能拿到公钥并交给 system_server 写入 adb_keys。
+                 *   发裸二进制 → adbd 解析失败 → 授权记录无法建立 → 每次都弹窗。
+                 */
+                if (adbPublicKeyLine != null && adbPublicKeyLine.length > 0) {
+                    sendMessage(A_AUTH, AUTH_TYPE_RSA_PUBLIC, 0, adbPublicKeyLine);
                 } else {
                     sendMessage(A_AUTH, AUTH_TYPE_RSA_PUBLIC, 0, new byte[]{0});
                 }
