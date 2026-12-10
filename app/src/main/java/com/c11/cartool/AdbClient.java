@@ -304,106 +304,89 @@ public final class AdbClient {
             byte[] identityBytes = (identity + "\0").getBytes("UTF-8");
             sendMessage(A_CNXN, A_VERSION, A_MAX_DATA, identityBytes);
 
-            // 读取响应
-            AdbMessage msg = readMessage();
-            if (msg == null) {
-                Logger.error(TAG, "握手失败: 无响应");
-                close();
-                return false;
-            }
+            /*
+             * [v0.3.46 ★★认证状态机重构] 完全对齐 cgutman/AdbLib AdbConnection：
+             *
+             * 参考实现是【异步循环】：while 持续读消息，每收到 AUTH(token) 就根据
+             * sentSignature 决定发「签名」还是「公钥」，直到收到 CNXN 才标记连接成功。
+             *
+             * 旧实现是【同步单步】：读一次→发签名→读一次→发公钥→读一次→失败关闭。
+             * ★ 致命问题：用户点"一律允许"需要时间（弹窗→点击→system_server写key），
+             *   期间 adbd 会【重发 AUTH(token)】。参考实现会持续回公钥等待用户确认，
+             *   而旧实现只读一次就关闭连接 → 用户点允许时连接早断了
+             *   → 授权无法写入 adb_keys → "记住允许"永远失效！
+             *
+             * 新实现：循环处理所有 AUTH，直到 CNXN 或超时。
+             */
+            boolean sentSignature = false;
+            /*
+             * 认证等待上限：不能太长（connect 持有 adbLock，过长会卡住 UI/shell），
+             * 关键是【循环持续响应 AUTH】而不是等待时长。
+             * 用户点"允许"通常在几秒内完成，12s 足够。
+             */
+            final long AUTH_WAIT_MS = Math.min(Math.max(timeoutMs, 12000), 20000);
+            try { socket.setSoTimeout((int) AUTH_WAIT_MS); } catch (Exception ignored) {}
+            long authDeadline = System.currentTimeMillis() + AUTH_WAIT_MS;
+            int authRounds = 0;
+            final int MAX_AUTH_ROUNDS = 32;
 
-            if (msg.command == A_CNXN) {
-                connected = true;
-                connectedAt = System.currentTimeMillis();
-                try { socket.setSoTimeout(30000); } catch (Exception ignored) {}
-                Logger.ok(TAG, "ADB 连接成功 (不需要认证)");
-                try { Thread.sleep(300); } catch (Exception ignored) {}
-                return true;
-            }
-
-            if (msg.command == A_AUTH) {
-                int authType = msg.arg0;
-                authRequested = true;   // [v0.3.43] 记录：adbd 要求认证（未授权信号）
-                Logger.info(TAG, "服务器要求认证 (type=" + authType + ")");
-
-                if (authType == AUTH_TYPE_TOKEN && privateKey != null) {
-                    // 用私钥签名 token
-                    byte[] token = msg.data;
-                    try {
-                        /*
-                         * [v0.3.44 ★★记住授权失效的真正根因修复]
-                         *
-                         * ADB 的 token 签名【不是】标准 RSA 签名！
-                         * 参考实现（cgutman/AdbLib AdbCrypto.signAdbTokenPayload）：
-                         *   Cipher.getInstance("RSA/ECB/NoPadding")
-                         *   c.init(ENCRYPT_MODE, privateKey)
-                         *   c.update(SIGNATURE_PADDING)   // 0x00 0x01 0xFF...
-                         *   c.doFinal(token)              // token 直接加密，不做哈希
-                         *
-                         * 而旧代码用 "SHA1withRSA"，会先对 token 做 SHA1 再签名，
-                         * adbd 用公钥解密后拿到的是 [padding|SHA1(token)] 而不是 token
-                         * → 验签必然失败 → 每次都要重新授权 → "始终允许"无效！
-                         *
-                         * 这就是为什么其他软件（用 AdbLib）能记住，我们不行。
-                         */
-                        byte[] signature = signAdbToken(token);
-                        sendMessage(A_AUTH, AUTH_TYPE_SIGNATURE, 0, signature);
-                        msg = readMessage();
-                        if (msg != null && msg.command == A_CNXN) {
-                            connected = true;
-                            connectedAt = System.currentTimeMillis();
-                            try { socket.setSoTimeout(30000); } catch (Exception ignored) {}
-                            Logger.ok(TAG, "ADB 连接成功 (签名认证)");
-                            try { Thread.sleep(300); } catch (Exception ignored) {}
-                            return true;
-                        }
-                        Logger.info(TAG, "签名认证未通过，尝试发送公钥...");
-                    } catch (Exception e) {
-                        Logger.warn(TAG, "签名失败: " + e.getMessage());
-                    }
+            while (System.currentTimeMillis() < authDeadline && authRounds++ < MAX_AUTH_ROUNDS) {
+                int remain = (int) Math.max(1000, authDeadline - System.currentTimeMillis());
+                try { socket.setSoTimeout(remain); } catch (Exception ignored) {}
+                AdbMessage msg;
+                try {
+                    msg = readMessage();
+                } catch (java.net.SocketTimeoutException te) {
+                    // 等用户点允许期间的读超时是正常的，继续等下一轮
+                    Logger.info(TAG, "等待车机授权确认中... (轮次=" + authRounds + ")");
+                    continue;
+                }
+                if (msg == null) {
+                    Logger.error(TAG, "握手失败: 无响应");
+                    close();
+                    return false;
                 }
 
-                /*
-                 * [v0.3.45 ★★重要纠正] AUTH_TYPE_RSA_PUBLIC 要发的是
-                 * 【base64(524字节结构) + " user@host" + NUL】文本，
-                 * 不是裸 524 字节二进制！
-                 *
-                 * 参考实现（cgutman/AdbLib AdbCrypto.getAdbPublicKeyPayload）：
-                 *   "The key is base64 encoded with a user@host suffix
-                 *    and terminated with a NUL"
-                 *   keyString.append(base64.encodeToString(convertedKey));
-                 *   keyString.append(" unknown@unknown");
-                 *   keyString.append('\0');
-                 *
-                 * ★ 报告184 的"必须发二进制"结论是【错的】，v0.3.43 沿用了错误方向。
-                 *   adbd 的 adb_auth 收到 RSA_PUBLIC 后按【base64 文本】解析，
-                 *   才能拿到公钥并交给 system_server 写入 adb_keys。
-                 *   发裸二进制 → adbd 解析失败 → 授权记录无法建立 → 每次都弹窗。
-                 */
-                if (adbPublicKeyLine != null && adbPublicKeyLine.length > 0) {
-                    sendMessage(A_AUTH, AUTH_TYPE_RSA_PUBLIC, 0, adbPublicKeyLine);
-                } else {
-                    sendMessage(A_AUTH, AUTH_TYPE_RSA_PUBLIC, 0, new byte[]{0});
-                }
-                msg = readMessage();
-                if (msg != null && msg.command == A_CNXN) {
+                if (msg.command == A_CNXN) {
                     connected = true;
                     connectedAt = System.currentTimeMillis();
                     try { socket.setSoTimeout(30000); } catch (Exception ignored) {}
-                    Logger.ok(TAG, "ADB 连接成功 (公钥认证)");
+                    Logger.ok(TAG, "ADB 连接成功 (认证轮次=" + authRounds + ")");
                     try { Thread.sleep(300); } catch (Exception ignored) {}
                     return true;
                 }
 
-                Logger.error(TAG, "ADB 认证失败，请在车机上允许 USB 调试");
-                close();
-                return false;
+                if (msg.command == A_AUTH && msg.arg0 == AUTH_TYPE_TOKEN) {
+                    authRequested = true;
+                    byte[] token = msg.data;
+                    if (!sentSignature && privateKey != null && token != null) {
+                        // 第一轮：签名 token（PKCS#1 原始填充）
+                        try {
+                            sendMessage(A_AUTH, AUTH_TYPE_SIGNATURE, 0, signAdbToken(token));
+                            sentSignature = true;
+                            Logger.info(TAG, "已发送签名认证 (轮次=" + authRounds + ")");
+                        } catch (Exception e) {
+                            Logger.warn(TAG, "签名失败: " + e.getMessage());
+                            sentSignature = true;   // 签名失败也转发公钥
+                        }
+                    } else {
+                        // 后续轮次：发公钥（base64 + user@host + NUL），等用户在车机点允许
+                        byte[] keyPayload = (adbPublicKeyLine != null && adbPublicKeyLine.length > 0)
+                                ? adbPublicKeyLine : new byte[]{0};
+                        sendMessage(A_AUTH, AUTH_TYPE_RSA_PUBLIC, 0, keyPayload);
+                        Logger.info(TAG, "已发送公钥，等待车机授权 (轮次=" + authRounds + ")");
+                    }
+                    // 继续循环等待下一条 AUTH(token) 或 CNXN —— 这是关键！
+                    continue;
+                }
+
+                Logger.warn(TAG, "认证期间收到未知消息 cmd=0x"
+                        + Integer.toHexString(msg.command) + "，继续等待");
             }
 
-            Logger.error(TAG, "握手失败: 未知命令 0x" + Integer.toHexString(msg.command));
+            Logger.error(TAG, "ADB 认证超时/轮次耗尽，请在车机点'一律允许'");
             close();
             return false;
-
         } catch (Exception e) {
             Logger.error(TAG, "连接异常: " + e.getMessage());
             close();
