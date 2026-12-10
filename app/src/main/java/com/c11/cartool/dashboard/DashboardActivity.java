@@ -386,18 +386,118 @@ public class DashboardActivity extends Activity implements DashboardRepository.C
         actionRun("scan", "📱 扫码测控", this::showWebInfoDialog);
         actionRun("diag", "🩺 一键诊断", this::runDiagnostic);
         actionRun("log", "📋 导出日志", this::exportLogs);
+
+        // [v0.3.48 ★布局优化] 全部 tile 装配完成后，按优先级应用默认折叠
+        applyInitialCollapse();
     }
 
     // ── 装配 helper ──
 
+    /**
+     * [v0.3.48 ★布局优化] 分组标题 + 按优先级决定是否默认折叠。
+     *
+     * <p>问题：原来 9 个分组 60+ 卡片全平铺，滚动很长且无主次。</p>
+     * <p>方案：DETAIL 级分组（电池深度/胎压等低频数据）默认折叠，
+     * 点击标题展开。HERO（仪表/行车）和 COMMON（空调/音量/车门）保持展开。</p>
+     */
     private void group(String title) {
+        final DashboardLayout.Priority p = DashboardLayout.classify(title);
+        final boolean defaultExpanded = (p != DashboardLayout.Priority.DETAIL);
+
+        /*
+         * [v0.3.48 ★视觉美化] 分组标题分级强调：
+         *  · HERO   ：左侧蓝色竖条 + 加粗亮色标题（首屏焦点）
+         *  · COMMON ：普通亮色标题
+         *  · DETAIL ：灰色 + ▸ 折叠箭头（弱化，可点开）
+         */
         TextView tv = new TextView(this);
-        tv.setText(title);
-        tv.setTextSize(GridDimens.SP_GROUP);
-        tv.setTextColor(DashboardTheme.TEXT);
+        tv.setText((defaultExpanded ? "" : "▸ ") + title);
+        tv.setTextSize(p == DashboardLayout.Priority.HERO
+                ? GridDimens.SP_GROUP + 3 : GridDimens.SP_GROUP);
+        tv.setTextColor(p == DashboardLayout.Priority.HERO
+                ? DashboardTheme.TEXT
+                : (defaultExpanded ? DashboardTheme.TEXT : DashboardTheme.DIM));
+        tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         tv.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        tv.setPadding(dp(4), dp(8), dp(4), dp(2));
+        tv.setPadding(dp(p == DashboardLayout.Priority.HERO ? 14 : 4),
+                dp(10), dp(4), dp(4));
+        tv.setMinimumHeight(dp(44));   // 触摸目标
+        if (p == DashboardLayout.Priority.HERO) {
+            // [v0.3.48] 左侧蓝色竖条：CompoundDrawable，零额外 View 开销
+            tv.setCompoundDrawablesWithIntrinsicBounds(makeHeroBar(), null, null, null);
+            tv.setCompoundDrawablePadding(dp(8));
+        }
         flow.addGroupHeader(tv);
+
+        // 记录该组：标题 + 组内 cell 起始下标（内容 cell 由后续 addCell 追加）
+        final GroupBlock gb = new GroupBlock(title, tv, defaultExpanded, flow.cellCount());
+        groups.add(gb);
+
+        if (!defaultExpanded) {
+            tv.setOnClickListener(v -> toggleGroup(gb));
+        }
+    }
+
+    /**
+     * [v0.3.48] HERO 分组标题左侧的蓝色圆角竖条（4dp 宽 × 20dp 高）。
+     * 用 GradientDrawable 直接画，不额外加 View，避免布局开销。
+     */
+    private android.graphics.drawable.Drawable makeHeroBar() {
+        android.graphics.drawable.GradientDrawable g =
+                new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(2));
+        g.setColor(DashboardTheme.BLUE);
+        g.setSize(dp(4), dp(20));
+        return g;
+    }
+
+    /** [v0.3.48] 一个分组的可折叠块 */
+    private static final class GroupBlock {
+        final String title;
+        final TextView header;
+        final int startIndex;    // 组内第一个内容 cell 的全局下标
+        int endIndex = -1;       // 组内最后 cell（buildTiles 结束时回填）
+        boolean expanded;
+        GroupBlock(String t, TextView h, boolean e, int s) {
+            title = t; header = h; expanded = e; startIndex = s;
+        }
+    }
+
+    /** [v0.3.48] 所有分组（buildTiles 后统一回填 endIndex） */
+    private final java.util.List<GroupBlock> groups = new java.util.ArrayList<>();
+
+    /** [v0.3.48] 折叠/展开一个分组 */
+    private void toggleGroup(GroupBlock gb) {
+        gb.expanded = !gb.expanded;
+        String t = gb.title;
+        gb.header.setText((gb.expanded ? "▾ " : "▸ ") + t);
+        gb.header.setTextColor(gb.expanded ? DashboardTheme.TEXT : DashboardTheme.DIM);
+        int end = (gb.endIndex >= 0) ? gb.endIndex : flow.cellCount() - 1;
+        for (int i = gb.startIndex; i <= end; i++) {
+            View v = flow.cellViewAt(i);
+            if (v != null) {
+                v.setVisibility(gb.expanded ? View.VISIBLE : View.GONE);
+            }
+        }
+        // [v0.3.48] 必须重新测量布局，让隐藏 cell 不再占位
+        flow.requestLayout();
+    }
+
+    /** [v0.3.48] buildTiles 结束后：回填各组的 endIndex 并应用默认折叠状态 */
+    private void applyInitialCollapse() {
+        int total = flow.cellCount();
+        for (int i = 0; i < groups.size(); i++) {
+            GroupBlock gb = groups.get(i);
+            int nextStart = (i + 1 < groups.size()) ? groups.get(i + 1).startIndex : total;
+            gb.endIndex = nextStart - 1;
+            if (!gb.expanded) {
+                for (int k = gb.startIndex; k <= gb.endIndex; k++) {
+                    View v = flow.cellViewAt(k);
+                    if (v != null) v.setVisibility(View.GONE);
+                }
+            }
+        }
     }
 
     // ── v0.3.10 图表 / 滑块 / 阅读灯 helper ──

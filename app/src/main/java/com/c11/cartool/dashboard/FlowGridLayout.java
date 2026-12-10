@@ -67,6 +67,21 @@ public class FlowGridLayout extends FrameLayout {
         return view;
     }
 
+    /**
+     * [v0.3.48] 已加入的 cell 总数（含分组标题）。
+     * 供 DashboardActivity 计算分组边界，实现折叠。
+     */
+    public int cellCount() { return cells.size(); }
+
+    /**
+     * [v0.3.48] 按全局下标取 cell 的 View；越界返回 null。
+     * 供折叠时批量 setVisibility。
+     */
+    public View cellViewAt(int index) {
+        if (index < 0 || index >= cells.size()) return null;
+        return cells.get(index).view;
+    }
+
     // ── 测量：自适应列数 → 装箱 → 定位 / 测量子 View ──
 
     @Override
@@ -87,6 +102,17 @@ public class FlowGridLayout extends FrameLayout {
         int maxRow = 0;   // 已占用到的最大行
         for (int i = 0; i < cells.size(); i++) {
             Cell c = cells.get(i);
+            /*
+             * [v0.3.48 ★布局优化] 跳过已隐藏（折叠）的 cell：
+             * 折叠分组时内容 View 被 setVisibility(GONE)，
+             * 若仍参与装箱会留下大片空白，必须让它们不占位。
+             * 注意：标题行(header)始终可见，不受影响。
+             */
+            if (!c.header && c.view.getVisibility() == View.GONE) {
+                gx[i] = -1;
+                gy[i] = -1;
+                continue;
+            }
             if (c.header) {
                 int hy = maxRow;
                 ensureRows(rows, rowHeader, hy);
@@ -128,6 +154,14 @@ public class FlowGridLayout extends FrameLayout {
         boxes = new int[cells.size()][4];
         for (int i = 0; i < cells.size(); i++) {
             Cell c = cells.get(i);
+            // [v0.3.48] 跳过已隐藏的 cell（gy=-1），给零尺寸盒避免越界
+            if (gy[i] < 0) {
+                boxes[i] = new int[]{0, 0, 0, 0};
+                c.view.measure(
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.EXACTLY));
+                continue;
+            }
             int left = marginPx + gx[i] * (cellW + gapPx);
             int top = rowTop[gy[i]];
             int w, h;
@@ -153,7 +187,13 @@ public class FlowGridLayout extends FrameLayout {
         if (boxes == null) return;
         for (int i = 0; i < cells.size(); i++) {
             int[] q = boxes[i];
-            cells.get(i).view.layout(q[0], q[1], q[0] + q[2], q[1] + q[3]);
+            View v = cells.get(i).view;
+            // [v0.3.48] 隐藏 cell 零尺寸布局，避免残留占位
+            if (v.getVisibility() == View.GONE || q[2] <= 0 || q[3] <= 0) {
+                v.layout(0, 0, 0, 0);
+            } else {
+                v.layout(q[0], q[1], q[0] + q[2], q[1] + q[3]);
+            }
         }
     }
 
