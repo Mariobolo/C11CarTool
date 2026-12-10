@@ -674,6 +674,26 @@ public class WebServer {
                 sb.append(",\"payloadHeadIsBinary\":").append(raw != null && raw.length >= 4
                         && (raw[0] & 0xff) == 0x40 && raw[1] == 0 && raw[2] == 0 && raw[3] == 0);
                 sb.append(",\"head\":\"").append(escapeJson(head)).append("\"");
+
+                // [v0.3.44 ★记住授权诊断] 密钥文件元信息（判断是否每次重新生成）
+                try {
+                    java.io.File kd = new java.io.File(appContext.getFilesDir(), "adb_auth");
+                    java.io.File priv = new java.io.File(kd, "adb_private.key");
+                    java.io.File pub = new java.io.File(kd, "adb_public.key");
+                    sb.append(",\"keyDir\":\"").append(escapeJson(kd.getAbsolutePath())).append("\"");
+                    sb.append(",\"privExists\":").append(priv.exists());
+                    sb.append(",\"pubExists\":").append(pub.exists());
+                    if (priv.exists()) {
+                        sb.append(",\"privCreated\":").append(priv.lastModified());
+                        sb.append(",\"privSize\":").append(priv.length());
+                    }
+                } catch (Throwable t2) {
+                    sb.append(",\"keyMetaError\":\"").append(escapeJson(String.valueOf(t2))).append("\"");
+                }
+                // 当前连接状态（区分"签名认证成功"vs"需要用户授权"）
+                sb.append(",\"connected\":").append(com.c11.cartool.Sh.isAdbConnected());
+                sb.append(",\"adbUid\":").append(com.c11.cartool.Sh.getAdbUid());
+                sb.append(",\"authPending\":").append(com.c11.cartool.Sh.isAuthPending());
             } catch (Throwable t) {
                 sb.append(",\"error\":\"").append(escapeJson(String.valueOf(t))).append("\"");
             }

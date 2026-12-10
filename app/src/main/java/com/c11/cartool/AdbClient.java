@@ -218,6 +218,39 @@ public final class AdbClient {
         return (b64 + " c11cartool@android\0").getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
+    /**
+     * [v0.3.44 ★关键] ADB token 签名：原始 PKCS#1 v1.5 填充 + RSA NoPadding 加密。
+     *
+     * <p>参考：cgutman/AdbLib {@code AdbCrypto.signAdbTokenPayload}：
+     * <pre>
+     *   Cipher c = Cipher.getInstance("RSA/ECB/NoPadding");
+     *   c.init(Cipher.ENCRYPT_MODE, privateKey);
+     *   c.update(SIGNATURE_PADDING);   // 00 01 FF FF ... FF 00
+     *   return c.doFinal(payload);
+     * </pre>
+     *
+     * <p>ADB 要求对 20 字节 token 做<b>原始 RSA 加密</b>（不做哈希），
+     * 填充为 {@code 0x00 || 0x01 || 0xFF×(k-3-len) || 0x00 || token}。
+     * 用 {@code SHA1withRSA} 会先哈希 token，adbd 验签必然失败。</p>
+     */
+    private byte[] signAdbToken(byte[] token) throws Exception {
+        int keyBytes = (((java.security.interfaces.RSAPrivateCrtKey) privateKey)
+                .getModulus().bitLength() + 7) / 8;
+        // 组装 PKCS#1 v1.5 块：0x00 0x01 [0xFF...] 0x00 [token]
+        byte[] block = new byte[keyBytes];
+        block[0] = 0x00;
+        block[1] = 0x01;
+        int psLen = keyBytes - 3 - token.length;
+        if (psLen < 8) throw new IllegalStateException("token too long for key");
+        for (int i = 0; i < psLen; i++) block[2 + i] = (byte) 0xFF;
+        block[2 + psLen] = 0x00;
+        System.arraycopy(token, 0, block, 2 + psLen + 1, token.length);
+
+        javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("RSA/ECB/NoPadding");
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, privateKey);
+        return c.doFinal(block);
+    }
+
     /** 把 BigInteger 按 words 个 32 位小端字写入缓冲 */
     private static void putLittleEndian(ByteBuffer buf, BigInteger v, int words) {
         BigInteger MASK32 = BigInteger.ONE.shiftLeft(32).subtract(BigInteger.ONE);
@@ -296,10 +329,23 @@ public final class AdbClient {
                     // 用私钥签名 token
                     byte[] token = msg.data;
                     try {
-                        Signature sig = Signature.getInstance("SHA1withRSA");
-                        sig.initSign(privateKey);
-                        sig.update(token);
-                        byte[] signature = sig.sign();
+                        /*
+                         * [v0.3.44 ★★记住授权失效的真正根因修复]
+                         *
+                         * ADB 的 token 签名【不是】标准 RSA 签名！
+                         * 参考实现（cgutman/AdbLib AdbCrypto.signAdbTokenPayload）：
+                         *   Cipher.getInstance("RSA/ECB/NoPadding")
+                         *   c.init(ENCRYPT_MODE, privateKey)
+                         *   c.update(SIGNATURE_PADDING)   // 0x00 0x01 0xFF...
+                         *   c.doFinal(token)              // token 直接加密，不做哈希
+                         *
+                         * 而旧代码用 "SHA1withRSA"，会先对 token 做 SHA1 再签名，
+                         * adbd 用公钥解密后拿到的是 [padding|SHA1(token)] 而不是 token
+                         * → 验签必然失败 → 每次都要重新授权 → "始终允许"无效！
+                         *
+                         * 这就是为什么其他软件（用 AdbLib）能记住，我们不行。
+                         */
+                        byte[] signature = signAdbToken(token);
                         sendMessage(A_AUTH, AUTH_TYPE_SIGNATURE, 0, signature);
                         msg = readMessage();
                         if (msg != null && msg.command == A_CNXN) {
