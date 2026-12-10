@@ -77,8 +77,22 @@ public class WebServer {
             return false;
         }
         // [SECURITY] 每次启动生成新 token
-        authToken = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        Logger.info(TAG, "Web 控制 token 已生成: " + authToken);
+        // [v0.3.44 ★调试体验] debuggable 版用固定 token，避免每次重启都要去 logcat 里捞
+        // release 版仍随机（安全）。
+        boolean debuggable = false;
+        try {
+            debuggable = (appContext != null)
+                    && ((appContext.getApplicationInfo().flags
+                         & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0);
+        } catch (Throwable ignored) { }
+        if (debuggable) {
+            authToken = "c11debug";
+            Logger.warn(TAG, "⚠️ debuggable 版使用固定调试 token: " + authToken
+                    + "（release 版会随机生成）");
+        } else {
+            authToken = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+            Logger.info(TAG, "Web 控制 token 已生成: " + authToken);
+        }
         // 端口自适应：被占用则自动递增，绑定 0.0.0.0（所有网卡可达）
         ServerSocket ss = null;
         int chosen = -1;
@@ -373,11 +387,328 @@ public class WebServer {
             return;
         }
 
+        // ══════════════════════════════════════════════════════════════════
+        // [v0.3.44 ★统一调试] /api/selftest —— 一键自检所有子系统
+        //
+        // 目的：解决"调试费劲"——一条命令看清全部能力状态，不用逐个端点试。
+        // 用法：curl "http://127.0.0.1:8081/api/selftest?t=<token>"
+        //       curl "...&only=adb"    只测 ADB
+        //       curl "...&only=cam"    只测相机
+        //       curl "...&only=car"    只测车控
+        //       curl "...&only=all"    全测（默认）
+        // ══════════════════════════════════════════════════════════════════
+        if (purePath.equals("/api/selftest") && method.equals("GET")) {
+            String only = extractQueryParam(path, "only");
+            if (only == null || only.isEmpty()) only = "all";
+            StringBuilder sb = new StringBuilder();
+            sb.append("{\"success\":true,\"only\":\"").append(escapeJson(only)).append("\"");
+            long t0 = System.currentTimeMillis();
+            int pass = 0, fail = 0, skip = 0;
+            java.util.List<String> items = new java.util.ArrayList<>();
+
+            // ── 1. 进程/权限基线 ──
+            if (only.equals("all") || only.equals("base")) {
+                String ctx = "?";
+                try {
+                    ctx = android.system.Os.getpid() > 0
+                            ? ("pid=" + android.system.Os.getpid()) : "?";
+                } catch (Throwable ignored) { }
+                boolean ok = appContext != null;
+                items.add(item("base", "app-context", ok,
+                        ok ? ctx : "appContext is null"));
+                if (ok) pass++; else fail++;
+            }
+
+            // ── 2. ADB 通道 ──
+            if (only.equals("all") || only.equals("adb")) {
+                boolean conn = Sh.isAdbConnected();
+                int uid = Sh.getAdbUid();
+                String detail = "connected=" + conn + " uid=" + uid
+                        + " fp=" + Sh.getAdbKeyFingerprint()
+                        + " authPending=" + Sh.isAuthPending();
+                // ADB 已连接且拿到 shell(2000) 才算通过
+                boolean ok = conn && uid == 2000;
+                items.add(item("adb", "adb-shell", ok, detail));
+                if (ok) pass++; else fail++;
+            }
+
+            // ── 3. 相机能力（/dev/hab 可打开性 + JNI 加载） ──
+            if (only.equals("all") || only.equals("cam")) {
+                boolean habOk = false;
+                String habErr = "";
+                try {
+                    java.io.FileDescriptor fd = android.system.Os.open(
+                            "/dev/hab", android.system.OsConstants.O_RDWR, 0);
+                    habOk = fd != null && fd.valid();
+                    if (habOk) { try { android.system.Os.close(fd); } catch (Throwable ignored) { } }
+                } catch (Throwable t) { habErr = String.valueOf(t); }
+                boolean jniOk = com.c11.cartool.rec.QCarCamJni.isAvailable();
+                String detail = "hab=" + habOk + " jni=" + jniOk
+                        + (habErr.isEmpty() ? "" : " err=" + habErr);
+                items.add(item("cam", "hab-open", habOk, detail));
+                if (habOk) pass++; else fail++;
+            }
+
+            // ── 4. 车控（settings 读写） ──
+            if (only.equals("all") || only.equals("car")) {
+                boolean ok = false;
+                String detail = "";
+                try {
+                    String v = android.provider.Settings.Global.getString(
+                            appContext.getContentResolver(), "strCarSentinelMode");
+                    ok = true;
+                    detail = "settings readable, strCarSentinelMode=" + v;
+                } catch (Throwable t) {
+                    detail = String.valueOf(t);
+                }
+                items.add(item("car", "settings-read", ok, detail));
+                if (ok) pass++; else fail++;
+            }
+
+            // ── 5. system_sdk_service（VIN 读取） ──
+            if (only.equals("all") || only.equals("sdk")) {
+                boolean ok = false;
+                String detail = "";
+                try {
+                    com.c11.cartool.vehicle.SystemSdkBridge.Result r =
+                            com.c11.cartool.vehicle.SystemSdkBridge.getVinCode();
+                    ok = r != null && r.hasStr();
+                    detail = ok ? ("vin=" + r.strVal)
+                            : ("vin 读取失败: " + (r == null ? "null" : r.error));
+                } catch (Throwable t) { detail = String.valueOf(t); }
+                items.add(item("sdk", "system-sdk-vin", ok, detail));
+                if (ok) pass++; else fail++;
+            }
+
+            // ── 6. 编码器（H265 可用性） ──
+            if (only.equals("all") || only.equals("codec")) {
+                boolean ok = false;
+                String detail = "";
+                try {
+                    android.media.MediaCodecList list =
+                            new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS);
+                    for (android.media.MediaCodecInfo ci : list.getCodecInfos()) {
+                        if (!ci.isEncoder()) continue;
+                        for (String ty : ci.getSupportedTypes()) {
+                            if ("video/hevc".equalsIgnoreCase(ty)) {
+                                ok = true;
+                                detail = "encoder=" + ci.getName();
+                                break;
+                            }
+                        }
+                        if (ok) break;
+                    }
+                    if (!ok) detail = "未找到 H265 硬件编码器";
+                } catch (Throwable t) { detail = String.valueOf(t); }
+                items.add(item("codec", "hevc-encoder", ok, detail));
+                if (ok) pass++; else fail++;
+            }
+
+            long ms = System.currentTimeMillis() - t0;
+            sb.append(",\"pass\":").append(pass)
+              .append(",\"fail\":").append(fail)
+              .append(",\"skip\":").append(skip)
+              .append(",\"elapsedMs\":").append(ms)
+              .append(",\"items\":[").append(String.join(",", items)).append("]");
+            sb.append("}");
+            sendResponse(out, 200, "application/json; charset=utf-8",
+                    sb.toString().getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
         // API: 运行诊断
         if (purePath.equals("/api/diagnostic") && method.equals("GET")) {
             String report = DiagnosticMode.runFullDiagnostic(null);
             String json = "{\"success\":true,\"report\":" + escapeJson(report) + "}";
             sendResponse(out, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        // [v0.3.43] QCarCam/HAB 探测：验证 App 能否打开 /dev/hab 并查询相机输入
+        // 用法：curl "http://127.0.0.1:8081/api/qccam-probe?t=<token>"
+        // 这是验证"录像取帧路是否可行"的关键——untrusted_app 有 /dev/hab 完整权限
+        if (purePath.equals("/api/qccam-probe") && method.equals("GET")) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("{\"success\":true");
+            try {
+                // 1) /dev/hab 可打开性（最关键，SELinux 已确认 untrusted_app 有权限）
+                boolean habOk = false;
+                String habErr = "";
+                try {
+                    java.io.FileDescriptor fd = android.system.Os.open(
+                            "/dev/hab",
+                            android.system.OsConstants.O_RDWR,
+                            0);
+                    habOk = fd != null && fd.valid();
+                    sb.append(",\"habFdValid\":").append(habOk);
+                    if (habOk) {
+                        try { android.system.Os.close(fd); } catch (Throwable ignored) { }
+                    }
+                } catch (Throwable t) {
+                    habErr = String.valueOf(t);
+                }
+                sb.append(",\"habOpened\":").append(habOk);
+                sb.append(",\"habError\":\"").append(escapeJson(habErr)).append("\"");
+
+                // 2) JNI 是否可用（libais_client.so 是否加载成功）
+                boolean jni = com.c11.cartool.rec.QCarCamJni.isAvailable();
+                sb.append(",\"jniAvailable\":").append(jni);
+                sb.append(",\"jniError\":\"")
+                  .append(escapeJson(com.c11.cartool.rec.QCarCamJni.loadError())).append("\"");
+
+                // 3) 若 JNI 可用，尝试 initialize + queryInputs（拿真实 input 表！）
+                if (jni) {
+                    java.io.File libDir = new java.io.File(
+                            appContext != null && appContext.getExternalFilesDir(null) != null
+                                    ? appContext.getExternalFilesDir(null)
+                                    : appContext.getFilesDir(), "qccam/lib");
+                    // 若外部目录没库，用 assets 解出的路径
+                    String ld = libDir.getAbsolutePath();
+                    int init = com.c11.cartool.rec.QCarCamJni.initialize(ld);
+                    sb.append(",\"initializeRet\":").append(init);
+                    if (init == 0) {
+                        int[] inputs = com.c11.cartool.rec.QCarCamJni.queryInputs();
+                        sb.append(",\"inputs\":[");
+                        if (inputs != null) {
+                            for (int i = 0; i < inputs.length; i++) {
+                                if (i > 0) sb.append(",");
+                                sb.append(inputs[i]);
+                            }
+                        }
+                        sb.append("]");
+                        com.c11.cartool.rec.QCarCamJni.uninitialize();
+                    } else {
+                        sb.append(",\"lastError\":")
+                          .append(com.c11.cartool.rec.QCarCamJni.lastError());
+                    }
+                }
+            } catch (Throwable t) {
+                sb.append(",\"exception\":\"").append(escapeJson(String.valueOf(t))).append("\"");
+            }
+            sb.append("}");
+            sendResponse(out, 200, "application/json; charset=utf-8",
+                    sb.toString().getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        // [v0.3.43] 录像链路自检：用合成帧验证 H265/H264 编码 + SafeMp4Writer 断电保护
+        // 不依赖 QCarCam（相机参数未标定也能测），验证编码器可用性与文件收尾
+        // 用法：curl "http://127.0.0.1:8081/api/rec-selftest?t=<token>"
+        if (purePath.equals("/api/rec-selftest") && method.equals("GET")) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("{\"success\":true");
+            java.io.File base = (appContext != null && appContext.getExternalFilesDir(null) != null)
+                    ? appContext.getExternalFilesDir(null)
+                    : new java.io.File("/data/local/tmp");
+            java.io.File dir = new java.io.File(base, "recordings");
+            if (!dir.exists()) dir.mkdirs();
+            sb.append(",\"dir\":\"").append(escapeJson(dir.getAbsolutePath())).append("\"");
+            com.c11.cartool.rec.MediaCodecFrameSink sink =
+                    new com.c11.cartool.rec.MediaCodecFrameSink(dir);
+            String name = "selftest_" + System.currentTimeMillis();
+            boolean opened = sink.open(name, 640, 360, 30);
+            sb.append(",\"opened\":").append(opened);
+            if (opened) {
+                sb.append(",\"codec\":\"").append(escapeJson(sink.activeCodec())).append("\"");
+                // 喂 60 帧合成 UYVY（渐变图案，保证编码器有真实数据）
+                int w = 640, h = 360;
+                byte[] frame = new byte[w * h * 2];
+                long ts = 0;
+                for (int f = 0; f < 60; f++) {
+                    for (int y = 0; y < h; y++) {
+                        for (int x = 0; x < w; x += 2) {
+                            int p = (y * w + x) * 2;
+                            frame[p]     = (byte) (128 + f * 2);      // U
+                            frame[p + 1] = (byte) ((x + y + f * 3) & 0xFF); // Y0
+                            frame[p + 2] = (byte) (128 - f);          // V
+                            frame[p + 3] = (byte) ((x + y + f * 3 + 1) & 0xFF); // Y1
+                        }
+                    }
+                    sink.write(frame, w, h, w * 2, ts);
+                    ts += 33_000_000L;
+                }
+                long size = sink.close();
+                sb.append(",\"frames\":60");
+                sb.append(",\"bytes\":").append(size);
+            } else {
+                sb.append(",\"error\":\"").append(escapeJson(sink.lastError())).append("\"");
+            }
+            sb.append("}");
+            sendResponse(out, 200, "application/json; charset=utf-8",
+                    sb.toString().getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        // [v0.3.43] ADB 公钥诊断：确认 app 生成的公钥是 524 字节 RSAPublicKey 格式
+        // 用法：curl "http://127.0.0.1:8081/api/adb-debug?t=<token>"
+        if (purePath.equals("/api/adb-debug") && method.equals("GET")) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("{\"success\":true");
+            try {
+                com.c11.cartool.AdbClient c = new com.c11.cartool.AdbClient();
+                boolean initOk = appContext != null && c.initKeys(appContext);
+                String line = c.getPublicKeyLine();
+                int b64Len = 0;
+                int binLen = 0;
+                String head = "";
+                if (line != null && !line.isEmpty()) {
+                    int sp = line.indexOf(' ');
+                    String b64 = sp > 0 ? line.substring(0, sp) : line;
+                    b64Len = b64.length();
+                    try {
+                        binLen = android.util.Base64.decode(b64, android.util.Base64.NO_WRAP).length;
+                    } catch (Throwable ignored) { }
+                    head = b64.length() > 24 ? b64.substring(0, 24) : b64;
+                }
+                byte[] raw = c.getPublicKeyRaw();
+                sb.append(",\"initOk\":").append(initOk);
+                sb.append(",\"fingerprint\":\"").append(escapeJson(c.keyFingerprint())).append("\"");
+                sb.append(",\"b64Len\":").append(b64Len);
+                sb.append(",\"binLen\":").append(binLen);
+                // [v0.3.43] authPayloadLen = 实际发给 A_AUTH 的二进制长度（必须 524）
+                sb.append(",\"authPayloadLen\":").append(raw != null ? raw.length : 0);
+                sb.append(",\"expectedBinLen\":524");
+                sb.append(",\"formatOk\":").append(binLen == 524
+                        && raw != null && raw.length == 524);
+                // [v0.3.43] payload 首字应是 words=64(小端 40 00 00 00)，不是 base64 'QAAA'
+                sb.append(",\"payloadHeadIsBinary\":").append(raw != null && raw.length >= 4
+                        && (raw[0] & 0xff) == 0x40 && raw[1] == 0 && raw[2] == 0 && raw[3] == 0);
+                sb.append(",\"head\":\"").append(escapeJson(head)).append("\"");
+            } catch (Throwable t) {
+                sb.append(",\"error\":\"").append(escapeJson(String.valueOf(t))).append("\"");
+            }
+            sb.append("}");
+            sendResponse(out, 200, "application/json; charset=utf-8",
+                    sb.toString().getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
+        // [v0.3.43] system_sdk_service 探测（只读 transact，无副作用）
+        // 用法：curl "http://127.0.0.1:8081/api/sdk-probe?t=<token>"
+        if (purePath.equals("/api/sdk-probe") && method.equals("GET")) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("{\"success\":true");
+            sb.append(",\"available\":").append(com.c11.cartool.vehicle.SystemSdkBridge.isAvailable());
+            com.c11.cartool.vehicle.SystemSdkBridge.Result vin =
+                    com.c11.cartool.vehicle.SystemSdkBridge.getVinCode();
+            sb.append(",\"vin\":\"").append(escapeJson(vin.ok ? vin.strVal : ("ERR:" + vin.error))).append("\"");
+            com.c11.cartool.vehicle.SystemSdkBridge.Result model =
+                    com.c11.cartool.vehicle.SystemSdkBridge.getCarModel();
+            sb.append(",\"carModel\":").append(model.ok ? model.intVal : -1);
+            com.c11.cartool.vehicle.SystemSdkBridge.Result audio =
+                    com.c11.cartool.vehicle.SystemSdkBridge.getAudioConfig();
+            sb.append(",\"audioConfig\":").append(audio.ok ? audio.intVal : -1);
+            com.c11.cartool.vehicle.SystemSdkBridge.Result logEn =
+                    com.c11.cartool.vehicle.SystemSdkBridge.isLogEnable();
+            sb.append(",\"logEnable\":").append(logEn.ok ? logEn.boolVal : false);
+            com.c11.cartool.vehicle.SystemSdkBridge.Result wl =
+                    com.c11.cartool.vehicle.SystemSdkBridge.getVmosWhiteAppList();
+            String wlStr = wl.ok ? wl.strVal : ("ERR:" + wl.error);
+            sb.append(",\"whitelist\":\"").append(escapeJson(
+                    wlStr == null ? "" : (wlStr.length() > 300 ? wlStr.substring(0, 300) + "…" : wlStr)))
+              .append("\"}");
+            sendResponse(out, 200, "application/json; charset=utf-8",
+                    sb.toString().getBytes(StandardCharsets.UTF_8));
             return;
         }
 
@@ -593,6 +924,11 @@ public class WebServer {
         private static boolean isProtectedApi(String p) {
         return "/api/control".equals(p) || "/api/status".equals(p)
         || "/api/logs".equals(p) || "/api/diagnostic".equals(p)
+        || "/api/sdk-probe".equals(p)   // [v0.3.43] system_sdk_service 探测
+        || "/api/adb-debug".equals(p)   // [v0.3.43] ADB 公钥诊断
+        || "/api/rec-selftest".equals(p) // [v0.3.43] 录像链路自检
+        || "/api/qccam-probe".equals(p)  // [v0.3.43] QCarCam/HAB 探测
+        || "/api/selftest".equals(p)     // [v0.3.44] 一键自检
         // [v0.3.35] 上传与安装确认必须鉴权
         || "/api/upload".equals(p) || "/api/pending-install".equals(p)
         || "/api/install-confirm".equals(p);
@@ -707,6 +1043,25 @@ public class WebServer {
                         ok = vehicleController.setAirStatusRaw(mode);
                         break;
                     }
+                    // [v0.3.43] 断开并重连 ADB（验证"一律允许"是否被记住，诊断用）
+                    case "reconnectAdb": {
+                        try {
+                            Sh.disconnectAdb();
+                            Thread.sleep(500);
+                            ok = Sh.connectAdb("127.0.0.1", 5555, 15000);
+                        } catch (Throwable t) {
+                            detail = String.valueOf(t);
+                        }
+                        break;
+                    }
+                    // [v0.3.43] 查询 ADB 通道状态（是否已连、uid、公钥指纹）
+                    case "adbState": {
+                        ok = Sh.isAdbConnected();
+                        detail = "uid=" + Sh.getAdbUid()
+                                + " fp=" + Sh.getAdbKeyFingerprint()
+                                + " connected=" + ok;
+                        break;
+                    }
                     default:
                         return "{\"success\":false,\"error\":\"unknown action: " + escapeJson(action) + "\"}";
                 }
@@ -816,5 +1171,38 @@ public class WebServer {
             }
             return sb.toString().trim();
         }
+    }
+    /**
+     * [v0.3.44] 从完整 path（含 query）中提取指定参数值。
+     * 例：extractQueryParam("/api/selftest?t=abc&only=adb", "only") -> "adb"
+     */
+    private static String extractQueryParam(String path, String key) {
+        if (path == null || key == null) return null;
+        int q = path.indexOf('?');
+        if (q < 0) return null;
+        String qs = path.substring(q + 1);
+        for (String pair : qs.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq <= 0) continue;
+            String k = pair.substring(0, eq);
+            if (!k.equals(key)) continue;
+            try {
+                return java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8");
+            } catch (Throwable t) {
+                return pair.substring(eq + 1);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * [v0.3.44] 构造 selftest 单项 JSON（不含首尾括号）。
+     */
+    private static String item(String group, String name, boolean ok, String detail) {
+        return "{\"group\":\"" + escapeJson(group)
+                + "\",\"name\":\"" + escapeJson(name)
+                + "\",\"ok\":" + ok
+                + ",\"detail\":\"" + escapeJson(detail == null ? "" : detail)
+                + "\"}";
     }
 }

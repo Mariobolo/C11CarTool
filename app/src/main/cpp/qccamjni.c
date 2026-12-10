@@ -40,7 +40,32 @@
 /* ══════════════════════════════════════════════════════════
  * AIS 函数指针类型（⚠ 签名待实机标定，此处按 qcarcam_* 通用约定声明）
  * ══════════════════════════════════════════════════════════ */
-typedef int (*fn_qcarcam_initialize)(void);
+/*
+ * [v0.3.43 ★实机标定] qcarcam_initialize 必须传配置结构体，不能无参调用。
+ *
+ * 实测（2026-12-09 上机，cam_probe 探测结果）：
+ *   initialize(v=0x40001) -> 0   ★ 成功
+ *   initialize(v=0x40000) -> 4   失败
+ *   initialize(v=0x30001) -> 4   失败
+ *   initialize(无参)      -> 4   失败（旧实现）
+ *
+ * 结构体布局（反汇编 libais_client.so:0x46ec 得出）：
+ *   +0x00 : int   v（首字段，实测 0x40001 可用）
+ *   +0x04 : int   mm_id 高字节（ais_initialize 读此字段，
+ *                 默认 0x406，用于 habmm_socket_open 构造 mm_id）
+ *   +0x08 : void* 附加指针（默认 NULL）
+ */
+typedef struct {
+    int   v;        /* 0x40001 = 可用值（实机验证） */
+    int   mm_id;    /* 默认 0x406 */
+    void* extra;    /* NULL */
+} qcarcam_init_cfg_t;
+
+/* 实测可用的初始化参数 */
+#define QCARCAM_INIT_V      0x40001
+#define QCARCAM_INIT_MMID   0x406
+
+typedef int (*fn_qcarcam_initialize)(qcarcam_init_cfg_t* cfg);
 typedef int (*fn_qcarcam_uninitialize)(void);
 typedef int (*fn_qcarcam_open)(int input_id);
 typedef int (*fn_qcarcam_close)(void);
@@ -182,19 +207,47 @@ static int load_lib(const char* libDir) {
     if (g_ais.handle) return QC_OK;
 
     char path[512];
-    /* ⚠ 库名待确认：可能是 libais_client.so 或 libqcarcam_client.so */
-    const char* names[] = { "libais_client.so", "libqcarcam_client.so", NULL };
     int loaded = 0;
 
-    for (int i = 0; names[i]; i++) {
-        snprintf(path, sizeof(path), "%s/%s", libDir, names[i]);
-        g_ais.handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+    /*
+     * [v0.3.43 ★关键修复] 必须优先用【裸库名】加载！
+     *
+     * 上机实测（2026-12-09）：
+     *   dlopen("/storage/.../libais_client.so") 失败：
+     *     "is not accessible for the namespace classloader-namespace"
+     *   ⇒ Android 7+ 的 linker namespace 禁止 App 从外部路径 dlopen .so
+     *
+     * 正确做法：把库放到 app/src/main/jniLibs/arm64-v8a/，
+     * 随 APK 安装进 /data/app/<pkg>/lib/arm64/，
+     * 该目录在 classloader-namespace 内，可用【裸库名】dlopen。
+     */
+    const char* bareNames[] = {
+        "libais_client.so",          /* ★ jniLibs 安装后的裸名加载 */
+        "libqcarcam_client.so",
+        NULL
+    };
+    for (int i = 0; bareNames[i]; i++) {
+        g_ais.handle = dlopen(bareNames[i], RTLD_NOW | RTLD_GLOBAL);
         if (g_ais.handle) {
-            LOGI("loaded %s", path);
+            LOGI("loaded (bare) %s", bareNames[i]);
             loaded = 1;
             break;
         }
-        LOGW("dlopen %s failed: %s", path, dlerror());
+        LOGW("dlopen bare %s failed: %s", bareNames[i], dlerror());
+    }
+
+    /* 回退：显式路径（仅当裸名失败，兼容旧部署方式） */
+    if (!loaded && libDir) {
+        for (int i = 0; bareNames[i]; i++) {
+            snprintf(path, sizeof(path), "%s/%s", libDir, bareNames[i]);
+            g_ais.handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+            if (g_ais.handle) {
+                LOGI("loaded (path) %s", path);
+                loaded = 1;
+                break;
+            }
+            LOGW("dlopen %s failed: %s", path, dlerror());
+        }
     }
     if (!loaded) return QC_ERR_NOT_LOADED;
 
@@ -234,9 +287,14 @@ Java_com_c11_cartool_rec_QCarCamJni_initialize(JNIEnv* env, jclass clazz, jstrin
         return QC_ERR_NO_SYMBOL;
     }
 
-    r = g_ais.initialize();
+    /* [v0.3.43] 传配置结构体（实测 v=0x40001 才成功，无参调用必失败） */
+    qcarcam_init_cfg_t cfg;
+    cfg.v = QCARCAM_INIT_V;
+    cfg.mm_id = QCARCAM_INIT_MMID;
+    cfg.extra = NULL;
+    r = g_ais.initialize(&cfg);
     if (r != 0) {
-        LOGE("qcarcam_initialize returned %d", r);
+        LOGE("qcarcam_initialize(v=0x%x) returned %d", QCARCAM_INIT_V, r);
         g_last_error = r;
         return QC_ERR_CALL_FAIL;
     }

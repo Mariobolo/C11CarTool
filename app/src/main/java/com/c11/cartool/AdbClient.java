@@ -76,7 +76,19 @@ public final class AdbClient {
     // RSA 密钥
     private PrivateKey privateKey;
     private PublicKey publicKey;
-    private byte[] adbPublicKeyBytes; // ADB 格式的公钥（base64 + 注释）
+    /**
+     * [v0.3.43 修复] ADB 公钥有两种格式，必须严格分离：
+     * <ul>
+     *   <li>{@link #adbPublicKeyRaw}: 524 字节二进制 RSAPublicKey 结构 ——
+     *       AUTH_TYPE_RSA_PUBLIC 包的 payload（发给 adbd）必须是这个。</li>
+     *   <li>{@link #adbPublicKeyLine}: base64(raw) + " comment\\0" ——
+     *       adb_keys 文件格式 / 诊断展示用，绝不能当 AUTH payload 发。</li>
+     * </ul>
+     * 旧实现把 base64 文本当 AUTH payload 发，adbd 解析成 words=0x41414151
+     * → 授权记录损坏 → "一律允许"失效（日志 Invalid base64 key）。
+     */
+    private byte[] adbPublicKeyRaw;   // 524 字节二进制，AUTH payload
+    private byte[] adbPublicKeyLine;  // base64+comment，adb_keys 格式
 
     public AdbClient() {}
 
@@ -86,6 +98,17 @@ public final class AdbClient {
     }
 
     public boolean isConnected() { return connected; }
+
+    /**
+     * [v0.3.43] 上次连接是否收到过 adbd 的认证请求（A_AUTH）。
+     *
+     * <p>用途：判断失败原因是"未授权"还是"adbd 未就绪"。
+     * 未授权时重试只会让 adbd 反复弹"允许 USB 调试"框，必须停止重试。</p>
+     */
+    public boolean lastAuthRequested() { return authRequested; }
+
+    /** 本次连接是否收到过 A_AUTH（adbd 要求认证） */
+    private boolean authRequested = false;
 
     /**
      * 初始化 RSA 密钥对（从文件加载或生成新的）
@@ -120,10 +143,12 @@ public final class AdbClient {
                 Logger.ok(TAG, "ADB 密钥对已生成并保存");
             }
 
-            // 构造 ADB 格式的公钥
-            adbPublicKeyBytes = buildAdbPublicKey((RSAPublicKey) publicKey);
+            // [v0.3.43 修复] 分别构造两种格式：二进制 AUTH payload + base64 行
+            adbPublicKeyRaw = buildAdbPublicKeyRaw((RSAPublicKey) publicKey);
+            adbPublicKeyLine = buildAdbPublicKeyLine(adbPublicKeyRaw);
             Logger.ok(TAG, "ADB 公钥指纹 " + keyFingerprint()
-                    + "（同一安装应恒定；若每次重连变化，说明密钥未被持久化复用）");
+                    + "（同一安装应恒定；若每次重连变化，说明密钥未被持久化复用）"
+                    + " 二进制长度=" + adbPublicKeyRaw.length);
             return true;
         } catch (Exception e) {
             Logger.error(TAG, "密钥初始化失败: " + e.getMessage());
@@ -131,26 +156,25 @@ public final class AdbClient {
         }
     }
 
-    /** 返回 ADB 公钥行文本（base64 + comment，去尾 \0），用于写入车机 adb_keys 固化授权 */
+    /** 返回 ADB 公钥行文本（base64 + comment，去尾 \0），adb_keys 文件格式 */
     public String getPublicKeyLine() {
-        if (adbPublicKeyBytes == null) return "";
-        int n = adbPublicKeyBytes.length;
-        if (n > 0 && adbPublicKeyBytes[n - 1] == 0) n--;
-        return new String(adbPublicKeyBytes, 0, n);
+        if (adbPublicKeyLine == null) return "";
+        int n = adbPublicKeyLine.length;
+        if (n > 0 && adbPublicKeyLine[n - 1] == 0) n--;
+        return new String(adbPublicKeyLine, 0, n);
     }
 
+    /** [v0.3.43] 返回 524 字节二进制公钥（AUTH_TYPE_RSA_PUBLIC payload），诊断用 */
+    public byte[] getPublicKeyRaw() { return adbPublicKeyRaw; }
+
     /**
-     * 构造 ADB 格式的公钥（base64(二进制) + " user@host\0"）。
+     * 构造 524 字节二进制 RSAPublicKey 结构（AUTH_TYPE_RSA_PUBLIC 的 payload）。
      *
-     * <h3>[v0.3.41] 重大修复：公钥二进制格式错误导致"始终允许"无效</h3>
+     * <h3>[v0.3.43] 重大修复：AUTH payload 必须是二进制，不是 base64 文本</h3>
      *
-     * <p><b>问题现象</b>：车机点"始终允许"后，下次连接仍然弹授权框，
-     * 而其它第三方软件没有此问题。</p>
-     *
-     * <p><b>根因</b>：原实现生成的是 SSH2 格式（3字节长度 + 'A' 标记 +
-     * 256字节大端 modulus + exponent，共 263 字节），但 ADB 的
-     * {@code adb_keys} 需要 Android crypto 的 {@code RSAPublicKey} 结构，
-     * 共 <b>524 字节</b>：
+     * <p><b>根因</b>：v0.3.41 虽然修对了 adb_keys 文件格式（base64+comment），
+     * 但错误地把同一份 base64 文本当 AUTH payload 发给 adbd。
+     * ADB 协议中 AUTH_TYPE_RSA_PUBLIC 要求的是 <b>524 字节二进制结构</b>：
      * <pre>
      *   uint32 words         词数 = (bitlen+31)/32，2048 位 = 64
      *   uint32 n0inv         = -1 / n[0] mod 2^32
@@ -158,25 +182,23 @@ public final class AdbClient {
      *   uint32 rr[words]        小端，= 2^(2*words*32) mod n
      *   uint32 exponent        通常 65537
      * </pre>
-     * 格式不符 → adbd 存进 adb_keys 后<b>下次读取解析失败直接跳过</b>
-     * → 认不出该公钥 → 再弹窗 → "始终允许"形同无效。</p>
+     * 发 base64 文本（"QAAA..."）→ adbd 解析 words=0x41414151 → 公钥无效
+     * → 弹窗；点"允许"后 system_server 存入双重编码垃圾 → Invalid base64 key
+     * → 下次又弹窗，"一律允许"永远失效。</p>
      *
-     * <p>修复后长度 263→524 字节，与标准 ADB 公钥一致。</p>
+     * <p>本方法只产出二进制。base64+comment 由 {@link #buildAdbPublicKeyLine} 生成。</p>
      */
-    private byte[] buildAdbPublicKey(RSAPublicKey rsaPub) throws Exception {
+    private byte[] buildAdbPublicKeyRaw(RSAPublicKey rsaPub) throws Exception {
         BigInteger n = rsaPub.getModulus();
         BigInteger e = rsaPub.getPublicExponent();
 
-        // 词数：2048 位 → 64 个 32 位字
         int words = (n.bitLength() + 31) / 32;
         BigInteger MASK32 = BigInteger.ONE.shiftLeft(32).subtract(BigInteger.ONE);
 
-        // n0inv = -1 / n[0] mod 2^32（n[0] 是 modulus 的最低 32 位）
         BigInteger n0 = n.and(MASK32);
         BigInteger n0inv = n0.modInverse(BigInteger.ONE.shiftLeft(32));
         n0inv = BigInteger.ONE.shiftLeft(32).subtract(n0inv).and(MASK32);
 
-        // rr = 2^(2*words*32) mod n（Montgomery R^2）
         BigInteger rr = BigInteger.ONE.shiftLeft(2 * words * 32).mod(n);
 
         ByteBuffer buf = ByteBuffer.allocate(4 + 4 + 4 * words + 4 * words + 4);
@@ -187,10 +209,13 @@ public final class AdbClient {
         putLittleEndian(buf, rr, words);
         buf.putInt(e.intValue());
 
-        byte[] keyBytes = buf.array();
-        String b64 = Base64.encodeToString(keyBytes, Base64.NO_WRAP);
-        String keyStr = b64 + " c11cartool@android\0";
-        return keyStr.getBytes("UTF-8");
+        return buf.array();   // 524 字节二进制
+    }
+
+    /** 构造 adb_keys 格式的公钥行：base64(二进制) + " user@host\0" */
+    private byte[] buildAdbPublicKeyLine(byte[] raw) {
+        String b64 = Base64.encodeToString(raw, Base64.NO_WRAP);
+        return (b64 + " c11cartool@android\0").getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** 把 BigInteger 按 words 个 32 位小端字写入缓冲 */
@@ -202,11 +227,15 @@ public final class AdbClient {
         }
     }
 
-    /** ADB 公钥指纹（SHA-256 前 8 字节，冒号分隔），用于核对每次连接是否同一密钥 */
-    /** 当前密钥对的 ADB 公钥指纹（MD5 风格），供诊断报告与车机授权弹窗比对 */
+    /**
+     * ADB 公钥指纹（对 524 字节二进制结构算 SHA-256 前 8 字节，冒号分隔）。
+     * [v0.3.43] 基准从 base64 文本改为二进制结构 —— 与 ADB 官方/车机弹窗一致。
+     */
     public synchronized String keyFingerprint() {
         try {
-            byte[] dg = java.security.MessageDigest.getInstance("SHA-256").digest(adbPublicKeyBytes);
+            byte[] src = (adbPublicKeyRaw != null) ? adbPublicKeyRaw
+                    : (adbPublicKeyLine != null ? adbPublicKeyLine : new byte[0]);
+            byte[] dg = java.security.MessageDigest.getInstance("SHA-256").digest(src);
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < 8; i++) {
                 if (i > 0) sb.append(':');
@@ -223,6 +252,8 @@ public final class AdbClient {
      * 连接到 adbd 并完成握手和认证
      */
     public synchronized boolean connect(int timeoutMs) {
+        // [v0.3.43] 每次连接重置认证标志，避免上次失败的脏状态污染本次判断
+        authRequested = false;
         try {
             Logger.info(TAG, "正在连接 " + host + ":" + port + "...");
             socket = new Socket();
@@ -258,6 +289,7 @@ public final class AdbClient {
 
             if (msg.command == A_AUTH) {
                 int authType = msg.arg0;
+                authRequested = true;   // [v0.3.43] 记录：adbd 要求认证（未授权信号）
                 Logger.info(TAG, "服务器要求认证 (type=" + authType + ")");
 
                 if (authType == AUTH_TYPE_TOKEN && privateKey != null) {
@@ -284,11 +316,11 @@ public final class AdbClient {
                     }
                 }
 
-                // 发送公钥（让用户在车机上确认）
-                if (adbPublicKeyBytes != null) {
-                    sendMessage(A_AUTH, AUTH_TYPE_RSA_PUBLIC, 0, adbPublicKeyBytes);
+                // [v0.3.43 修复] AUTH_TYPE_RSA_PUBLIC 必须发【524字节二进制结构】，
+                // 不是 base64 文本！adbd 收到后自己 base64 编码写入 adb_keys。
+                if (adbPublicKeyRaw != null) {
+                    sendMessage(A_AUTH, AUTH_TYPE_RSA_PUBLIC, 0, adbPublicKeyRaw);
                 } else {
-                    // 没有密钥，发送空 key 尝试跳过认证
                     sendMessage(A_AUTH, AUTH_TYPE_RSA_PUBLIC, 0, new byte[]{0});
                 }
                 msg = readMessage();
@@ -355,6 +387,52 @@ public final class AdbClient {
         return result;
     }
 
+    /**
+     * [v0.3.43] ADB shell 真实退出码解析。
+     *
+     * <p>ADB 的 {@code shell:} 协议【不传退出码】—— 只有 stdout/stderr 混合流和 CLSE，
+     * 所以历史实现恒返回 exit=0，日志里的"追加 exit=0"永远失真（B15 遗留问题）。</p>
+     *
+     * <p>解法：在命令末尾追加一个带唯一标记的 {@code echo $?}，从输出尾部解析。
+     * 用换行分隔（比 {@code ;} 对复合命令/引号更安全），标记含随机 token 避免
+     * 与命令自身输出碰撞。</p>
+     */
+    private static final String EXIT_MARK_PREFIX = "__C11EXIT_";
+    private static final String EXIT_MARK_SUFFIX = "__";
+
+    /** 构造带退出码探针的命令 */
+    private static String withExitProbe(String cmd, String token) {
+        // 换行分隔：即使 cmd 以注释/未闭合引号外的任何形式结尾也能正确执行
+        return cmd + "\n echo " + EXIT_MARK_PREFIX + token + EXIT_MARK_SUFFIX + "$?";
+    }
+
+    /**
+     * 从 stdout 尾部剥离退出码探针，返回 [真实输出, 退出码]。
+     * 找不到标记时返回原样输出 + exit=0（兼容 adbd 不支持标记的情况）。
+     */
+    private static String[] parseExitProbe(String raw, String token) {
+        String mark = EXIT_MARK_PREFIX + token + EXIT_MARK_SUFFIX;
+        try {
+            int idx = raw.lastIndexOf(mark);
+            if (idx >= 0) {
+                String tail = raw.substring(idx + mark.length());
+                // 标记后是退出码数字 + 可选换行
+                String num = tail.trim();
+                int nl = num.indexOf('\n');
+                if (nl >= 0) num = num.substring(0, nl);
+                num = num.trim();
+                if (num.matches("\\d+")) {
+                    int code = Integer.parseInt(num);
+                    String out = raw.substring(0, idx);
+                    // 去掉探针命令前的换行
+                    if (out.endsWith("\n")) out = out.substring(0, out.length() - 1);
+                    return new String[]{out, String.valueOf(code)};
+                }
+            }
+        } catch (Throwable ignored) { }
+        return new String[]{raw, "0"};
+    }
+
     private Sh.Result shellInternal(String cmd, long timeoutMs) {
         if (!connected) {
             return new Sh.Result(-1, "", "ADB 未连接", 0, false);
@@ -374,9 +452,12 @@ public final class AdbClient {
         StringBuilder stdout = new StringBuilder();
         int remoteId = 0;
         boolean receivedOkay = false;
+        // [v0.3.43] 退出码探针 token（避免与命令输出碰撞）
+        final String exitToken = Integer.toHexString(localId) + Long.toHexString(start & 0xFFFF);
+        final String probeCmd = withExitProbe(cmd, exitToken);
 
         try {
-            byte[] shellCmd = ("shell:" + cmd + "\0").getBytes("UTF-8");
+            byte[] shellCmd = ("shell:" + probeCmd + "\0").getBytes("UTF-8");
             sendMessage(A_OPEN, localId, 0, shellCmd);
 
             // 握手阶段：只处理属于本流(arg1==localId)的消息，忽略上一流残留
@@ -440,8 +521,15 @@ public final class AdbClient {
             if (!cleanClose) {
                 Logger.warn(TAG, "命令未在 " + timeoutMs + "ms 内结束(按超时处理): " + cmd);
                 try { sendMessage(A_CLSE, localId, remoteId, null); } catch (Exception ignored) {}
+                // 超时：输出可能不完整，不解析退出码，按流级失败处理
+                return new Sh.Result(-1, stdout.toString(), "TIMEOUT", duration, true);
             }
-            return new Sh.Result(0, stdout.toString(), "", duration, !cleanClose);
+            // [v0.3.43] 解析真实退出码
+            String[] parsed = parseExitProbe(stdout.toString(), exitToken);
+            int realExit;
+            try { realExit = Integer.parseInt(parsed[1]); }
+            catch (Throwable t) { realExit = 0; }
+            return new Sh.Result(realExit, parsed[0], "", duration, false);
 
         } catch (java.io.IOException e) {
             long duration = System.currentTimeMillis() - start;

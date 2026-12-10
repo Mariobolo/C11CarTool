@@ -3,6 +3,8 @@ package com.c11.cartool.vehicle;
 import android.os.IBinder;
 import android.os.Parcel;
 
+import com.c11.cartool.Logger;
+
 /**
  * system_sdk_service 封装（[v0.3.41] B13）。
  *
@@ -65,6 +67,8 @@ import android.os.Parcel;
  * </ul>
  */
 public final class SystemSdkBridge {
+
+    private static final String TAG = "SysSdk";
 
     /** 服务名（ServiceManager 注册名） */
     public static final String SERVICE = "system_sdk_service";
@@ -230,10 +234,33 @@ public final class SystemSdkBridge {
     // 内部：按返回类型解析
     // ══════════════════════════════════════════════════════════
 
+    /**
+     * [v0.3.43 修复] 读取并跳过 AIDL Status 头。
+     *
+     * <p>标准 AIDL reply 布局是 {@code [Status: int32][返回数据]}。
+     * 之前直接 readInt/readString 读到的是 Status（恒 0），所以所有返回值都是
+     * 空/0——服务端日志明明显示 getCarModel 算出 C11、getAudioConfig 返回 5，
+     * 客户端却读到 0。必须先跳过这 4 字节。</p>
+     *
+     * @return Status 值（0=NO_ERROR）；异常返回 -1
+     */
+    private static int skipStatus(Parcel p) {
+        try {
+            int status = p.readInt();
+            if (status != 0) {
+                Logger.warn(TAG, "AIDL Status 非 0: " + status);
+            }
+            return status;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
     private static Result txBool(int code) {
         Parcel p = tx(code, null, null);
         if (p == null) return Result.fail("transact 被拒/服务不可用");
         try {
+            skipStatus(p);   // ★ 跳过 AIDL Status
             int v = p.readInt();
             return new Result(true, v != 0, v, "", null);
         } catch (Throwable t) {
@@ -247,6 +274,7 @@ public final class SystemSdkBridge {
         Parcel p = tx(code, null, null);
         if (p == null) return Result.fail("transact 被拒/服务不可用");
         try {
+            skipStatus(p);   // ★ 跳过 AIDL Status
             int v = p.readInt();
             return new Result(true, v != 0, v, "", null);
         } catch (Throwable t) {
@@ -260,6 +288,7 @@ public final class SystemSdkBridge {
         Parcel p = tx(code, null, null);
         if (p == null) return Result.fail("transact 被拒/服务不可用");
         try {
+            skipStatus(p);   // ★ 跳过 AIDL Status
             String s = p.readString();
             return new Result(true, false, -1, s == null ? "" : s, null);
         } catch (Throwable t) {
