@@ -55,6 +55,8 @@ public final class RecordService extends Service {
     private volatile boolean running = false;
     private int currentCamera = RecordConfig.CAM_LEFT;
     private int fps = RecordConfig.FPS_DEFAULT;
+    /** [v0.3.49] 是否 4 路同时录制 */
+    private boolean multiCam = false;
 
     private final Runnable powerPoll = new Runnable() {
         @Override public void run() {
@@ -78,6 +80,7 @@ public final class RecordService extends Service {
             int f = intent.getIntExtra("fps", RecordConfig.FPS_DEFAULT);
             if (cam >= 0 && cam <= 3) currentCamera = cam;
             if (RecordConfig.validFps(f)) fps = f;
+            multiCam = intent.getBooleanExtra("multiCam", false);
         }
         startForeground(1001, buildNotification());
         startRecording();
@@ -120,9 +123,31 @@ public final class RecordService extends Service {
         // 启动前清理上次断电残留的 .tmp（SafeMp4Writer 断电保护）
         SafeMp4Writer.sweepOrphans(recDir);
 
-        controller.setFrameSink(new MediaCodecFrameSink(recDir));
         String libDir = new File(getFilesDir(), RecordConfig.LIB_SUBDIR).getAbsolutePath();
 
+        /*
+         * [v0.3.49 ★多路录像] 两种模式：
+         *  · 单路（multiCam=false）：原有行为，一个 controller + 一个 sink
+         *  · 多路（multiCam=true） ：每路独立 MediaCodecFrameSink，
+         *    底层序列 open 后统一 start（与 xp_capture --all 4路同机制）
+         */
+        if (multiCam) {
+            int[] ids = RecordConfig.ALL_CAMERAS;
+            for (int id : ids) {
+                controller.setFrameSinkFor(id, new MediaCodecFrameSink(recDir));
+            }
+            int n = controller.startMulti(libDir, ids, RecordConfig.BUFFER_COUNT);
+            running = n > 0;
+            if (running) {
+                Log.i(TAG, "多路录制启动 OK: " + n + " 路, dir=" + recDir);
+                powerHandler.post(powerPoll);
+            } else {
+                Log.e(TAG, "多路录制启动失败");
+            }
+            return;
+        }
+
+        controller.setFrameSink(new MediaCodecFrameSink(recDir));
         // 用实车标定的参数（不再是占位值）
         boolean ok = controller.start(libDir, currentCamera, RecordConfig.BUFFER_COUNT);
         running = ok;

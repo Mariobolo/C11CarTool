@@ -128,9 +128,106 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
         return true;
     }
 
+    /**
+     * [v0.3.49 ★多路录像] 同时录制多路摄像头（行车记录/哨兵的核心需求）。
+     *
+     * <p>与单路 {@link #start(String, int, int)} 的区别：</p>
+     * <ul>
+     *   <li>底层走 {@link QCarCamJni#safeStartMulti}，序列 open 后统一 start</li>
+     *   <li>每路帧回调通过 {@code inputId} 区分，写入各自的分片文件</li>
+     * </ul>
+     *
+     * <p>⚠ 每路需要独立的 FrameSink 实例（MediaCodec 编码器不能共享）。
+     * 由 {@link #setMultiFrameSink} 注入 {@code Map<Integer, FrameSink>}。</p>
+     *
+     * @param inputIds 要录的 inputId 列表
+     * @return 实际成功启动的路数（0=全失败）
+     */
+    public int startMulti(String libDir, int[] inputIds, int bufferCount) {
+        if (!sm.start()) {
+            if (listener != null) listener.onError("无法开始录制（目录未选或空间不足）");
+            return 0;
+        }
+        if (!QCarCamJni.isAvailable()) {
+            if (listener != null) listener.onError("JNI 不可用");
+            return 0;
+        }
+        QCarCamJni.setCallbacks(this, this);
+        int[] opened = QCarCamJni.safeStartMulti(libDir, inputIds, bufferCount);
+        if (opened == null || opened.length == 0) {
+            if (listener != null) listener.onError("QCarCam 多路启动失败");
+            sm.stop();
+            return 0;
+        }
+        // 为每一路建立独立分片
+        for (int id : opened) {
+            beginSegmentFor(id, System.currentTimeMillis());
+        }
+        if (listener != null) {
+            listener.onState("RECORDING", "多路录制 " + opened.length + " 路");
+        }
+        return opened.length;
+    }
+
+    /** [v0.3.49] 每路的 FrameSink 映射（多路录制时由上层注入） */
+    private final java.util.Map<Integer, FrameSink> multiSinks =
+            new java.util.concurrent.ConcurrentHashMap<Integer, FrameSink>();
+
+    /** [v0.3.49] 每路当前分片名 */
+    private final java.util.Map<Integer, String> multiNames =
+            new java.util.concurrent.ConcurrentHashMap<Integer, String>();
+
+    /** [v0.3.49] 每路分片开始时间 */
+    private final java.util.Map<Integer, Long> multiStartMs =
+            new java.util.concurrent.ConcurrentHashMap<Integer, Long>();
+
+    /** [v0.3.49] 注入某一路的 FrameSink（多路录制用） */
+    public void setFrameSinkFor(int inputId, FrameSink sink) {
+        multiSinks.put(inputId, sink);
+    }
+
+    /** [v0.3.49] 为某一路开新分片 */
+    private void beginSegmentFor(int inputId, long nowMs) {
+        FrameSink sink = multiSinks.get(inputId);
+        if (sink == null) return;
+        segmentIndex++;
+        String name = "cam" + inputId + "_" + segmentIndex + "_" + nowMs;
+        boolean ok = sink.open(name, RecordingConfig.WIDTH,
+                RecordingConfig.HEIGHT, RecordingConfig.FPS_DRIVING);
+        if (ok) {
+            multiNames.put(inputId, name);
+            multiStartMs.put(inputId, nowMs);
+        } else {
+            if (listener != null) listener.onError("cam" + inputId + " 无法创建录制文件");
+        }
+    }
+
+    /** [v0.3.49] 结束某一路的分片（finalize + 记账） */
+    private void finishSegmentFor(int inputId) {
+        FrameSink sink = multiSinks.get(inputId);
+        String name = multiNames.get(inputId);
+        if (sink == null || name == null) return;
+        long size = sink.close();
+        if (size > 0) {
+            history.add(new RecordingQuotaManager.Segment(name, size,
+                    multiStartMs.containsKey(inputId) ? multiStartMs.get(inputId) : 0));
+            usedBytes += size;
+            if (listener != null) listener.onSegmentDone(name, size);
+        }
+        multiNames.remove(inputId);
+    }
+
+    /** [v0.3.49] 结束所有多路分片（stop 时调用） */
+    private void finishAllMultiSegments() {
+        for (Integer id : new java.util.ArrayList<Integer>(multiNames.keySet())) {
+            finishSegmentFor(id);
+        }
+    }
+
     /** 停止录制 */
     public void stop() {
         QCarCamJni.safeStop();
+        finishAllMultiSegments();   // [v0.3.49] 多路分片全部 finalize
         finishCurrentSegment();
         sm.stop();
     }
@@ -190,6 +287,18 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
         }
 
         // 3) 写入当前片段
+        // [v0.3.49 多路] 若该路有独立 sink，写对应文件；否则走单路 sink
+        FrameSink ms = multiSinks.get(inputId);
+        if (ms != null) {
+            // 多路模式：本路独立分段
+            Long st = multiStartMs.get(inputId);
+            if (st != null && nowMs - st >= RecordingConfig.SEGMENT_MS) {
+                finishSegmentFor(inputId);
+                beginSegmentFor(inputId, nowMs);
+            }
+            ms.write(data, width, height, stride, timestampNanos);
+            return;
+        }
         if (sink != null) {
             sink.write(data, width, height, stride, timestampNanos);
         }

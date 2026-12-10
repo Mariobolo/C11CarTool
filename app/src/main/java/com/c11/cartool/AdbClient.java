@@ -235,8 +235,27 @@ public final class AdbClient {
      * 用 {@code SHA1withRSA} 会先哈希 token，adbd 验签必然失败。</p>
      */
     private byte[] signAdbToken(byte[] token) throws Exception {
-        int keyBytes = (((java.security.interfaces.RSAPrivateCrtKey) privateKey)
-                .getModulus().bitLength() + 7) / 8;
+        /*
+         * [v0.3.50 ★★修复 ClassCastException] 取密钥长度不能强转 RSAPrivateCrtKey！
+         *
+         * 实测报错：com.android.org.conscrypt.OpenSSLRSAPrivateKey
+         *          cannot be cast to java.security.interfaces.RSAPrivateCrtKey
+         *
+         * Android 的私钥实现（OpenSSLRSAPrivateKey）不实现 RSAPrivateCrtKey 接口，
+         * 强转会抛 ClassCastException，导致签名永远失败 → 认证永远失败 →
+         * "记住授权"永远无效。这才是 ADB 授权的真正根因！
+         *
+         * 正确做法：用 initSign 前的私钥推出模数，或直接用固定 2048 位 = 256 字节。
+         * 这里用【公钥模数】（一定有 RSAPublicKey 接口）推算 keyBytes，最稳妥。
+         */
+        int keyBytes = 256;   // 2048 位 RSA 默认
+        try {
+            if (publicKey instanceof java.security.interfaces.RSAPublicKey) {
+                int bits = ((java.security.interfaces.RSAPublicKey) publicKey)
+                        .getModulus().bitLength();
+                if (bits > 0) keyBytes = (bits + 7) / 8;
+            }
+        } catch (Throwable ignored) { }
         // 组装 PKCS#1 v1.5 块：0x00 0x01 [0xFF...] 0x00 [token]
         byte[] block = new byte[keyBytes];
         block[0] = 0x00;
@@ -320,11 +339,14 @@ public final class AdbClient {
              */
             boolean sentSignature = false;
             /*
-             * 认证等待上限：不能太长（connect 持有 adbLock，过长会卡住 UI/shell），
-             * 关键是【循环持续响应 AUTH】而不是等待时长。
-             * 用户点"允许"通常在几秒内完成，12s 足够。
+             * [v0.3.51] 认证等待时长权衡：
+             * · 太短（4s）：用户在车机上根本来不及点"一律允许" → 认证必然超时
+             * · 太长（20s）：connectAdb 持有 adbLock，会卡住 WebServer 的 adb API
+             *
+             * 折中 12s：足够用户点授权；且实测 WebServer 每个请求独立线程，
+             * 12s 内只有 adb 类 API 等待，其它 API（/api/info）不受影响。
              */
-            final long AUTH_WAIT_MS = Math.min(Math.max(timeoutMs, 12000), 20000);
+            final long AUTH_WAIT_MS = Math.min(Math.max(timeoutMs, 12000), 15000);
             try { socket.setSoTimeout((int) AUTH_WAIT_MS); } catch (Exception ignored) {}
             long authDeadline = System.currentTimeMillis() + AUTH_WAIT_MS;
             int authRounds = 0;

@@ -202,5 +202,63 @@ public final class QCarCamJni {
         try { uninitialize(); } catch (Throwable ignored) { }
     }
 
+    /**
+     * [v0.3.49 ★多路录像] 依次打开多个摄像头，再统一 start。
+     *
+     * <h3>为什么是"序列 open"而不是"一次传多个"</h3>
+     * 反汇编 libais_client.so 确认：`ais_open(int inputId)` 只接受单个 inputId
+     * （`qcarcam_open` 就是 `b ais_open` 尾跳转），内部把每个 input 累积到
+     * 全局表里。start() 一次启动所有已打开的输入。
+     * 这与 xp_capture --all 4 路同时取帧的机制一致（已上机验证 4路25FPS）。
+     *
+     * @param libDir   库目录
+     * @param inputIds 要打开的 inputId 列表（见 RecordConfig.CAM_*）
+     * @param bufferCount 每路 buffer 数
+     * @return 成功打开的 inputId 数组（可能少于请求，失败的会被跳过）
+     */
+    public static int[] safeStartMulti(String libDir, int[] inputIds, int bufferCount) {
+        if (!sLoaded || inputIds == null || inputIds.length == 0) return new int[0];
+        java.util.List<Integer> opened = new java.util.ArrayList<Integer>();
+        try {
+            int r = initialize(libDir);
+            if (r != 0) {
+                android.util.Log.w(TAG, "initialize 失败: " + r);
+                return new int[0];
+            }
+            // 逐路打开（失败的单路跳过，不影响其它路）
+            for (int id : inputIds) {
+                int rr = open(id);
+                if (rr == 0) {
+                    opened.add(id);
+                } else {
+                    android.util.Log.w(TAG, "open(" + id + ") 失败: " + rr + "，跳过该路");
+                }
+            }
+            if (opened.isEmpty()) {
+                android.util.Log.w(TAG, "所有摄像头打开失败");
+                uninitialize();
+                return new int[0];
+            }
+            // buffer 配置（部分实现不需要，失败不致命）
+            try { setBuffers(bufferCount); } catch (Throwable ignored) { }
+            // 统一启动
+            r = start();
+            if (r != 0) {
+                android.util.Log.w(TAG, "multi start 失败: " + r);
+                close();
+                uninitialize();
+                return new int[0];
+            }
+            int[] out = new int[opened.size()];
+            for (int i = 0; i < out.length; i++) out[i] = opened.get(i);
+            android.util.Log.i(TAG, "多路启动成功: " + java.util.Arrays.toString(out));
+            return out;
+        } catch (Throwable t) {
+            android.util.Log.w(TAG, "safeStartMulti 异常: " + t);
+            try { safeStop(); } catch (Throwable ignored) { }
+            return new int[0];
+        }
+    }
+
     private QCarCamJni() { }
 }

@@ -640,6 +640,28 @@ public class WebServer {
         }
 
         // [v0.3.43] ADB 公钥诊断：确认 app 生成的公钥是 524 字节 RSAPublicKey 格式
+        // [v0.3.49] 手动重连 ADB（复位"未授权"标记并立即尝试）
+        // 用法：curl "http://127.0.0.1:8082/api/adb-reconnect?t=c11debug"
+        if (purePath.equals("/api/adb-reconnect") && method.equals("GET")) {
+            boolean ok = false;
+            String detail = "";
+            try {
+                ok = com.c11.cartool.Sh.reconnectNow();
+                detail = ok ? "连接成功" : "连接失败（未授权或 adbd 未就绪）";
+            } catch (Throwable t) {
+                detail = String.valueOf(t);
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append("{\"success\":").append(ok)
+              .append(",\"connected\":").append(com.c11.cartool.Sh.isAdbConnected())
+              .append(",\"adbUid\":").append(com.c11.cartool.Sh.getAdbUid())
+              .append(",\"authPending\":").append(com.c11.cartool.Sh.isAuthPending())
+              .append(",\"detail\":\"").append(escapeJson(detail)).append("\"}");
+            sendResponse(out, 200, "application/json; charset=utf-8",
+                    sb.toString().getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+
         // 用法：curl "http://127.0.0.1:8081/api/adb-debug?t=<token>"
         if (purePath.equals("/api/adb-debug") && method.equals("GET")) {
             StringBuilder sb = new StringBuilder();
@@ -949,6 +971,7 @@ public class WebServer {
         || "/api/rec-selftest".equals(p) // [v0.3.43] 录像链路自检
         || "/api/qccam-probe".equals(p)  // [v0.3.43] QCarCam/HAB 探测
         || "/api/selftest".equals(p)     // [v0.3.44] 一键自检
+        || "/api/adb-reconnect".equals(p) // [v0.3.49] 手动重连 ADB
         // [v0.3.35] 上传与安装确认必须鉴权
         || "/api/upload".equals(p) || "/api/pending-install".equals(p)
         || "/api/install-confirm".equals(p);
@@ -1012,6 +1035,13 @@ public class WebServer {
                         si.setAction("recordStart".equals(action)
                                 ? com.c11.cartool.rec.RecordService.ACTION_START
                                 : com.c11.cartool.rec.RecordService.ACTION_STOP);
+                        // [v0.3.49] 支持 {"action":"recordStart","multiCam":true} 走 4 路同时录制
+                        if ("recordStart".equals(action)) {
+                            String mc = extractJsonValue(body, "multiCam");
+                            if ("true".equalsIgnoreCase(mc) || "1".equals(mc)) {
+                                si.putExtra("multiCam", true);
+                            }
+                        }
                         // ★ 只手动启停，绝不设 BOOT_COMPLETED / 自启
                         if ("recordStart".equals(action)) {
                             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {

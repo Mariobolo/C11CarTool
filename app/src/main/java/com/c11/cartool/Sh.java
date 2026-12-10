@@ -475,6 +475,24 @@ public final class Sh {
     /** 上次连接是否因"需要认证但未获授权"失败（用于避免重复弹窗） */
     private static volatile boolean lastAuthFailed = false;
 
+    /**
+     * [v0.3.49 ★修复] 手动重连：清零 lastAuthFailed 后立即尝试连接。
+     *
+     * <p>背景：v0.3.43 为防弹窗风暴加了"未授权即永久停止自动重试"的保护，
+     * 但该标记无法复位 —— 用户在车机点完"一律允许"后，App 仍不会再尝试，
+     * 导致只能重启 App 才能恢复。本方法提供显式复位 + 重连入口。</p>
+     *
+     * @return true=连接成功
+     */
+    public static boolean reconnectNow() {
+        lastAuthFailed = false;
+        Logger.info(TAG, "手动重连 ADB（已复位未授权标记）...");
+        boolean ok = connectAdb("127.0.0.1", 5555, 8000);
+        if (ok) Logger.ok(TAG, "手动重连成功");
+        else Logger.warn(TAG, "手动重连失败");
+        return ok;
+    }
+
     /** 供 UI/诊断查询：最近是否处于未授权状态 */
     public static boolean isAuthPending() { return lastAuthFailed; }
 
