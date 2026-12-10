@@ -136,5 +136,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- [v0.3.47] 独立行车记录服务：手动启动，不自启，不写系统分区 -->
+        <service
+            android:name=".rec.RecordService"
+            android:exported="false" />
+
+        <!-- [v0.3.47] BEV 鸟瞰图显示 -->
+        <activity
+            android:name=".avm.BevActivity"
+            android:exported="false"
+            android:label="BEV 环视" />
+
     </application>
 </manifest>

@@ -993,6 +993,45 @@ public class WebServer {
             boolean ok = false;
             String detail = "";
 
+            // ═══ [v0.3.47] 独立录像程序 / BEV（不依赖 vehicleController）═══
+            if ("recordStart".equals(action) || "recordStop".equals(action)
+                    || "bevOpen".equals(action)) {
+                if (appContext == null) {
+                    return "{\"success\":false,\"error\":\"no appContext\"}";
+                }
+                try {
+                    if ("bevOpen".equals(action)) {
+                        android.content.Intent bi = new android.content.Intent(
+                                appContext, com.c11.cartool.avm.BevActivity.class);
+                        bi.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                        appContext.startActivity(bi);
+                        ok = true; detail = "BEV Activity 已启动";
+                    } else {
+                        android.content.Intent si = new android.content.Intent(
+                                appContext, com.c11.cartool.rec.RecordService.class);
+                        si.setAction("recordStart".equals(action)
+                                ? com.c11.cartool.rec.RecordService.ACTION_START
+                                : com.c11.cartool.rec.RecordService.ACTION_STOP);
+                        // ★ 只手动启停，绝不设 BOOT_COMPLETED / 自启
+                        if ("recordStart".equals(action)) {
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                                appContext.startForegroundService(si);
+                            } else {
+                                appContext.startService(si);
+                            }
+                            ok = true; detail = "录像服务已启动（手动，不自启）";
+                        } else {
+                            appContext.stopService(si);
+                            ok = true; detail = "录像服务已停止（文件已 finalize）";
+                        }
+                    }
+                } catch (Throwable t) {
+                    ok = false; detail = String.valueOf(t);
+                }
+                return "{\"success\":" + ok + ",\"action\":\"" + action
+                        + "\",\"detail\":\"" + escapeJson(detail) + "\"}";
+            }
+
             if (vehicleController != null) {
                 switch (action) {
                     // 车锁

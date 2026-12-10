@@ -13,8 +13,8 @@ android {
         applicationId "com.c11.cartool"
         minSdk 28
         targetSdk 28
-        versionCode 52
-        versionName "0.3.46"
+        versionCode 53
+        versionName "0.3.47"
 
         // [v0.3.38] QCarCam JNI：仅 arm64（车机为 SA8155P）
         ndk {
