@@ -1,0 +1,192 @@
+package com.c11.cartool;
+
+import android.content.Context;
+import android.util.Log;
+
+import com.c11.cartool.adblib.AdbConnection;
+import com.c11.cartool.adblib.AdbCrypto;
+import com.c11.cartool.adblib.AdbStream;
+import com.c11.cartool.adblib.AndroidBase64;
+
+import java.io.File;
+import java.net.Socket;
+
+/**
+ * ADB 客户端 —— 基于 tananaev/adblib（[v0.8.0 完全照抄开源]）
+ *
+ * <h2>★ 为什么重写</h2>
+ * <p>之前 {@code AdbClient} 是我们<b>自己实现</b>的（753 行），
+ * 参考 cgutman/AdbLib 修了 4 个 bug，但"记住授权"始终有问题。</p>
+ *
+ * <p>用户指出："ADB 方面不是照抄开源项目了吗，怎么还有问题"</p>
+ * <p>⇒ 真相：我们只是<b>参考片段</b>，不是照抄。</p>
+ *
+ * <h2>★ 现在真正照抄</h2>
+ * <p>直接使用 <a href="https://github.com/tananaev/adblib">tananaev/adblib</a>
+ * （305 stars, BSD-3）的完整实现：</p>
+ * <ul>
+ *   <li>{@code AdbProtocol} — 协议常量与消息构造</li>
+ *   <li>{@code AdbConnection} — 连接与认证状态机</li>
+ *   <li>{@code AdbCrypto} — 密钥与签名</li>
+ *   <li>{@code AdbStream} — 流操作</li>
+ * </ul>
+ *
+ * <p>本类只做<b>封装适配</b>：把 tananaev 的 API 包成我们需要的
+ * {@code shell(cmd, timeout)} 形态，不改其内部逻辑。</p>
+ *
+ * <h2>定位</h2>
+ * <p>ADB 是【通道4】可选通道，不是底座主力（见 docs/SPEC-PRIVILEGE.md）。
+ * 底座主力是通道3（BridgeServer, leapmotor 域 uid=0）。</p>
+ */
+public final class AdbClientTananaev {
+
+    private static final String TAG = "AdbTN";
+
+    private final String host;
+    private final int port;
+    private Socket socket;
+    private AdbConnection connection;
+    private AdbCrypto crypto;
+    private volatile boolean connected = false;
+    private long connectedAt = 0;
+
+    public AdbClientTananaev(String host, int port) {
+        this.host = host;
+        this.port = port;
+    }
+
+    public boolean isConnected() {
+        return connected && connection != null;
+    }
+
+    /**
+     * 加载或生成 RSA 密钥对（持久化，避免每次弹新指纹）。
+     *
+     * <p>★ 关键：必须持久化。否则每次启动都是新指纹，
+     * 用户必须重新授权 —— 这正是"重复弹窗"的一个原因。</p>
+     */
+    public boolean initKeys(Context ctx) {
+        try {
+            File dir = new File(ctx.getFilesDir(), "adb_auth_tn");
+            if (!dir.exists()) dir.mkdirs();
+            File priv = new File(dir, "adbkey");
+            File pub = new File(dir, "adbkey.pub");
+
+            Adb cryptoHelper = new Adb();
+            if (priv.exists() && pub.exists()) {
+                crypto = AdbCrypto.loadAdbKeyPair(
+                        new AndroidBase64(), priv, pub);
+                Log.i(TAG, "已加载已有密钥对");
+            } else {
+                crypto = AdbCrypto.generateAdbKeyPair(new AndroidBase64());
+                crypto.saveAdbKeyPair(priv, pub);
+                Log.i(TAG, "★ 已生成新密钥对（首次）");
+            }
+            return crypto != null;
+        } catch (Throwable t) {
+            Log.e(TAG, "initKeys 失败: " + t);
+            return false;
+        }
+    }
+
+    /** 公钥指纹（供 UI 显示） */
+    public String getKeyFingerprint() {
+        try {
+            if (crypto == null) return "";
+            String line = new String(crypto.getAdbPublicKeyPayload(), "UTF-8");
+            int sp = line.indexOf(' ');
+            String b64 = sp > 0 ? line.substring(0, sp) : line;
+            java.security.MessageDigest md =
+                    java.security.MessageDigest.getInstance("MD5");
+            byte[] d = md.digest(b64.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) {
+                if (sb.length() > 0) sb.append(':');
+                sb.append(String.format("%02X", b));
+            }
+            return sb.toString();
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /**
+     * 建立连接（含认证）。
+     *
+     * <p>★ 认证完全交给 tananaev 的 AdbConnection，我们不动。</p>
+     */
+    public boolean connect(int timeoutMs) {
+        close();
+        try {
+            socket = new Socket();
+            socket.connect(new java.net.InetSocketAddress(host, port), timeoutMs);
+            socket.setSoTimeout(0);
+            socket.setTcpNoDelay(true);
+
+            connection = AdbConnection.create(socket, crypto);
+            // ★ 用带超时和未授权检测的版本（比无参 connect 更明确）
+            //    throwOnUnauthorised=true：未授权时抛 AdbAuthenticationFailedException
+            connection.connect(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS, true);
+
+            connected = true;
+            connectedAt = System.currentTimeMillis();
+            Log.i(TAG, "★ ADB 连接成功（tananaev）");
+            return true;
+        } catch (com.c11.cartool.adblib.AdbAuthenticationFailedException e) {
+            Log.w(TAG, "★ 认证失败（未授权或签名被拒）: " + e.getMessage());
+            close();
+            return false;
+        } catch (Throwable t) {
+            Log.w(TAG, "连接失败: " + t);
+            close();
+            return false;
+        }
+    }
+
+    /**
+     * 执行 shell 命令。
+     *
+     * <p>★ 返回结构与项目其他部分一致（{@link Sh.Result}）。</p>
+     */
+    public Sh.Result shell(String cmd, long timeoutMs) {
+        if (!isConnected()) {
+            return new Sh.Result(-1, "", "adb 未连接", 0, false, "adb-tn");
+        }
+        long start = System.currentTimeMillis();
+        AdbStream stream = null;
+        try {
+            stream = connection.open("shell:" + cmd);
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            while (System.currentTimeMillis() < deadline) {
+                try {
+                    byte[] chunk = stream.read();
+                    if (chunk == null || chunk.length == 0) break;
+                    bos.write(chunk, 0, chunk.length);
+                } catch (Throwable e) {
+                    break;   // 流关闭
+                }
+            }
+            long dur = System.currentTimeMillis() - start;
+            return new Sh.Result(0, new String(bos.toByteArray(), "UTF-8"),
+                    "", dur, false, "adb-tn");
+        } catch (Throwable t) {
+            long dur = System.currentTimeMillis() - start;
+            return new Sh.Result(-1, "", String.valueOf(t), dur, false, "adb-tn");
+        } finally {
+            try { if (stream != null) stream.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    public void close() {
+        connected = false;
+        try { if (connection != null) connection.close(); } catch (Throwable ignored) { }
+        try { if (socket != null) socket.close(); } catch (Throwable ignored) { }
+        connection = null;
+        socket = null;
+    }
+
+    /** 占位类（避免与旧 AdbClient 命名冲突） */
+    private static final class Adb { }
+}

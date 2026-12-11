@@ -162,7 +162,7 @@ adb shell "service list | grep leapmotor_service"
 
 ## P2 — 重要
 
-### P2-1 鉴权升级（车友分发前）🟡
+### P2-1 鉴权（开放模式，已按用户决策实现）✅
 
 **当前**：`?t=c11debug` 硬编码
 
@@ -219,7 +219,7 @@ car3d/     3D 车模
 
 ---
 
-### P3-2 文档体系补全 🟡
+### P3-2 文档体系 ✅
 
 - [x] `docs/README.md`
 - [x] `docs/ARCHITECTURE.md`

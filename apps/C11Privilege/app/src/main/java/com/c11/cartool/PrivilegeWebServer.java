@@ -106,6 +106,8 @@ public final class PrivilegeWebServer {
                 body = handleFuse(path);
             } else if (path.startsWith("/api/exec")) {
                 body = handleExec(path);
+            } else if (path.startsWith("/api/adb-tn")) {
+                body = handleAdbTn(path);
             } else if (path.startsWith("/api/info")) {
                 body = "{\"success\":true,\"app\":\"C11Privilege\",\"pid\":"
                         + android.os.Process.myPid() + ",\"port\":"
@@ -338,6 +340,39 @@ public final class PrivilegeWebServer {
     private static String truncate(String s, int n) {
         if (s == null) return "";
         return s.length() > n ? s.substring(0, n) + "..." : s;
+    }
+
+    /**
+     * [v0.8.0] tananaev/adblib 实验通道测试。
+     *
+     * <pre>
+     *   /api/adb-tn              查看状态
+     *   /api/adb-tn?op=connect   连接
+     *   /api/adb-tn?exec=id      执行命令
+     *   /api/adb-tn?op=disconnect
+     * </pre>
+     */
+    private String handleAdbTn(String path) {
+        StringBuilder sb = new StringBuilder("{\"success\":true");
+        try {
+            String op = param(path, "op");
+            String exec = paramDecoded(path, "exec");
+
+            if (exec != null && !exec.isEmpty()) {
+                sb.append(",\"result\":\"").append(esc(
+                        AdbTananaevChannel.execOnce(appCtx, exec, 15000))).append("\"");
+            } else if ("connect".equals(op)) {
+                sb.append(",\"result\":\"").append(esc(
+                        AdbTananaevChannel.connect(appCtx, "127.0.0.1", 5555, 20000))).append("\"");
+            } else if ("disconnect".equals(op)) {
+                sb.append(",\"result\":\"").append(esc(
+                        AdbTananaevChannel.disconnect())).append("\"");
+            }
+            sb.append(",\"status\":").append(AdbTananaevChannel.status());
+        } catch (Throwable t) {
+            sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
+        }
+        return sb.append("}").toString();
     }
 
     private String handleFuse(String path) {
