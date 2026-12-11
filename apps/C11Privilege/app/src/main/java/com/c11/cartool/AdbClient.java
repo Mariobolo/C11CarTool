@@ -234,21 +234,38 @@ public final class AdbClient {
      * 填充为 {@code 0x00 || 0x01 || 0xFF×(k-3-len) || 0x00 || token}。
      * 用 {@code SHA1withRSA} 会先哈希 token，adbd 验签必然失败。</p>
      */
+    /**
+     * ADB token 签名 —— 完全采用 tananaev/adblib 的标准实现。
+     *
+     * <h3>★ 关键修正（2026-12-11）</h3>
+     * <p>之前我们用的是「纯 0x00 0x01 0xFF... 0x00 + token」，
+     * <b>缺少 SHA1 DigestInfo 的 ASN.1 头</b>。</p>
+     *
+     * <p>tananaev/adblib（305 stars，生产验证）的 SIGNATURE_PADDING 是：</p>
+     * <pre>
+     *   0x00, 0x01, 0xFF×(k-3-35), 0x00,
+     *   0x30, 0x21,              // SEQUENCE, 33 bytes
+     *   0x30, 0x09,              // SEQUENCE, 9 bytes
+     *     0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a,  // OID: SHA1
+     *     0x05, 0x00,            // NULL
+     *   0x04, 0x14,              // OCTET STRING, 20 bytes (= SHA1 摘要长度)
+     *   [20 字节 token]
+     * </pre>
+     *
+     * <p>这就是标准 PKCS#1 v1.5 的 SHA1 签名结构。adbd 验签时会按此格式解析，
+     * 缺少 ASN.1 头会被判定为无效签名 → 认证失败 → 重复弹窗。</p>
+     *
+     * <p>源码参考：https://github.com/tananaev/adblib/blob/master/src/main/java/com/tananaev/adblib/AdbCrypto.java</p>
+     */
     private byte[] signAdbToken(byte[] token) throws Exception {
-        /*
-         * [v0.3.50 ★★修复 ClassCastException] 取密钥长度不能强转 RSAPrivateCrtKey！
-         *
-         * 实测报错：com.android.org.conscrypt.OpenSSLRSAPrivateKey
-         *          cannot be cast to java.security.interfaces.RSAPrivateCrtKey
-         *
-         * Android 的私钥实现（OpenSSLRSAPrivateKey）不实现 RSAPrivateCrtKey 接口，
-         * 强转会抛 ClassCastException，导致签名永远失败 → 认证永远失败 →
-         * "记住授权"永远无效。这才是 ADB 授权的真正根因！
-         *
-         * 正确做法：用 initSign 前的私钥推出模数，或直接用固定 2048 位 = 256 字节。
-         * 这里用【公钥模数】（一定有 RSAPublicKey 接口）推算 keyBytes，最稳妥。
-         */
-        int keyBytes = 256;   // 2048 位 RSA 默认
+        // ★ SHA1 DigestInfo ASN.1 头（tananaev/adblib 原样照抄）
+        final byte[] SIGNATURE_PADDING_TAIL = {
+                0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e,
+                0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14
+        };
+
+        // 密钥字节数（2048 位 = 256 字节）
+        int keyBytes = 256;
         try {
             if (publicKey instanceof java.security.interfaces.RSAPublicKey) {
                 int bits = ((java.security.interfaces.RSAPublicKey) publicKey)
@@ -256,16 +273,24 @@ public final class AdbClient {
                 if (bits > 0) keyBytes = (bits + 7) / 8;
             }
         } catch (Throwable ignored) { }
-        // 组装 PKCS#1 v1.5 块：0x00 0x01 [0xFF...] 0x00 [token]
+
+        // 组装 PKCS#1 v1.5 块：
+        //   0x00 || 0x01 || 0xFF×(k - 3 - 15 - 20) || 0x00 || ASN1头(15) || token(20)
         byte[] block = new byte[keyBytes];
         block[0] = 0x00;
         block[1] = 0x01;
-        int psLen = keyBytes - 3 - token.length;
-        if (psLen < 8) throw new IllegalStateException("token too long for key");
-        for (int i = 0; i < psLen; i++) block[2 + i] = (byte) 0xFF;
-        block[2 + psLen] = 0x00;
-        System.arraycopy(token, 0, block, 2 + psLen + 1, token.length);
+        int psLen = keyBytes - 3 - SIGNATURE_PADDING_TAIL.length - token.length;
+        if (psLen < 8) throw new IllegalStateException("key too small");
+        for (int i = 0; i < psLen; i++) {
+            block[2 + i] = (byte) 0xFF;
+        }
+        int pos = 2 + psLen;
+        block[pos++] = 0x00;
+        System.arraycopy(SIGNATURE_PADDING_TAIL, 0, block, pos, SIGNATURE_PADDING_TAIL.length);
+        pos += SIGNATURE_PADDING_TAIL.length;
+        System.arraycopy(token, 0, block, pos, token.length);
 
+        // RSA/ECB/NoPadding 原始加密
         javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("RSA/ECB/NoPadding");
         c.init(javax.crypto.Cipher.ENCRYPT_MODE, privateKey);
         return c.doFinal(block);
