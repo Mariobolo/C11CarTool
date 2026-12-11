@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- C11Privilege 授权底座 —— 最小权限集 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application
+        android:allowBackup="false"
+        android:label="C11 Privilege"
+        android:supportsRtl="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <!-- 入口 Activity（仅用于启动底座服务） -->
+        <activity
+            android:name="com.c11.cartool.MainActivity"
+            android:exported="true"
+            android:label="C11 Privilege">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- ★ 一次性开机触发（防循环：只执行一次，标记写 SharedPreferences） -->
+        <receiver
+            android:name="com.c11.cartool.BootOnceReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- ★ 权限底座服务（HTTP 8092：logserver / leap-bridge / df-probe） -->
+        <service
+            android:name="com.c11.cartool.PrivilegeService"
+            android:exported="false" />
+
+    </application>
+</manifest>

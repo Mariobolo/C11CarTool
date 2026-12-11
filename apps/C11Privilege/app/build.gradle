@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    compileSdk 28
+    namespace 'com.c11.cartool'   // 暂保持原包名，代码搬迁完成后统一改 com.c11.privilege
+
+    defaultConfig {
+        applicationId "com.c11.privilege"   // ★ 独立包名（侧载安装不冲突）
+        minSdk 28
+        targetSdk 28
+        versionCode 1
+        versionName "0.1.0"
+    }
+
+    buildTypes {
+        debug { minifyEnabled false }
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                    'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    useLibrary 'android.test.base'
+    useLibrary 'android.test.mock'
+}
+
+dependencies {
+}

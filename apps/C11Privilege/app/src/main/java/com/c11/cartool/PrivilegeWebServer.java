@@ -1,0 +1,310 @@
+package com.c11.cartool;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * C11Privilege 授权底座 —— HTTP 服务（[v0.1.0]）
+ *
+ * <h3>职责（按 C11Suite/README.md 规划）</h3>
+ * <p>本服务是【权限底座的唯一入口】，只暴露权限相关端点：</p>
+ * <ul>
+ *   <li>{@code /api/logserver?op=open|close|cycle}  —— 启停 leap_logcat (uid0)</li>
+ *   <li>{@code /api/leap-bridge?sync=|svc=&desc=&code=&args=} —— leapmotor 域 Binder 调用</li>
+ *   <li>{@code /api/df-probe}  —— DF 页缓存写前提验证（SPI/Socket/Transform）</li>
+ *   <li>{@code /api/info}      —— 底座自身信息</li>
+ * </ul>
+ *
+ * <h3>★ 设计原则</h3>
+ * <ol>
+ *   <li>端口固定 <b>8092</b>（规划文档第四节：主 8082 / Dvr 8090 / Media 8091 / Privilege 8092）</li>
+ *   <li>与 C11CarTool 完全解耦：功能应用通过 HTTP 调用本底座，不直接嵌权限代码</li>
+ *   <li>内部接口（全权限）vs 车友公开接口（只读）用 UID 白名单区分 —— 待实现</li>
+ *   <li>★ 不写开机自启（用户红线）</li>
+ * </ol>
+ */
+public final class PrivilegeWebServer {
+
+    private static final String TAG = "PrivWeb";
+
+    /** 规划固定端口 */
+    public static final int PORT = 8092;
+
+    /** 鉴权 token（debuggable 版固定，正式版应随机） */
+    private static final String TOKEN = "c11debug";
+
+    private final android.content.Context appCtx;
+    private final ServerSocket serverSocket;
+    private final Thread serverThread;
+    private final AtomicBoolean running = new AtomicBoolean(true);
+
+    public PrivilegeWebServer(android.content.Context ctx) throws Exception {
+        this.appCtx = ctx;
+        ServerSocket ss = null;
+        Exception last = null;
+        // 8092 被占用时小幅递增（但优先用规划端口）
+        for (int i = 0; i < 8; i++) {
+            try {
+                ss = new ServerSocket(PORT + i);
+                Logger.ok(TAG, "权限底座 HTTP 已启动，端口 " + (PORT + i));
+                break;
+            } catch (Exception e) {
+                last = e;
+            }
+        }
+        if (ss == null) {
+            throw last != null ? last : new Exception("无法绑定端口");
+        }
+        this.serverSocket = ss;
+        this.serverThread = new Thread(this::loop, "priv-web");
+        this.serverThread.start();
+    }
+
+    private void loop() {
+        while (running.get() && !Thread.currentThread().isInterrupted()) {
+            try {
+                Socket c = serverSocket.accept();
+                new Thread(() -> handle(c), "priv-client").start();
+            } catch (Exception e) {
+                if (running.get()) {
+                    try { Thread.sleep(200); } catch (InterruptedException ignored) { }
+                }
+            }
+        }
+    }
+
+    private void handle(Socket c) {
+        try (Socket sock = c;
+             BufferedReader in = new BufferedReader(
+                     new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8))) {
+            String line = in.readLine();
+            if (line == null) return;
+            String[] parts = line.split(" ");
+            if (parts.length < 2) return;
+            String path = parts[1];
+
+            // 鉴权
+            if (!isTokenValid(path)) {
+                send(sock, 401, "{\"success\":false,\"error\":\"unauthorized\"}");
+                return;
+            }
+
+            String body;
+            if (path.startsWith("/api/logserver")) {
+                body = handleLogServer(path);
+            } else if (path.startsWith("/api/leap-bridge")) {
+                body = handleLeapBridge(path);
+            } else if (path.startsWith("/api/df-probe")) {
+                body = handleDfProbe();
+            } else if (path.startsWith("/api/df-run")) {
+                body = handleDfRun(path);
+            } else if (path.startsWith("/api/fuse")) {
+                body = handleFuse(path);
+            } else if (path.startsWith("/api/info")) {
+                body = "{\"success\":true,\"app\":\"C11Privilege\",\"pid\":"
+                        + android.os.Process.myPid() + ",\"port\":"
+                        + serverSocket.getLocalPort() + "}";
+            } else {
+                send(sock, 404, "{\"success\":false,\"error\":\"not found\"}");
+                return;
+            }
+            send(sock, 200, body);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private boolean isTokenValid(String path) {
+        int i = path.indexOf("t=");
+        if (i < 0) return false;
+        String v = path.substring(i + 2);
+        int amp = v.indexOf('&');
+        if (amp >= 0) v = v.substring(0, amp);
+        return TOKEN.equals(v);
+    }
+
+    private static String param(String path, String key) {
+        int i = path.indexOf(key + "=");
+        if (i < 0) return null;
+        String v = path.substring(i + key.length() + 1);
+        int amp = v.indexOf('&');
+        if (amp >= 0) v = v.substring(0, amp);
+        return v;
+    }
+
+    private String handleLogServer(String path) {
+        String op = param(path, "op");
+        if (op == null) op = "cycle";
+        StringBuilder sb = new StringBuilder("{\"success\":true,\"op\":\"").append(esc(op)).append("\"");
+        try {
+            String before = Sh.run("getprop persist.sys.leap.logcat").out.trim();
+            sb.append(",\"before\":\"").append(esc(before)).append("\"");
+            if ("close".equals(op) || "cycle".equals(op)) {
+                sb.append(",\"closeOk\":").append(
+                        com.c11.cartool.vehicle.SystemSdkBridge.closeLogServer().ok);
+                Thread.sleep(2500);
+            }
+            if ("open".equals(op) || "cycle".equals(op)) {
+                sb.append(",\"openOk\":").append(
+                        com.c11.cartool.vehicle.SystemSdkBridge.openLogServer().ok);
+                Thread.sleep(2500);
+            }
+            String after = Sh.run("getprop persist.sys.leap.logcat").out.trim();
+            String svc = Sh.run("getprop init.svc.leap_logcat").out.trim();
+            String ps = Sh.run("ps -A | grep leap_logcat | head -2").out.trim();
+            sb.append(",\"after\":\"").append(esc(after)).append("\"");
+            sb.append(",\"svc\":\"").append(esc(svc)).append("\"");
+            sb.append(",\"ps\":\"").append(esc(ps)).append("\"");
+        } catch (Throwable t) {
+            sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
+        }
+        return sb.append("}").toString();
+    }
+
+    private String handleLeapBridge(String path) {
+        StringBuilder sb = new StringBuilder("{\"success\":true");
+        try {
+            String sync = param(path, "sync");
+            if (sync != null && !sync.isEmpty()) {
+                sb.append(",\"sync\":\"").append(esc(LeapmotorBridge.callSyncLog(sync))).append("\"");
+            }
+            String svc = param(path, "svc");
+            String desc = param(path, "desc");
+            String codeS = param(path, "code");
+            if (svc != null && desc != null) {
+                int code = 1;
+                try { if (codeS != null) code = Integer.parseInt(codeS); } catch (Throwable ignored) { }
+                int[] args = null;
+                String argsS = param(path, "args");
+                if (argsS != null && !argsS.isEmpty()) {
+                    String[] ps = argsS.split(",");
+                    args = new int[ps.length];
+                    for (int k = 0; k < ps.length; k++) {
+                        try { args[k] = Integer.parseInt(ps[k].trim()); } catch (Throwable ignored) { }
+                    }
+                }
+                sb.append(",\"tx\":\"")
+                  .append(esc(LeapmotorBridge.callTransact(svc, desc, code, args)))
+                  .append("\"");
+            }
+            String[] rel = LeapmotorBridge.listRelatedServices();
+            sb.append(",\"services\":[");
+            for (int k = 0; k < rel.length; k++) {
+                if (k > 0) sb.append(",");
+                sb.append("\"").append(esc(rel[k])).append("\"");
+            }
+            sb.append("]");
+        } catch (Throwable t) {
+            sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
+        }
+        return sb.append("}").toString();
+    }
+
+    /**
+     * [v0.4.0] 完整 DF 流程：建 IpSec → 调 dfx。
+     *
+     * <p>⚠ 当前实现里 transform 建立后即关闭（用于验证参数可用性），
+     * 真正利用时需要保持 transform 活跃。此端点先验证参数链路。</p>
+     */
+    /**
+     * 熔断状态查询 / 重置（[v0.5.1]）。
+     *
+     * <pre>
+     *   GET /api/fuse                 查看状态
+     *   GET /api/fuse?reset=1         解除熔断（危险，需确认）
+     *   GET /api/fuse?canrun=1        检查是否允许开机自动执行
+     * </pre>
+     */
+    private String handleFuse(String path) {
+        StringBuilder sb = new StringBuilder("{\"success\":true");
+        try {
+            if ("1".equals(param(path, "reset"))) {
+                sb.append(",\"reset\":\"").append(
+                        esc(com.c11.cartool.SafetyFuse.reset(appCtx))).append("\"");
+            }
+            sb.append(",\"status\":\"").append(
+                    esc(com.c11.cartool.SafetyFuse.status(appCtx))).append("\"");
+            String canRun = com.c11.cartool.SafetyFuse.checkCanRun(appCtx);
+            sb.append(",\"canRun\":").append(canRun == null);
+            if (canRun != null) {
+                sb.append(",\"reason\":\"").append(esc(canRun)).append("\"");
+            }
+        } catch (Throwable t) {
+            sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
+        }
+        return sb.append("}").toString();
+    }
+
+    private String handleDfRun(String path) {
+        StringBuilder sb = new StringBuilder("{\"success\":true");
+        try {
+            String dry = param(path, "dry");
+            boolean doRun = !"1".equals(dry);
+            com.c11.cartool.DfExecutor.Result r =
+                    com.c11.cartool.DfExecutor.execute(appCtx, doRun);
+            sb.append(",\"spiOk\":").append(r.spiOk);
+            sb.append(",\"spi\":").append(r.spi);
+            sb.append(",\"socketOk\":").append(r.socketOk);
+            sb.append(",\"encapPort\":").append(r.encapPort);
+            sb.append(",\"senderPort\":").append(r.senderPort);
+            sb.append(",\"transformOk\":").append(r.transformOk);
+            sb.append(",\"aesKeyHex\":\"").append(esc(
+                    r.aesKeyHex == null ? "" : r.aesKeyHex)).append("\"");
+            sb.append(",\"nativePath\":\"").append(esc(
+                    r.nativePath == null ? "" : r.nativePath)).append("\"");
+            sb.append(",\"detail\":\"").append(esc(r.detail == null ? "" : r.detail)).append("\"");
+            if (r.error != null) sb.append(",\"error\":\"").append(esc(r.error)).append("\"");
+            if (r.dfxOut != null) sb.append(",\"out\":\"").append(esc(r.dfxOut)).append("\"");
+        } catch (Throwable t) {
+            sb.append(",\"exception\":\"").append(esc(String.valueOf(t))).append("\"");
+        }
+        return sb.append("}").toString();
+    }
+
+    private String handleDfProbe() {
+        try {
+            DfProbe.Result r = DfProbe.probe(appCtx);
+            StringBuilder sb = new StringBuilder("{\"success\":true");
+            sb.append(",\"spiOk\":").append(r.spiOk);
+            sb.append(",\"spiValue\":").append(r.spiValue);
+            sb.append(",\"socketOk\":").append(r.socketOk);
+            sb.append(",\"socketPort\":").append(r.socketPort);
+            sb.append(",\"transformOk\":").append(r.transformOk);
+            sb.append(",\"detail\":\"").append(esc(r.detail == null ? "" : r.detail)).append("\"");
+            if (r.error != null) sb.append(",\"error\":\"").append(esc(r.error)).append("\"");
+            return sb.append("}").toString();
+        } catch (Throwable t) {
+            return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t)) + "\"}";
+        }
+    }
+
+    private static String esc(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", " ").replace("\r", " ");
+    }
+
+    private static void send(Socket sock, int code, String body) {
+        try {
+            OutputStream out = sock.getOutputStream();
+            byte[] b = body.getBytes(StandardCharsets.UTF_8);
+            String head = "HTTP/1.1 " + code + " OK\r\n"
+                    + "Content-Type: application/json; charset=utf-8\r\n"
+                    + "Content-Length: " + b.length + "\r\n"
+                    + "Connection: close\r\n\r\n";
+            out.write(head.getBytes(StandardCharsets.UTF_8));
+            out.write(b);
+            out.flush();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public void stop() {
+        running.set(false);
+        try { serverSocket.close(); } catch (Throwable ignored) { }
+    }
+}
