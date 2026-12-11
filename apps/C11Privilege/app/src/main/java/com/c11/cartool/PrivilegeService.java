@@ -51,6 +51,14 @@ public final class PrivilegeService extends Service {
             Log.w(TAG, "Sh.setContext 失败: " + t);
         }
 
+        // ★ [v0.7.0 P2-1] 生成鉴权 token（每次启动随机，写入私有文件）
+        try {
+            String token = AuthToken.init(getApplicationContext());
+            Log.i(TAG, "鉴权 token 已就绪 (" + token.substring(0, 8) + "...)");
+        } catch (Throwable t) {
+            Log.e(TAG, "AuthToken.init 失败: " + t);
+        }
+
         // 启动权限底座 HTTP 服务（端口 8092）
         try {
             web = new PrivilegeWebServer(getApplicationContext());

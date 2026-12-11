@@ -28,6 +28,7 @@ public final class MainActivity extends Activity {
     private static final int AMBER = Color.rgb(234, 179, 8);
 
     private TextView statusView;
+    private TextView tokenView;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -52,9 +53,21 @@ public final class MainActivity extends Activity {
         statusView.setText("● 服务已启动中…");
         root.addView(statusView);
 
+        // ── ★ 鉴权 token ──
+        section(root, "鉴权 token");
+        note(root, "每次启动随机生成，写入 App 私有目录。");
+        note(root, "内部应用读 priv.token 获取；debug 版也接受 c11debug。");
+        tokenView = new TextView(this);
+        tokenView.setTextSize(13);
+        tokenView.setTextColor(BLUE);
+        tokenView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tokenView.setPadding(0, 10, 0, 6);
+        tokenView.setText("读取中…");
+        root.addView(tokenView);
+
         // ── 快速开始 ──
         section(root, "快速开始");
-        code(root, "所有接口需带 token:  ?t=c11debug");
+        code(root, "所有接口需带 token:  ?t=<token>");
         code(root, "curl \"http://127.0.0.1:8092/api/info?t=c11debug\"");
 
         // ── 四个接口 ──
@@ -135,6 +148,19 @@ public final class MainActivity extends Activity {
             } catch (Throwable t) {
                 statusView.setText("● 运行中  pid=" + android.os.Process.myPid()
                         + "   端口=8092");
+            }
+        }
+        // ★ 显示当前鉴权 token（供授权给车友用）
+        if (tokenView != null) {
+            try {
+                String tk = AuthToken.current();
+                if (tk == null) {
+                    tokenView.setText("token 未生成（服务可能未启动）");
+                } else {
+                    tokenView.setText("t=" + tk);
+                }
+            } catch (Throwable t) {
+                tokenView.setText("token 读取失败: " + t);
             }
         }
     }

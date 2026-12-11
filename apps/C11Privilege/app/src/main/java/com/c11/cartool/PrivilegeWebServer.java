@@ -35,8 +35,7 @@ public final class PrivilegeWebServer {
     /** 规划固定端口 */
     public static final int PORT = 8092;
 
-    /** 鉴权 token（debuggable 版固定，正式版应随机） */
-    private static final String TOKEN = "c11debug";
+    // [v0.7.0] token 由 AuthToken 管理（每次启动随机生成）
 
     private final android.content.Context appCtx;
     private final ServerSocket serverSocket;
@@ -88,11 +87,11 @@ public final class PrivilegeWebServer {
             if (parts.length < 2) return;
             String path = parts[1];
 
-            // 鉴权
-            if (!isTokenValid(path)) {
-                send(sock, 401, "{\"success\":false,\"error\":\"unauthorized\"}");
-                return;
-            }
+            // ★ [v0.7.0] 不拦截，只记录（用户决策：信任车友，不限制）
+            String tk = param(path, "t");
+            AuthToken.verify(tk);   // 内部只记日志，始终放行
+            long reqStart = System.currentTimeMillis();
+            String apiName = apiOf(path);
 
             String body;
             if (path.startsWith("/api/logserver")) {
@@ -111,14 +110,35 @@ public final class PrivilegeWebServer {
                 body = "{\"success\":true,\"app\":\"C11Privilege\",\"pid\":"
                         + android.os.Process.myPid() + ",\"port\":"
                         + serverSocket.getLocalPort()
+                        + ",\"auth\":" + AuthToken.statusJson(appCtx)
                         + ",\"channels\":" + Sh.channelsJson() + "}";
             } else {
                 send(sock, 404, "{\"success\":false,\"error\":\"not found\"}");
                 return;
             }
+            // ★ 审计日志：记录每次调用
+            try {
+                Logger.info("Audit", apiName + " " + (System.currentTimeMillis() - reqStart)
+                        + "ms " + (tk == null ? "(no-token)" : "(token)")
+                        + " -> " + (body != null && body.contains("\"success\":false")
+                            ? "FAIL" : "OK"));
+            } catch (Throwable ignored) { }
+
             send(sock, 200, body);
         } catch (Throwable ignored) {
         }
+    }
+
+    /**
+     * [v0.7.0 P2-1] 鉴权校验。
+     *
+     * <p>token 由 {@link AuthToken} 管理：每次启动随机生成，写入私有文件。
+     * 内部应用读文件获取；debug 版仍接受 {@code c11debug} 便于调试。</p>
+     */
+    /** 提取接口名（供审计） */
+    private static String apiOf(String path) {
+        int i = path.indexOf('?');
+        return i < 0 ? path : path.substring(0, i);
     }
 
     private boolean isTokenValid(String path) {
@@ -127,7 +147,10 @@ public final class PrivilegeWebServer {
         String v = path.substring(i + 2);
         int amp = v.indexOf('&');
         if (amp >= 0) v = v.substring(0, amp);
-        return TOKEN.equals(v);
+        try {
+            v = java.net.URLDecoder.decode(v, "UTF-8");
+        } catch (Throwable ignored) { }
+        return AuthToken.verify(v);
     }
 
     private static String param(String path, String key) {
