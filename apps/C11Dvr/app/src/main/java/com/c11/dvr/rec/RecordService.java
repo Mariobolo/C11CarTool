@@ -1,4 +1,4 @@
-package com.c11.cartool.rec;
+package com.c11.dvr.rec;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -46,8 +46,8 @@ import java.io.File;
 public final class RecordService extends Service {
 
     private static final String TAG = "DvrSvc";
-    public static final String ACTION_START = "com.c11.cartool.rec.START";
-    public static final String ACTION_STOP  = "com.c11.cartool.rec.STOP";
+    public static final String ACTION_START = "com.c11.dvr.rec.START";
+    public static final String ACTION_STOP  = "com.c11.dvr.rec.STOP";
 
     private RecordingController controller;
     private final Handler powerHandler = new Handler(Looper.getMainLooper());

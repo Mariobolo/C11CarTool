@@ -1,4 +1,4 @@
-package com.c11.cartool.rec;
+package com.c11.dvr.rec;
 
 /**
  * QCarCam 原生接口（[v0.3.38] JNI 框架层）。

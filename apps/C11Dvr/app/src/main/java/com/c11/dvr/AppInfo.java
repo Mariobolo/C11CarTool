@@ -1,4 +1,4 @@
-package com.c11.cartool;
+package com.c11.dvr;
 
 /**
  * 应用版本与功能清单常量（唯一版本来源，所有 UI/日志/诊断统一引用）。

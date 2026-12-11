@@ -1,4 +1,4 @@
-package com.c11.cartool.rec;
+package com.c11.dvr.rec;
 
 /**
  * 录制控制器（[v0.3.38]）—— 把 QCarCam 帧流与录制逻辑串起来。

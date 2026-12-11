@@ -2,38 +2,43 @@ package com.c11.media;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.util.Log;
 
 /**
- * 循环重启检测 + 自启开关（[v0.1.0]）
+ * 循环重启检测 + 自启开关（[v0.2.0 简化版]）
  *
- * <h2>★ 如何判断是否正处于无限重启中</h2>
- * <p>不需要复杂逻辑，<b>只用两个数字</b>：</p>
+ * <h2>★ 关键简化：不用自己维护 last_boot_at</h2>
+ * <p>系统自带 {@link SystemClock#elapsedRealtime()}（开机后毫秒数，重启归零），
+ * 直接读就行。只需自己存一个"连续快速启动次数"。</p>
+ *
+ * <h2>判定逻辑（只有两步）</h2>
  * <pre>
- *   boot_count    连续快速启动次数
- *   last_boot_at  上次开机时间戳
+ *   uptime = SystemClock.elapsedRealtime()      // 开机多久了，系统给的
  *
- *   每次开机：
- *     if (now - last_boot_at &lt; 3 分钟)  boot_count++
- *     else                               boot_count = 0      // 正常启动清零
- *     保存 last_boot_at = now
+ *   if (uptime &lt; 3 分钟) {                       // 刚开机不久
+ *       count++                                  // 可能是快速重启
+ *   } else {
+ *       count = 0                                // 正常，清零
+ *   }
  *
- *     if (boot_count &gt;= 3)  → 判定为循环重启，跳过本次自启
+ *   if (count &gt;= 3) → 判定循环重启，跳过自启
  * </pre>
  *
- * <p><b>为什么 3 分钟 / 3 次</b>：正常用车不会 3 分钟内重启；
- * 连续 3 次一定在循环。阈值低、反应快、无需多因子。</p>
+ * <h2>更可靠的补充：btime</h2>
+ * <p>{@code /proc/stat} 的 {@code btime} 是系统启动的 Unix 时间戳，
+ * 每次真实重启才变，进程重启不变。可用于二次确认（需要读 /proc/stat）。</p>
  *
  * <h2>★ 用户开关</h2>
- * <p>自启默认<b>开启</b>（自动接管方控是好事），但用户可关闭。</p>
+ * <p>自启默认开启（自动接管方控是好事），用户可关闭。</p>
  */
 public final class BootGuard {
 
     private static final String TAG = "C11MEDIA";
     private static final String PREFS = "c11_media_boot";
 
-    /** 快速重启判定阈值：3 分钟 */
-    private static final long FAST_REBOOT_MS = 3 * 60 * 1000L;
+    /** 快速重启判定：开机不足 3 分钟 */
+    private static final long FAST_BOOT_WINDOW_MS = 3 * 60 * 1000L;
     /** 连续几次判为循环 */
     private static final int LOOP_THRESHOLD = 3;
 
@@ -44,40 +49,69 @@ public final class BootGuard {
     }
 
     /**
-     * 每次开机调用：更新计数并判断是否在循环重启中。
+     * 是否处于循环重启中。
      *
-     * @return true = 处于循环重启，应跳过自启
+     * <p>★ 只用系统给的 {@code elapsedRealtime()}，不自己维护时间戳。</p>
+     *
+     * @return true = 循环重启，应跳过自启
      */
     public static boolean isRebootLoop(Context c) {
         try {
             SharedPreferences p = sp(c);
-            long now = System.currentTimeMillis();
-            long last = p.getLong("last_boot_at", 0);
+            long uptime = SystemClock.elapsedRealtime();   // ★ 系统自带，重启归零
             int count = p.getInt("boot_count", 0);
 
-            boolean fast = last > 0 && (now - last) < FAST_REBOOT_MS;
-            count = fast ? count + 1 : 0;
+            if (uptime < FAST_BOOT_WINDOW_MS) {
+                count++;
+            } else {
+                count = 0;
+            }
 
-            boolean ok = p.edit()
-                    .putLong("last_boot_at", now)
-                    .putInt("boot_count", count)
-                    .commit();
+            boolean ok = p.edit().putInt("boot_count", count).commit();
             if (!ok) {
-                // 写不进去 → 状态不可信 → 保守跳过
-                Log.w(TAG, "boot 状态写入失败，保守跳过自启");
+                Log.w(TAG, "boot_count 写入失败，保守跳过自启");
                 return true;
             }
 
             if (count >= LOOP_THRESHOLD) {
-                Log.e(TAG, "★★ 判定为循环重启（连续 " + count + " 次快速启动），跳过自启");
+                Log.e(TAG, "★★ 循环重启（连续 " + count + " 次在 "
+                        + (FAST_BOOT_WINDOW_MS / 1000) + "s 内启动），跳过自启");
                 return true;
             }
-            Log.i(TAG, "开机检测: count=" + count + " fast=" + fast);
+            Log.i(TAG, "开机检测: uptime=" + (uptime / 1000) + "s count=" + count);
             return false;
         } catch (Throwable t) {
             Log.w(TAG, "isRebootLoop 异常，保守跳过: " + t);
             return true;
         }
+    }
+
+    /**
+     * 读 btime（系统启动 Unix 时间戳）用于二次确认。
+     *
+     * <p>来源：{@code /proc/stat} 的 {@code btime} 行。
+     * 每次真实重启才变，进程重启不变。</p>
+     *
+     * @return btime 秒数；读不到返回 -1
+     */
+    public static long readBtime() {
+        try {
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.FileReader("/proc/stat"));
+            try {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (line.startsWith("btime ")) {
+                        return Long.parseLong(line.substring(6).trim());
+                    }
+                }
+            } finally {
+                r.close();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "读 btime 失败: " + t);
+        }
+        return -1;
     }
 
     /** 自启开关是否开启（默认开） */
@@ -109,8 +143,10 @@ public final class BootGuard {
     public static String status(Context c) {
         try {
             SharedPreferences p = sp(c);
+            long up = SystemClock.elapsedRealtime() / 1000;
             return "自启=" + (autoStartEnabled(c) ? "开" : "关")
-                    + " 连续快速启动=" + p.getInt("boot_count", 0) + "次";
+                    + " 已开机=" + up + "s"
+                    + " 连续快启=" + p.getInt("boot_count", 0) + "次";
         } catch (Throwable t) {
             return "未知";
         }

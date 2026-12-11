@@ -1,4 +1,4 @@
-package com.c11.cartool.avm;
+package com.c11.dvr.avm;
 
 import android.app.Activity;
 import android.graphics.Bitmap;
@@ -10,8 +10,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import com.c11.cartool.rec.QCarCamJni;
-import com.c11.cartool.rec.RecordConfig;
+import com.c11.dvr.rec.QCarCamJni;
+import com.c11.dvr.rec.RecordConfig;
 
 import java.io.File;
 

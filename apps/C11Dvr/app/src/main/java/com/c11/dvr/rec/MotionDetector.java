@@ -1,4 +1,4 @@
-package com.c11.cartool.rec;
+package com.c11.dvr.rec;
 
 /**
  * 运动/异常检测（[v0.3.38]）—— 帧差法。

@@ -1,4 +1,4 @@
-package com.c11.cartool.rec;
+package com.c11.dvr.rec;
 
 /**
  * 录制配置项（[v0.3.39]）—— 纯逻辑，无 Android 依赖，可 PC 自测。

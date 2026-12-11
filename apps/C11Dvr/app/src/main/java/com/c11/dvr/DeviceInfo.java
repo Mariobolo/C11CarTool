@@ -1,4 +1,4 @@
-package com.c11.cartool;
+package com.c11.dvr;
 
 /**
  * 设备信息检测

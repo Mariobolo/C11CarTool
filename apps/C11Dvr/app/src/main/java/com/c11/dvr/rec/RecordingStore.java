@@ -1,4 +1,4 @@
-package com.c11.cartool.rec;
+package com.c11.dvr.rec;
 
 import android.content.Context;
 import android.content.SharedPreferences;

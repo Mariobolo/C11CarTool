@@ -1,4 +1,4 @@
-package com.c11.cartool.rec;
+package com.c11.dvr.rec;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -16,7 +16,7 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-import com.c11.cartool.Logger;
+import com.c11.dvr.Logger;
 
 import java.io.File;
 
@@ -172,6 +172,8 @@ public class RecordingActivity extends Activity {
         autoBtn.setOnClickListener(v -> {
             settings.setAutoStartOnBoot(!settings.autoStartOnBoot());
             store.saveAutoBoot(settings.autoStartOnBoot());
+            // ★ [v0.1.0] 同步到 BootGuard（开机自启开关 + 循环重启检测共用）
+            com.c11.dvr.BootGuard.setAutoStartEnabled(this, settings.autoStartOnBoot());
             refreshAll();
         });
         root.addView(autoBtn, btnLp());
@@ -187,6 +189,10 @@ public class RecordingActivity extends Activity {
 
         sv.addView(root);
         setContentView(sv);
+
+        // ★ [v0.1.0] 首次启动时同步自启开关到 BootGuard，并标记健康启动
+        com.c11.dvr.BootGuard.setAutoStartEnabled(this, settings.autoStartOnBoot());
+        com.c11.dvr.BootGuard.onHealthyStart(this);
     }
 
     private TextView sectionTitle(String t) {

@@ -1,4 +1,4 @@
-package com.c11.cartool.rec;
+package com.c11.dvr.rec;
 
 /**
  * 电源状态监听器（[v0.3.41] 借鉴 OverDrive 断电保护设计）。

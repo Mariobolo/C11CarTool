@@ -1,4 +1,4 @@
-package com.c11.cartool;
+package com.c11.dvr;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -355,7 +355,7 @@ public final class Sh {
                             // [v0.3.31] 连接成功即静默授予其余系统权限
                             // （WRITE_SECURE_SETTINGS / READ_LOGS / 悬浮窗），用户零打扰
                             try {
-                                int n = com.c11.cartool.assist.PermissionCenter
+                                int n = com.c11.dvr.assist.PermissionCenter
                                         .autoGrant(appContext);
                                 Logger.info(TAG, "静默权限授予: " + n + " 项");
                             } catch (Throwable e) {
@@ -390,7 +390,7 @@ public final class Sh {
         synchronized (adbLock) {
             if (adbClient == null || !adbClient.isConnected()) return "未连接，跳过";
             String comp = appContext.getPackageName()
-                    + "/com.c11.cartool.assist.C11AssistService";
+                    + "/com.c11.dvr.assist.C11AssistService";
             StringBuilder sb = new StringBuilder();
             Result en = adbClient.shell("pm enable " + comp, 6000);
             sb.append("pm enable exit=").append(en.exit);

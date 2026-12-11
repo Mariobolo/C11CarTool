@@ -1,4 +1,4 @@
-package com.c11.cartool.rec;
+package com.c11.dvr.rec;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;

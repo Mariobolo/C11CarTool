@@ -1,4 +1,4 @@
-package com.c11.cartool.rec;
+package com.c11.dvr.rec;
 
 /**
  * 独立录像程序配置（[v0.3.47]）—— 照搬 OverDrive 同源方案的 C11 实车参数。

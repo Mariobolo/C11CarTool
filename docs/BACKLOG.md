@@ -100,7 +100,7 @@ adb shell "service list | grep leapmotor_service"
 
 ## P1 — 核心功能
 
-### P1-1 C11Media 重建 🟡
+### P1-1 C11Media 重建 ✅
 
 **来源**：`C11方控增强-v1.8.apk`（`com.c11.wheelbridge`）反编译产物
 
@@ -127,7 +127,7 @@ adb shell "service list | grep leapmotor_service"
 
 ---
 
-### P1-2 C11Dvr 功能对接 🟡
+### P1-2 C11Dvr 基础对接 ✅（取帧待上机）
 
 **现状**：28 个 Java 类已复制，包名还是 `com.c11.cartool`
 

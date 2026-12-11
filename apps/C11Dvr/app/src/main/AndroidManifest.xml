@@ -1,18 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- C11Dvr 行车记录/哨兵 —— 权限集 -->
+    <!--
+      C11Dvr 行车记录/哨兵（v0.1.0）
+        · 4 路取帧（QCarCam / HAB）
+        · H265 编码、断电保护
+        · 哨兵模式、BEV 环视、第三人称视角
+    -->
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <!-- ★ 开机自启：自动启动哨兵（带用户开关 + 循环重启检测） -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
-        android:label="C11 Dvr"
+        android:label="C11 行车记录"
+        android:supportsRtl="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
-        <!-- 录像服务将在完善阶段注册 -->
+        <!-- ★ 开机自启：自动启动哨兵 -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 录像主界面 -->
+        <activity
+            android:name=".rec.RecordingActivity"
+            android:exported="true"
+            android:label="C11 行车记录">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- BEV 环视 -->
+        <activity
+            android:name=".avm.BevActivity"
+            android:exported="false"
+            android:label="BEV 环视" />
+
+        <!-- ★ 录像/哨兵服务 -->
+        <service
+            android:name=".rec.RecordService"
+            android:exported="false" />
+
     </application>
 </manifest>
