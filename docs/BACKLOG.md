@@ -1,0 +1,266 @@
+# C11Suite 任务清单
+
+> 版本 v1.0 · 2026-12-11
+> **这是唯一的任务来源。每次会话前先看这里，结束后更新状态。**
+
+状态：🔴 阻塞 / 🟡 待做 / 🔵 进行中 / ✅ 完成
+
+---
+
+## P0 — 阻塞性（不做就没法继续）
+
+### P0-1 权限底座去 ADB 依赖 🔴
+
+**问题**：`C11Privilege` 的 `Sh.run()` 默认走 ADB shell，形成循环依赖：
+```
+底座要权限 → 要 ADB → 要用户点授权 → 用户嫌烦
+```
+
+**违反**：`ARCHITECTURE.md` 原则 4「能力自足」
+
+**目标**：底座主力通道用 leapmotor 域（通道1/2/3），ADB 仅兜底
+
+**方案**：
+1. 引入 `ExecChannel` 抽象层，按优先级选择通道
+2. 优先级：BridgeServer(通道3) → leapmotor Binder(通道1) → ADB(通道4) → 本地(兜底)
+3. 返回值加 `channel` 字段，让调用方知道用的哪条
+
+**依赖**：P0-3（通道3需先打通）
+
+**验收**：断网/未授权 ADB 时，底座的核心 API 仍可用
+
+---
+
+### P0-2 实现 `/api/exec` 通用命令执行 🟡
+
+**问题**：底座现在没有通用命令执行接口，C11Media 拿不到它需要的 6 条命令能力
+
+**目标**：在 `PROTOCOL.md` 定义的格式实现 `/api/exec`
+
+**要求**：
+- 不做命令白名单（用户决定对车友开放完整权限）
+- 记录审计日志（谁调了什么、耗时、结果）
+- 危险命令标记 `dangerous: true`
+- 返回 `channel` 字段
+
+**依赖**：P0-1（通道选择逻辑）
+
+---
+
+### P0-3 打通通道3（BridgeServer / leapmotor_service）🔴
+
+**现状**：基础设施全通（页缓存写成功、hook armed），卡在 shellcode 执行
+
+**已完成**：
+- ✅ IpSec SPI/socket/transform（含 `setIpv4Encapsulation`）
+- ✅ 页缓存写 3 处 patch
+- ✅ hook armed
+- ✅ 无锁版 shellcode 已编译（待上机验证）
+
+**待做**：
+1. 上机验证无锁版 dfx（`BACKLOG` 见下）
+2. 若成功 → `service list | grep leapmotor_service` 应出现
+3. 实现 EXEC 通道封装
+
+**阻塞原因**：需要上机时间
+
+---
+
+### P0-4 上机验证无锁版 shellcode 🟡
+
+**前提**：车机在线
+
+**步骤**：
+```bash
+# 0. 查熔断（必须）
+curl ".../api/fuse?t=c11debug"          # canRun=true
+
+# 1. 装 v0.5.2+
+# 2. 启动 root 环境
+curl ".../api/logserver?op=open"
+
+# 3. DF（无锁版）
+curl ".../api/df-run"
+
+# 4. 触发
+curl ".../api/leap-bridge&sync=system_log_service"
+
+# 5. 验证
+adb shell "service list | grep leapmotor_service"
+```
+
+**成功标志**：`leapmotor_service` 出现
+
+**失败排查**：
+- `exit=139` → dfx 二进制不对（应为 2,238,896 B）
+- `bind failed` → 端口冲突
+- 无输出 → 检查 shellcode 变体
+
+---
+
+## P1 — 核心功能
+
+### P1-1 C11Media 重建 🟡
+
+**来源**：`C11方控增强-v1.8.apk`（`com.c11.wheelbridge`）反编译产物
+
+**实测规模**：55 个 smali，约 270KB
+- `NLService` 48KB（通知监听）
+- `BridgeService` 26KB（方控桥接）
+- `PlayerStarter` 28KB（播放器启动）
+- `MediaOverlay` 13KB（悬浮显示）
+- `Prefs` 27KB、`AdbClient` 26KB、`MainActivity` 18KB、`AudioInfo` 12KB
+
+**关键发现**：Shizuku 只出现在 `Shell`(8处) 和 `MainActivity`(6处)
+
+**分阶段**：
+
+| 阶段 | 内容 | 工作量 |
+|---|---|---|
+| 1 | 搬迁 5 个零依赖类（NLService/BridgeService/PlayerStarter/MediaOverlay/Prefs），改包名 | 0.5 天 |
+| 2 | 重写 `Shell.run()` → 走 `/api/exec` | 0.5 天 |
+| 3 | 重写 `MainActivity`（删 Shizuku UI）| 0.5 天 |
+| 4 | 用我们的 `AdbClient` 替换它的（我们修了 4 个根因）| 0.5 天 |
+| 5 | 删 40 个 Shizuku 类 | 0.2 天 |
+
+**依赖**：P0-2（需要 `/api/exec`）
+
+---
+
+### P1-2 C11Dvr 功能对接 🟡
+
+**现状**：28 个 Java 类已复制，包名还是 `com.c11.cartool`
+
+**待做**：
+1. 改包名 → `com.c11.dvr`
+2. 对接 C11Privilege（取帧需要 HAB 权限）
+3. 补 jniLibs（3 个相机 so）
+4. **第三人称视角**（需 lp_around 权限，依赖通道3）
+5. 上机验证
+
+**依赖**：P0-3（第三人称需权限桥）
+
+---
+
+### P1-3 ADB 客户端（可选通道，已修 4 根因）🟡
+
+**现状**：修了四个根因，最后一个（SHA1 ASN.1 头）待上机验证
+
+**四个根因**：
+| # | 根因 | 状态 |
+|---|---|---|
+| 1 | `ClassCastException`（私钥强转）| ✅ |
+| 2 | 认证状态机单步 | ✅ |
+| 3 | 公钥 payload 格式 | ✅ |
+| 4 | 签名缺 SHA1 ASN.1 头 | ✅ 待验证 |
+
+**定位**：不是底座主力通道（见 P0-1），仅作调试/PC 工具用
+
+**若仍未解决**：对比 `DevOculus-Meta-Quest/AdbLib-Google-PlatformTools`
+
+---
+
+## P2 — 重要
+
+### P2-1 鉴权升级（车友分发前）🟡
+
+**当前**：`?t=c11debug` 硬编码
+
+**用户决定**：对车友开放完整权限，重点不是拦截而是审计
+
+**方案候选**：
+- A. Unix Domain Socket + `SO_PEERCRED`
+- B. HTTP + 审计日志
+- C. 强 token（每次启动随机）
+
+**依赖**：P0-1
+
+---
+
+### P2-2 HAB App 内直连（Dvr 取帧优化）🟡
+
+**现状**：`run-as` + 外部进程 `xp_capture`（4路25FPS 已验证）
+
+**目标**：App 内 JNI 直接调 `libais_client.so`
+
+**卡点**：linker namespace
+```
+dlopen 外部 .so → "not accessible for namespace classloader-namespace"
+```
+
+**已做修复**（待验证）：
+- `qcarcam_init_cfg_t cfg = {.v=0x40001, .mm_id=0x406}`（实测 v=0x40001 才成功）
+- `dlopen` 用裸库名（走 classloader-namespace）
+- 三个 so 放 jniLibs
+
+**验证**：调 `/api/qccam-probe` 看 `initializeRet` 是否变 0
+
+**★ 性能说明**：HAB 零拷贝（`habmm_export/import + mmap`），性能几乎无影响。当前开销在"进程间"，不在 HAB 本身。
+
+---
+
+## P3 — 优化 / 长期
+
+### P3-1 主 App 重构 🟡
+
+**用户要求**：重构新程序，复用原代码，架构清晰
+
+**现状**：C11CarTool 是复制粘贴原工程，不是重构
+
+**目标**：按模块拆分
+```
+ui/        仪表盘、页面
+control/   车控
+diagnose/  诊断
+car3d/     3D 车模
+```
+
+**优先级**：后期进行（用户明确）
+
+---
+
+### P3-2 文档体系补全 🟡
+
+- [x] `docs/README.md`
+- [x] `docs/ARCHITECTURE.md`
+- [x] `docs/SPEC-PRIVILEGE.md`
+- [x] `docs/PROTOCOL.md`
+- [x] `docs/WORKFLOW.md`
+- [x] `docs/BACKLOG.md`
+- [ ] `docs/PROPOSALS/README.md`
+- [ ] 各应用 README 对齐规范
+
+---
+
+## 已完成（近期）
+
+| 日期 | 内容 |
+|---|---|
+| 2026-12-11 | 四应用独立部署 |
+| 2026-12-11 | 权限桥三服务打通 |
+| 2026-12-11 | IpSec SPI/socket/transform 全通 |
+| 2026-12-11 | 页缓存写成功 + hook armed |
+| 2026-12-11 | 熔断机制（5 层防御，7 场景验证）|
+| 2026-12-11 | dfx 纯静态编译（修 SIGSEGV）|
+| 2026-12-11 | 无锁版 shellcode |
+| 2026-12-11 | ADB 第四根因（SHA1 ASN.1 头）|
+| 2026-12-11 | 规范体系建立（docs/）|
+
+---
+
+## 任务统计
+
+| 优先级 | 总数 | 完成 | 进行中 | 阻塞 | 待做 |
+|---|---|---|---|---|---|
+| P0 | 4 | 0 | 0 | 2 | 2 |
+| P1 | 3 | 0 | 0 | 0 | 3 |
+| P2 | 2 | 0 | 0 | 0 | 2 |
+| P3 | 2 | 1 | 0 | 0 | 1 |
+
+---
+
+## 变更历史
+
+| 日期 | 变更 |
+|---|---|
+| 2026-12-11 | 初版：P0-P3 共 11 个任务 |
