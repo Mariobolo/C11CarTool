@@ -99,6 +99,9 @@ public final class Sh {
 
     // ═══ ADB 连接管理（连接+状态内聚）═══
     private static AdbClient adbClient = null;
+
+    /** [v0.6.0 P0-1] 供 ExecChannel 访问 ADB 客户端（通道4） */
+    static AdbClient getAdbClient() { synchronized (adbLock) { return adbClient; } }
     private static final Object adbLock = new Object();
     private static int adbUid = -1;          // -1=未知, 2000=shell, 0=root
     private static String adbHost = "127.0.0.1";
@@ -624,7 +627,74 @@ public final class Sh {
      * @param cmd 命令字符串
      * @param timeoutMs 超时时间（毫秒），0 表示不超时
      */
+    /**
+     * ★ [v0.6.0 P0-1] 命令执行主入口 —— 按通道优先级派发。
+     *
+     * <h3>改动原因（docs/ARCHITECTURE.md 原则 4「能力自足」）</h3>
+     * <p>旧实现默认走 ADB，形成循环依赖：底座要权限 → 要 ADB → 要用户授权。</p>
+     *
+     * <h3>新逻辑</h3>
+     * <pre>
+     * for (channel : 按优先级排列的通道) {
+     *     if (channel.available()) {
+     *         return channel.exec(cmd, timeout);
+     *     }
+     * }
+     * </pre>
+     *
+     * <p>通道顺序：Bridge(通道3) → ADB(通道4) → Local(兜底)。
+     * 通道3打通后，底座完全不依赖 ADB。</p>
+     */
     public static Result run(String cmd, long timeoutMs) {
+        return run(cmd, timeoutMs, false);
+    }
+
+    /**
+     * 命令执行（可强制指定通道）。
+     *
+     * @param forceAdb true = 强制走 ADB（调试用）；false = 按优先级自动选
+     */
+    public static Result run(String cmd, long timeoutMs, boolean forceAdb) {
+        if (forceAdb) {
+            Result r = runDirect(cmd, timeoutMs);
+            return r;
+        }
+
+        // 按优先级尝试各通道
+        for (ExecChannel ch : ExecChannels.ordered()) {
+            try {
+                if (!ch.available()) continue;
+                Result r = ch.exec(cmd, timeoutMs);
+                // bridge 通道失败时继续尝试下一个（可能通道3刚挂）
+                if (r == null) continue;
+                if (!r.ok() && "bridge".equals(ch.name()) && r.exit < 0) {
+                    // bridge 通道本身异常（非命令失败），降级
+                    Logger.warn(TAG, "[bridge] 通道异常，降级: " + r.err);
+                    continue;
+                }
+                // 记录日志
+                if (!r.ok()) {
+                    Logger.warn(TAG, "[" + ch.name() + "] 命令失败: " + cmd
+                            + "\n" + r.toDiagnosticString());
+                } else {
+                    Logger.debug(TAG, "[" + ch.name() + "] 成功(" + r.durationMs + "ms): " + cmd);
+                }
+                Logger.onPerf(cmd, r.durationMs);
+                return r;
+            } catch (Throwable t) {
+                Logger.warn(TAG, "[" + ch.name() + "] 异常: " + t);
+            }
+        }
+
+        // 理论上 LocalChannel.available() 永远 true，不会到这里
+        return new Result(-1, "", "无可用通道", 0, false, "none");
+    }
+
+    /** [v0.6.0 P0-1] 各通道状态（供 /api/info 展示） */
+    public static String channelsJson() {
+        return ExecChannels.statusJson();
+    }
+    static Result runDirect(String cmd, long timeoutMs) {
         // 如果 ADB 已连接，通过 adb shell 执行（获得 shell uid=2000 权限）
         if (adbClient != null) {
             synchronized (adbLock) {

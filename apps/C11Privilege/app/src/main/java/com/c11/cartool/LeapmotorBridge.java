@@ -298,4 +298,79 @@ public final class LeapmotorBridge {
         }
         return out.toArray(new String[0]);
     }
+
+    // ════════════════════════════════════════════════════════════════
+    // [v0.6.0 P0-1] 通道支持方法
+    // ════════════════════════════════════════════════════════════════
+
+    /**
+     * 服务是否存在（供 ExecChannel 判断通道可用性）。
+     *
+     * @param name 服务名
+     * @return 存在返回 true
+     */
+    public static boolean serviceExists(String name) {
+        try {
+            IBinder b = getService(name);
+            return b != null && b.isBinderAlive();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** EXEC 结果（BridgeServer 的返回结构） */
+    public static final class BytesResult {
+        public final int exit;
+        public final String out;
+        public final String err;
+        public BytesResult(int exit, String out, String err) {
+            this.exit = exit;
+            this.out = out;
+            this.err = err;
+        }
+    }
+
+    /**
+     * [v0.6.0 P0-1] 通过 BridgeServer 的 EXEC 事务执行命令（通道3）。
+     *
+     * <p>协议（见 docs/PROTOCOL.md 4.2）：</p>
+     * <pre>
+     *   transact(1, data, reply, 0)             // TX_EXEC
+     *   data:  writeInterfaceToken + writeString(cmd)
+     *   reply: readInt(exit) + readString(out) + readString(err)
+     * </pre>
+     *
+     * <p>★ 前提：通道3 已打通（BACKLOG P0-3）。未打通时
+     * {@link ExecChannels.BridgeChannel#available()} 会返回 false，不会走到这里。</p>
+     */
+    public static BytesResult callExec(String serviceName, String descriptor,
+                                       int code, String cmd) {
+        IBinder svc = getService(serviceName);
+        if (svc == null) {
+            return new BytesResult(-1, "", "服务不存在: " + serviceName);
+        }
+
+        android.os.Parcel data = android.os.Parcel.obtain();
+        android.os.Parcel reply = android.os.Parcel.obtain();
+        try {
+            data.writeInterfaceToken(descriptor);
+            data.writeString(cmd);
+            boolean ok = svc.transact(code, data, reply, 0);
+            if (!ok) {
+                return new BytesResult(-1, "", "transact 返回 false");
+            }
+            reply.readException();
+            int exit = reply.readInt();
+            String out = reply.readString();
+            String err = reply.readString();
+            return new BytesResult(exit,
+                    out == null ? "" : out,
+                    err == null ? "" : err);
+        } catch (Throwable t) {
+            return new BytesResult(-1, "", "transact 异常: " + t);
+        } finally {
+            try { data.recycle(); } catch (Throwable ignored) { }
+            try { reply.recycle(); } catch (Throwable ignored) { }
+        }
+    }
 }

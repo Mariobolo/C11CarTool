@@ -105,10 +105,13 @@ public final class PrivilegeWebServer {
                 body = handleDfRun(path);
             } else if (path.startsWith("/api/fuse")) {
                 body = handleFuse(path);
+            } else if (path.startsWith("/api/exec")) {
+                body = handleExec(path);
             } else if (path.startsWith("/api/info")) {
                 body = "{\"success\":true,\"app\":\"C11Privilege\",\"pid\":"
                         + android.os.Process.myPid() + ",\"port\":"
-                        + serverSocket.getLocalPort() + "}";
+                        + serverSocket.getLocalPort()
+                        + ",\"channels\":" + Sh.channelsJson() + "}";
             } else {
                 send(sock, 404, "{\"success\":false,\"error\":\"not found\"}");
                 return;
@@ -219,6 +222,101 @@ public final class PrivilegeWebServer {
      *   GET /api/fuse?canrun=1        检查是否允许开机自动执行
      * </pre>
      */
+    /**
+     * [v0.6.0 P0-2] 通用命令执行。
+     *
+     * <pre>
+     *   GET /api/exec?t=&lt;token&gt;&amp;cmd=&lt;urlencoded命令&gt;[&amp;timeout=10000][&amp;adb=1]
+     * </pre>
+     *
+     * <p>★ 设计取舍（用户决定：对车友开放完整权限）：</p>
+     * <ul>
+     *   <li><b>不做命令白名单</b>（易误伤，且车友是技术用户）</li>
+     *   <li>记录审计日志（谁调了什么、耗时、结果）</li>
+     *   <li>危险命令（reboot/rm -rf/格式化）标记 {@code dangerous:true} 并记警告</li>
+     *   <li>返回 {@code channel} 字段，让调用方知道实际用的哪条通道</li>
+     * </ul>
+     */
+    private String handleExec(String path) {
+        StringBuilder sb = new StringBuilder("{\"success\":true");
+        try {
+            String cmd = paramDecoded(path, "cmd");
+            if (cmd == null || cmd.isEmpty()) {
+                return "{\"success\":false,\"error\":\"缺少 cmd 参数\",\"code\":1005}";
+            }
+
+            long timeout = 15000;
+            String tS = param(path, "timeout");
+            if (tS != null) {
+                try { timeout = Long.parseLong(tS); } catch (Throwable ignored) { }
+            }
+            if (timeout <= 0 || timeout > 300000) timeout = 30000;   // 上限 5 分钟
+
+            boolean forceAdb = "1".equals(param(path, "adb"));
+
+            // ★ 危险命令检测
+            boolean dangerous = isDangerous(cmd);
+            sb.append(",\"dangerous\":").append(dangerous);
+            if (dangerous) {
+                Logger.warn("PrivWeb", "★★ 危险命令调用: " + cmd);
+            }
+
+            // 执行
+            Sh.Result r = Sh.run(cmd, timeout, forceAdb);
+
+            sb.append(",\"exit\":").append(r.exit);
+            sb.append(",\"out\":\"").append(esc(r.out)).append("\"");
+            sb.append(",\"err\":\"").append(esc(r.err)).append("\"");
+            sb.append(",\"durationMs\":").append(r.durationMs);
+            sb.append(",\"timeout\":").append(r.timeout);
+            sb.append(",\"channel\":\"").append(esc(r.channel)).append("\"");
+            sb.append(",\"ok\":").append(r.ok());
+
+            // 审计日志
+            Logger.info("Audit", "exec[" + r.channel + "] " + r.exit + " "
+                    + (r.durationMs) + "ms | " + truncate(cmd, 200));
+        } catch (Throwable t) {
+            sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
+        }
+        return sb.append("}").toString();
+    }
+
+    /**
+     * 危险命令检测（只标记，不拦截）。
+     *
+     * <p>用户决定对车友开放完整权限，所以不拦截，但要让调用方和日志知道。</p>
+     */
+    private static boolean isDangerous(String cmd) {
+        String l = cmd.toLowerCase();
+        String[] danger = {
+                "reboot", "recovery", "powerctl", "shutdown",
+                "rm -rf", "mkfs", "dd if=", "format",
+                "factory", "wipe", "reconvery",
+                "setenforce 0", "insmod", "rmmod",
+                "mount -o rw", "/dev/block"
+        };
+        for (String d : danger) {
+            if (l.contains(d)) return true;
+        }
+        return false;
+    }
+
+    /** URL 解码的参数读取 */
+    private static String paramDecoded(String path, String key) {
+        String raw = param(path, key);
+        if (raw == null) return null;
+        try {
+            return java.net.URLDecoder.decode(raw, "UTF-8");
+        } catch (Throwable t) {
+            return raw;
+        }
+    }
+
+    private static String truncate(String s, int n) {
+        if (s == null) return "";
+        return s.length() > n ? s.substring(0, n) + "..." : s;
+    }
+
     private String handleFuse(String path) {
         StringBuilder sb = new StringBuilder("{\"success\":true");
         try {

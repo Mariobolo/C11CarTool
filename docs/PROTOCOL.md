@@ -214,10 +214,7 @@ GET /api/fuse?t=<token>[&reset=1]
 ### 3.7 `/api/exec` — 通用命令执行（待实现）
 
 ```
-POST /api/exec?t=<token>
-Content-Type: application/json
-
-{"cmd": "pm list packages -U", "timeout": 10000}
+GET /api/exec?t=<token>&cmd=<urlencoded>&timeout=10000[&adb=1]
 ```
 
 **响应**：
@@ -232,7 +229,7 @@ Content-Type: application/json
 }
 ```
 
-**★ 状态**：尚未实现。见 `BACKLOG.md` P0-2。
+**★ 状态**：✅ 已实现（v0.6.0）。
 
 **★ 设计要点**：
 - 返回 `channel` 字段，让调用方知道用的是哪条通道
