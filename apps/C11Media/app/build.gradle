@@ -4,7 +4,7 @@ plugins {
 
 android {
     compileSdk 28
-    namespace 'com.c11.cartool'   // 暂保持原包名，代码搬迁完成后统一改 com.c11.media
+    namespace 'com.c11.media'
 
     defaultConfig {
         applicationId "com.c11.media"   // ★ 独立包名（侧载安装不冲突）

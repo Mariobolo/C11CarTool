@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="btnNext" />
+    <item type="id" name="btnNl" />
+    <item type="id" name="btnOverlay" />
+    <item type="id" name="btnPlay" />
+    <item type="id" name="btnPrev" />
+    <item type="id" name="btnSecure" />
+    <item type="id" name="stNl" />
+    <item type="id" name="stOverlay" />
+    <item type="id" name="stSecure" />
+    <item type="id" name="swOverlay" />
+    <item type="id" name="tvPermNote" />
+    <item type="id" name="tvStatus" />
+    <item type="id" name="swAutoStart" />
+</resources>

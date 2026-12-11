@@ -1,4 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">C11 Privilege</string>
+    <string name="app_name">C11方控增强</string>
+    <string name="btn_next">下一曲</string>
+    <string name="btn_play">暂停 / 播放</string>
+    <string name="btn_prev">上一曲</string>
+    <string name="guide_body">"· 方向盘 上一曲 / 下一曲 / 暂停，控制你正在用的音乐 App
+· 用什么播放器都行，切来切去不用重新点
+· 车机自带的播放器、应用商店里的音乐 App 由车机自己管，不会打架
+· 第三方 App 播放时，状态栏会显示歌名"</string>
+    <string name="guide_title">能做什么</string>
+    <string name="intro_sub">v1.3 · 装好即用 · 不用打开本界面</string>
+    <string name="intro_title">C11 方控增强</string>
+    <string name="perm_go">去开启</string>
+    <string name="perm_grant">一键授权</string>
+    <string name="perm_nl">通知使用权（读歌名）</string>
+    <string name="perm_no">未开</string>
+    <string name="perm_note">点“一键授权”后，车机会弹出“允许 USB 调试”，点【允许】即可，只需一次。</string>
+    <string name="perm_ok">已开</string>
+    <string name="perm_overlay">悬浮窗（状态栏显示）</string>
+    <string name="perm_secure">系统设置（方向盘配合）</string>
+    <string name="perm_title">先开三个权限</string>
+    <string name="qr_ali">支付宝</string>
+    <string name="qr_wx">微信</string>
+    <string name="status_fmt">当前接管：%1$s</string>
+    <string name="support_hint">扫码请作者喝杯咖啡，感谢支持 ☕</string>
+    <string name="support_title">支持作者</string>
+    <string name="test_title">试一下按键</string>
+    <string name="autostart_label">开机自动接管方控</string>
 </resources>

@@ -1,18 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- C11Media 音乐/方控 —— 权限集（去 Shizuku 后不再需要 shizuku 权限）-->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!--
+      C11Media —— 方控/媒体增强（v0.1.0）
+      基于 C11方控增强-v1.8.apk 改造：
+        · 去掉 Shizuku，改走 C11Privilege 权限底座（HTTP 8092）
+        · 包名 com.c11.wheelbridge → com.c11.media
+    -->
+
+    <!-- 通知监听：读取媒体元数据（播放器/歌曲/歌手） -->
     <uses-permission android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" />
+    <!-- 悬浮窗：显示当前播放信息 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 与权限底座通信 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 前台服务 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 修改系统设置（媒体音量等） -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- ★ 开机自启：自动接管方控（带用户开关 + 循环重启检测） -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- ★ 注意：不再需要 moe.shizuku.manager.permission.API_V23 -->
 
     <application
         android:allowBackup="false"
-        android:label="C11 Media"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:label="C11 媒体控制"
+        android:supportsRtl="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
-        <!-- NLService/BridgeService 将在完善阶段从方控 APK 搬迁 -->
+        <!-- ★ 开机自启：自动接管方控 -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 主界面 -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="C11 媒体控制">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- ★ 通知监听服务（媒体元数据来源） -->
+        <service
+            android:name=".NLService"
+            android:exported="true"
+            android:label="C11 媒体控制"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- 方控桥接服务 -->
+        <service
+            android:name=".BridgeService"
+            android:exported="false" />
+
     </application>
 </manifest>
