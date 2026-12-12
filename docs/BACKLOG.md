@@ -73,6 +73,30 @@ sepolicy 只给 leapmotor 对 system_file 的 execute_no_trans
 
 ---
 
+### P0-6 完整 root（内核内存写路线）🟡
+
+**目标**：从受限 root（leapmotor 域）升级为完整 root（含 dac_read_search/sys_admin、可关 SELinux）。
+
+**离线核实结论（2026-12-12）**：
+- ❌ **insmod 路线确认死路**：`CONFIG_MODULE_SIG_FORCE=y`
+  （qemu_c11/boot/kernel_la_ikconfig.txt，内核 4.14.156-perf）
+- ✅ **唯一可行方向**：GhostLock 式内核内存写
+- ✅ 完整内核符号：`qemu_c11/boot/kernel.elf`（28MB）
+  - commit_creds 0xffffff80080d8e60
+  - prepare_kernel_cred 0xffffff80080d9214
+  - selinux_enforcing 0xffffff8009828000
+- ✅ QEMU 离线验证环境可用（不占上机时间）
+
+**待做**：
+1. QEMU 启动验证
+2. 研究 preload_c11_clean.so 失败原因（15 碰撞 0 重复）
+3. 用 kernel.elf 精确校准符号偏移
+4. QEMU 里反复验证后再上机
+
+**详见**：报告 292
+
+---
+
 ### P0-5 ★ 秒级 root 能力（已打通，待增强）🔵
 
 **现状（2026-12-12 实测）**：
