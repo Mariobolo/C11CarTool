@@ -46,11 +46,12 @@
 │                  C11Privilege（权限底座）                      │
 │                  com.c11.privilege                            │
 │                                                               │
-│  四通道模型：                                                  │
-│    通道1  leapmotor 域 Binder（uid=0 进程代劳）                │
-│    通道2  system_sdk_service（启停 uid0 进程）                 │
-│    通道3  页缓存写 → shellcode → BridgeServer（EXEC 任意命令） │
+│  通道模型（2026-12-12 实测更新）：                             │
+│    通道1  leapmotor 域 Binder（三服务，已打通）✅              │
+│    通道2  system_sdk_service（启停 uid0 进程）✅               │
+│    通道3  页缓存写→BridgeServer ❌废弃（zygote_exec 限制）     │
 │    通道4  ADB shell（可选兜底，非主力）                        │
+│    通道5  页缓存写→shellcode→toybox ✅秒级root（<1秒）★       │
 └──────────────────────────────────────────────────────────────┘
 ```
 

@@ -47,46 +47,72 @@
 
 ---
 
-### P0-3 打通通道3（BridgeServer / leapmotor_service）🔴
+### P0-3 打通通道3（BridgeServer / leapmotor_service）❌ 已判定不可行
 
-**现状**：基础设施全通（页缓存写成功、hook armed），卡在 shellcode 执行
+**结论（2026-12-12 sepolicy 实测）**：此方案被 SELinux 硬限制堵死，**不再尝试**。
 
-**已完成**：
+```
+/system/bin/app_process64 → u:object_r:zygote_exec:s0
+sepolicy 只给 leapmotor 对 system_file 的 execute_no_trans
+⇒ leapmotor 无权限执行 app_process
+⇒ bridge.dex 方案不可行
+```
+
+**已完成的部分**（有独立价值，保留）：
 - ✅ IpSec SPI/socket/transform（含 `setIpv4Encapsulation`）
-- ✅ 页缓存写 3 处 patch
-- ✅ hook armed
-- ✅ 无锁版 shellcode 已编译（待上机验证）
+- ✅ dfx 页缓存写全套（TLS 修正、无锁、段内落点、hook 目标修正）
+- ✅ **秒级触发 + shellcode 执行**（见 P0-5）
 
-**待做**：
-1. 上机验证无锁版 dfx（`BACKLOG` 见下）
-2. 若成功 → `service list | grep leapmotor_service` 应出现
-3. 实现 EXEC 通道封装
-
-**阻塞原因**：需要上机时间
+**废弃**：EXEC Binder 通道、BridgeServer 服务注册。
 
 ---
 
-### P0-4 上机验证无锁版 shellcode 🟡
+### P0-4 上机验证无锁版 shellcode ✅
 
-**前提**：车机在线
+2026-12-12 已验证通过。详见报告 283-290。
 
-**步骤**：
+---
+
+### P0-5 ★ 秒级 root 能力（已打通，待增强）🔵
+
+**现状（2026-12-12 实测）**：
+
+```
+触发 syncLog → shellcode 执行：< 1 秒（原 15 分钟，提升 900 倍）
+shellcode 在 leapmotor 域（uid=0）执行
+```
+
+**已验证能力**：
+| 能力 | 证据 |
+|---|---|
+| 写任意 exported_system_prop | `device_msg=SHELLCODE_RAN` |
+| 执行 toybox 178 个子命令 | `cp /sdcard/bridge.dex /sdcard/c11dex` 成功 |
+| 读 /sdcard | ✅ |
+| 写 /sdcard | ✅ |
+
+**sepolicy 判定（离线分析）**：
+| 方向 | 可行性 | 原因 |
+|---|---|---|
+| `runcon` 切域 | ❌ | leapmotor 无 `dyntransition` |
+| `chcon` 改标签 | ❌ | 只对 device relabel，sdcardfs 不行 |
+| `mount` | ❌ | 无 filesystem 权限 |
+| **`sh -c`** | ✅ **可执行** | `shell_exec` 有 `execute_no_trans` |
+
+**★ 下次上机第一优先（离线已备好）**：
+```
+测试 sh -c 执行任意命令：
+  用 dfx_sh_sdcard.bin（已备份在 _SECRET_C11_PRIVATE/dfx_backup/）
+  脚本：id > /sdcard/c11whoami.txt; setprop persist.sys.vendor.device_msg SH_OK
+  验证：/sdcard/c11whoami.txt 出现且含 uid=0
+```
+之前 `sh -c` 失败的根因是**重定向到 /data/local/tmp 无写权限**，不是 sh 不可执行。
+
+**执行流程（约 10 秒）**：
 ```bash
-# 0. 查熔断（必须）
-curl ".../api/fuse?t=c11debug"          # canRun=true
-
-# 1. 装 v0.5.2+
-# 2. 启动 root 环境
-curl ".../api/logserver?op=open"
-
-# 3. DF（无锁版）
-curl ".../api/df-run"
-
-# 4. 触发
-curl ".../api/leap-bridge&sync=system_log_service"
-
-# 5. 验证
-adb shell "service list | grep leapmotor_service"
+curl ".../api/df-run"                        # 打 hook
+curl ".../api/logserver?op=close"            # 停旧进程
+curl ".../api/logserver?op=open"             # ★ 新进程才加载 hook 后的库
+curl ".../api/leap-bridge?sync=system_log_service"   # 触发（<1秒）
 ```
 
 **成功标志**：`leapmotor_service` 出现

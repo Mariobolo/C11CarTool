@@ -68,9 +68,17 @@
 | **关键能力** | code 5/6 = 启停 `leap_logcat`（uid=0 root 进程）|
 | **用途** | 启动一个 root 环境，为通道 3 做准备 |
 
-### 通道 3：页缓存写 → shellcode → BridgeServer
+### 通道 3：页缓存写 → shellcode → BridgeServer ❌ 已废弃
 
-**待打通** ⏳ （基础设施已完成，卡在 shellcode 执行）
+**结论（2026-12-12）**：BridgeServer 方案被 sepolicy 堵死，不再尝试。
+
+```
+/system/bin/app_process64 → u:object_r:zygote_exec:s0
+sepolicy 只给 leapmotor 对 system_file 的 execute_no_trans
+⇒ leapmotor 无权限执行 app_process → bridge.dex 无法加载
+```
+
+**但页缓存写本身已完全打通**（见 4.4 节），并衍生出更强的通道 5。
 
 | 项 | 内容 |
 |---|---|
@@ -153,6 +161,60 @@
 - ❌ 关 SELinux、改系统分区、清 adb_keys
 
 **要完整 root 需要**：加载内核模块（`insmod`），但 C11 缺 4.14 KO，且 `MODULE_SIG_FORCE` 会拒绝。
+
+### 4.4 ★ 程序执行权限的精确边界（2026-12-12 实测）
+
+**关键**：不同 /system/bin 程序的 SELinux 标签不同，leapmotor 只能执行部分：
+
+| 程序 | SELinux 标签 | leapmotor 可执行？ | sepolicy 依据 |
+|---|---|---|---|
+| `toybox` | `toolbox_exec` | ✅ **可以** | `allow leapmotor toolbox_exec (file (execute execute_no_trans))` |
+| `sh` | `shell_exec` | ✅ 可以 | `allow leapmotor shell_exec (file (execute_no_trans open))` |
+| `app_process64` | `zygote_exec` | ❌ **不可以** | 只给 system_file，无 zygote_exec |
+| 普通 /system/bin/* | `system_file` | ✅ 可以 | `allow leapmotor system_file (execute_no_trans entrypoint)` |
+
+**推论**：
+- `bridge.dex + app_process` 方案 ❌ 不可行（zygote_exec）
+- `sh -c` 方案 ✅ 可行（之前失败是重定向到 /data/local/tmp 无写权限）
+- `toybox <子命令>` ✅ 已验证（178 个子命令可用）
+
+### 4.5 ★★★ 秒级 root 能力（通道 5，已打通）
+
+**触发链**（2026-12-12 完全验证）：
+```
+App (untrusted_app)
+  → Binder transact(3) → system_log_service
+  → LogCtrlService::syncLog() @ vaddr 0xf0a4
+  → 【hook @ fileoff 0xc0a4】→ shellcode @ fileoff 0x14400
+  → clone(SIGCHLD) → execve("/system/bin/toybox", [子命令...])
+  → 命令在 leapmotor 域（uid=0）执行
+```
+
+**实测能力**：
+| 能力 | 证据 |
+|---|---|
+| 秒级触发（< 1 秒）| wifiadb 1→7 |
+| 写任意 exported_system_prop | `device_msg=SHELLCODE_RAN` |
+| toybox 178 个子命令 | `cp /sdcard/bridge.dex /sdcard/c11dex` 成功 |
+| 读/写 /sdcard | ✅ |
+| 写 /data/local/tmp | ❌ 无权限（shell_data_file）|
+
+**关键配置参数**（务必记住）：
+```
+hook 目标:   libleaplogcat.so fileoff 0xc0a4 (syncLog 入口)
+首指令:      a9be4ff4 (stp x20,x19,[sp,#-0x20]!)
+shellcode:   fileoff 0x14400 (.eh_frame 区，在 R E 段内)
+段范围:      LOAD#1 fileoff 0x0~0x15304
+dfx TLS:     二进制补丁 PT_TLS p_align 8→64
+```
+
+**执行流程（约 10 秒）**：
+```bash
+/api/df-run                                  # 打 hook
+/api/logserver?op=close                       # 停旧进程
+/api/logserver?op=open                        # ★ 新进程才加载 hook 后的库
+/api/leap-bridge?sync=system_log_service      # 触发（<1秒）
+```
 
 ---
 
@@ -240,6 +302,12 @@
 | dfx 在 /data/local/tmp | `Permission denied` | 复制到 App 私有目录 |
 | 混合链接 liblog | `exit=139` SIGSEGV | 纯静态编译，不加 `-llog` |
 | shellcode 锁残留 | `/dev/c11binder` 存在 → 直接 return | 已改无锁版 |
+| **hook 目标错误** | hook `saveBuffer` 无效果 | `saveBuffer` 由 logcat 线程调用，**与 syncLog 无关**。正确目标是 `syncLog @ 0xc0a4` |
+| **shellcode 落点段外** | `0x15304` 跳过去无效 | 该地址是段末尾（FileSiz），改到 `0x14400`（段内）|
+| **dfx TLS 对齐** | `TLS segment underaligned: 8, needs 64` | 二进制补丁 ELF PT_TLS `p_align` 8→64（编译参数无效）|
+| **页缓存对已映射进程无效** | 打 hook 后触发无效果 | 必须 close→open 重启 leap_logcat |
+| **验证值选错** | `setprop 1` 而当前就是 1，看不出变化 | 用新值（如 `7`）验证 |
+| **app_process 不可执行** | bridge.dex 方案失败 | `zygote_exec` 标签，sepolicy 禁止（见 4.4）|
 
 ### 8.3 安全性质
 
@@ -255,3 +323,4 @@
 | 日期 | 版本 | 变更 |
 |---|---|---|
 | 2026-12-11 | v1.0 | 初版：四通道模型、能力分级、SELinux 边界、熔断规范、DF 规范 |
+| 2026-12-12 | v1.1 | 通道3废弃（app_process/zygote_exec 限制）；新增 4.4 程序执行权限边界、4.5 秒级 root 能力；补充 9 个踩坑记录 |
