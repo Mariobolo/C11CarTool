@@ -73,27 +73,44 @@ sepolicy 只给 leapmotor 对 system_file 的 execute_no_trans
 
 ---
 
-### P0-6 完整 root（内核内存写路线）🟡
+### P0-6 完整 root（★ 核心：找一个合适的 syscall）🔴
 
-**目标**：从受限 root（leapmotor 域）升级为完整 root（含 dac_read_search/sys_admin、可关 SELinux）。
+**目标**：从受限 root（leapmotor 域 uid=0）升级为内核级完整 root。
 
-**离线核实结论（2026-12-12）**：
-- ❌ **insmod 路线确认死路**：`CONFIG_MODULE_SIG_FORCE=y`
-  （qemu_c11/boot/kernel_la_ikconfig.txt，内核 4.14.156-perf）
-- ✅ **唯一可行方向**：GhostLock 式内核内存写
-- ✅ 完整内核符号：`qemu_c11/boot/kernel.elf`（28MB）
-  - commit_creds 0xffffff80080d8e60
-  - prepare_kernel_cred 0xffffff80080d9214
-  - selinux_enforcing 0xffffff8009828000
-- ✅ QEMU 离线验证环境可用（不占上机时间）
+**★★★ 车友关键提示（2026-12-12）**：
+> "从始至终，都是差一个合适的 syscall"
 
-**待做**：
-1. QEMU 启动验证
-2. 研究 preload_c11_clean.so 失败原因（15 碰撞 0 重复）
-3. 用 kernel.elf 精确校准符号偏移
-4. QEMU 里反复验证后再上机
+**准确含义**（报告 296）：
+```
+DF 页缓存写 → 任意页缓存写原语
+→ 缺一个 syscall，把【页缓存可控数据】放到【内核栈关键位置】
+→ 才能改写 cred / selinux_enforcing → 完整 root
 
-**详见**：报告 292
+车友原话（报告 171）："pselect6 等栈覆盖 syscall 在零跑内核失效"
+⇒ GhostLock 的 pselect6 路线卡住，需要找替代 syscall
+```
+
+**已排除**：
+- ❌ insmod：`CONFIG_MODULE_SIG_FORCE=y`（kernel_la_ikconfig.txt）
+- ❌ QEMU 验证：`-M virt` 平台不对，无 QNX/高通环境，验证无意义
+- ❌ 重新扫内核找原语：报告 202 教训（凭空扫 rt_sigreturn 方向错了）
+
+**已有资产（全部验证可靠）**：
+- ✅ kernel.elf（真实车机内核 4.14.156-perf，28MB）
+- ✅ target.h 偏移 51/51 匹配 kernel.elf（报告 204）
+- ✅ 完整 GhostLock PoC + preload_c11_clean.so（C11 适配）
+- ✅ 开源 4.14 参照：ghostlock-aresin（ghostlock_ref/，24 文件）
+- ✅ DF 秒级通道可作执行平台（P0-5）
+
+**真正待做（离线分析）**：
+1. 查 INDEX + 车友资料，列出【已验证失败】的 syscall 清单
+2. 反汇编 kernel.elf，找能把文件页数据拷到内核栈的 syscall
+3. 候选：recvmsg/sendmsg、rt_sigreturn、keyctl、sendmmsg...
+   （★ 必须先查历史，不能凭空扫——报告202教训）
+4. 判断标准：用户态数据来自文件映射页 + 栈上深度合适 + 4.14.156 未禁用
+5. 找到后再上机验证一次
+
+**详见**：报告 296, 295, 294, 203, 171
 
 ---
 
