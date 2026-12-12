@@ -23,6 +23,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle bundle) {
         super.onCreate(bundle);
         setContentView(R.layout.activity_main);
+
+        // [v0.3.0] 启动即向底座申请权限，用户无需手工操作
+        autoGrantViaBase();
+
         BridgeService.FORCE = true;
         try {
             startService(new Intent(this, BridgeService.class));
@@ -173,11 +177,56 @@ public class MainActivity extends Activity {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
-    /* JADX WARN: Removed duplicated region for block: B:23:0x006f  */
-    /*
-        Code decompiled incorrectly, please refer to instructions dump.
-        To view partially-correct add '--show-bad-code' argument
-    */
+    /**
+     * [v0.3.0] 启动时自动向 C11Privilege 底座申请所需权限。
+     *
+     * <p>把用户从"手工开三个权限"里解放出来：调用底座新加的
+     * {@code /api/grant?pkg=<本包>&what=nl,overlay,secure}，
+     * 由底座用 ADB 通道（uid=2000）执行
+     * {@code cmd notification allow_listener} /
+     * {@code appops set ... SYSTEM_ALERT_WINDOW allow} /
+     * {@code pm grant ... WRITE_SECURE_SETTINGS}。</p>
+     *
+     * <p>整个过程在后台线程执行，不阻塞 UI；完成后刷新权限状态显示。</p>
+     */
+    private void autoGrantViaBase() {
+        final String pkg = getPackageName();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String enc = java.net.URLEncoder.encode(pkg, "UTF-8");
+                    String url = "http://127.0.0.1:8092/api/grant?pkg=" + enc
+                            + "&what=nl,overlay,secure";
+                    java.net.HttpURLConnection conn =
+                            (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                    conn.setConnectTimeout(2500);
+                    conn.setReadTimeout(15000);
+                    conn.setRequestMethod("GET");
+                    int code = conn.getResponseCode();
+                    java.io.InputStream is = (code >= 200 && code < 300)
+                            ? conn.getInputStream() : conn.getErrorStream();
+                    java.io.BufferedReader br = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(is, "UTF-8"));
+                    StringBuilder body = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) body.append(line);
+                    br.close();
+                    android.util.Log.i("C11MEDIA", "autoGrant -> " + body);
+                } catch (Throwable t) {
+                    android.util.Log.w("C11MEDIA", "autoGrant 失败（底座可能未启动）: " + t);
+                }
+                // 刷新 UI 上的权限状态
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try { refreshPerms(); } catch (Throwable ignored) { }
+                    }
+                });
+            }
+        }, "auto-grant").start();
+    }
+
     public void refreshPerms() {
         /*
          * [v0.2.0 修复] 原 jadx 反编译失败（抛 UnsupportedOperationException，

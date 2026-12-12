@@ -39,18 +39,5 @@
         </LinearLayout>
         <TextView android:textSize="19.0dip" android:textColor="@color/text_dim" android:id="@id/tvStatus" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10.0dip" />
     </LinearLayout>
-    <LinearLayout android:gravity="center_vertical" android:orientation="vertical" android:layout_width="560.0dip" android:layout_height="fill_parent" android:layout_marginStart="32.0dip">
-        <TextView android:textSize="30.0dip" android:textStyle="bold" android:textColor="@color/text_main" android:layout_gravity="center_horizontal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/support_title" />
-        <LinearLayout android:gravity="center_horizontal" android:layout_gravity="center_horizontal" android:orientation="horizontal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14.0dip">
-            <LinearLayout android:gravity="center_horizontal" android:orientation="vertical" android:layout_width="wrap_content" android:layout_height="wrap_content">
-                <ImageView android:layout_width="wrap_content" android:layout_height="330.0dip" android:src="@drawable/qr_wechat" android:adjustViewBounds="true" android:contentDescription="@string/qr_wx" />
-                <TextView android:textSize="22.0dip" android:textColor="@color/accent" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8.0dip" android:text="@string/qr_wx" />
-            </LinearLayout>
-            <LinearLayout android:gravity="center_horizontal" android:orientation="vertical" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="30.0dip">
-                <ImageView android:layout_width="wrap_content" android:layout_height="330.0dip" android:src="@drawable/qr_alipay" android:adjustViewBounds="true" android:contentDescription="@string/qr_ali" />
-                <TextView android:textSize="22.0dip" android:textColor="#ff4c9bff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8.0dip" android:text="@string/qr_ali" />
-            </LinearLayout>
-        </LinearLayout>
-        <TextView android:textSize="20.0dip" android:textColor="@color/text_dim" android:layout_gravity="center_horizontal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14.0dip" android:text="@string/support_hint" />
-    </LinearLayout>
+        <!-- [v0.3.0] 已移除原作捐赠二维码区（支持作者收款码） -->
 </LinearLayout>

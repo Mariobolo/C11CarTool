@@ -23,7 +23,12 @@ import com.c11.media.NLService;
 import java.util.ArrayList;
 /* loaded from: C:\Users\Mario\AppData\Local\Temp\jadx-1359269748651475135.dex */
 public class BridgeService extends Service {
-    public static final String ACTION = "com.leapmotor.action.METER.CTRL";
+    /** [v1.1.0] ★ 主通道：车机多媒体真正的方控广播（报告 308） */
+    public static final String ACTION_MUSIC = "car.hmi.music.BROADCAST";
+    /** 备用通道：KTV / 爱奇艺场景的方控广播 */
+    public static final String ACTION_METER = "com.leapmotor.action.METER.CTRL";
+    /** 兼容旧字段 */
+    public static final String ACTION = ACTION_MUSIC;
     public static volatile boolean FORCE = false;
     private static final Handler PH = new Handler(Looper.getMainLooper());
     private static final String TAG = "C11WHEEL";
@@ -57,8 +62,12 @@ public class BridgeService extends Service {
             }
         };
         this.rx = broadcastReceiver;
-        registerReceiver(broadcastReceiver, new IntentFilter(ACTION));
-        Log.i(TAG, "service started, receiver registered");
+        // [v1.1.0] 同时监听两条方控通道
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(ACTION_MUSIC);
+        filter.addAction(ACTION_METER);
+        registerReceiver(broadcastReceiver, filter);
+        Log.i(TAG, "service started, receiver registered (music + meter)");
     }
 
     private boolean appCenterWheelOn() {
@@ -89,28 +98,73 @@ public class BridgeService extends Service {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void handle(Intent intent) {
-        Bundle extras;
-        int i;
-        if (intent == null || (extras = intent.getExtras()) == null) {
+        /*
+         * [v1.1.0] ★ 双通道方控支持（报告 308）
+         *
+         * 通道 A（主）：car.hmi.music.BROADCAST
+         *   extra "action" = String "preOne" / "nextOne" / "playpause"
+         *   extra "mediaType" = int（-1 = 自动）
+         *   ★ 这才是车机多媒体真正接收方控的广播
+         *
+         * 通道 B（备）：com.leapmotor.action.METER.CTRL
+         *   extra "value" = String "1"(上一曲) / "2"(下一曲) / "3"(播放暂停)
+         *   仅 KTV / 爱奇艺场景使用（MediaEnableUtils 的过滤条件）
+         */
+        if (intent == null) return;
+        String action = intent.getAction();
+        Bundle extras = intent.getExtras();
+        if (action == null) return;
+
+        int keyCode = 0;
+
+        if (ACTION_MUSIC.equals(action)) {
+            // ---- 通道 A：car.hmi.music.BROADCAST ----
+            if (extras == null) {
+                Log.w(TAG, "music broadcast without extras");
+                return;
+            }
+            String act = extras.getString("action");
+            int mediaType = extras.getInt("mediaType", -1);
+            Log.i(TAG, "★ music ctrl action=" + act + " mediaType=" + mediaType);
+            if ("preOne".equals(act)) {
+                keyCode = 88;   // KEYCODE_MEDIA_PREVIOUS
+            } else if ("nextOne".equals(act)) {
+                keyCode = 87;   // KEYCODE_MEDIA_NEXT
+            } else if ("playpause".equals(act)) {
+                keyCode = 85;   // KEYCODE_MEDIA_PLAY_PAUSE
+            } else {
+                if (act != null) Log.i(TAG, "音乐广播非切歌类 action=" + act + "（忽略）");
+                return;
+            }
+        } else if (ACTION_METER.equals(action)) {
+            // ---- 通道 B：com.leapmotor.action.METER.CTRL（KTV/爱奇艺）----
+            if (extras == null) return;
+            int intOf = intOf(extras.get("value"));
+            String evtType = String.valueOf(extras.get("keyEventType"));
+            Log.i(TAG, "meter ctrl value=" + intOf
+                    + " keyEventType=" + evtType
+                    + " playMediaType=" + intOf(extras.get("playMediaType")));
+            // ★ 只接受方向盘事件（排除 backRow 后排）
+            if (evtType != null && evtType.contains("backRow")) {
+                Log.i(TAG, "后排按键，忽略");
+                return;
+            }
+            if (intOf == 1)      keyCode = 88;
+            else if (intOf == 2) keyCode = 87;
+            else if (intOf == 3) keyCode = 85;
+            else return;
+        } else {
             return;
         }
-        int intOf = intOf(extras.get("value"));
-        Log.i(TAG, "wheel value=" + intOf + " type=" + intOf(extras.get("playMediaType")) + " raw=" + extras.keySet());
-        long uptimeMillis = SystemClock.uptimeMillis();
-        if (intOf != this.lastValue || uptimeMillis - this.lastTime >= 350) {
-            this.lastValue = intOf;
-            this.lastTime = uptimeMillis;
-            if (intOf == 1) {
-                i = 88;
-            } else if (intOf == 2) {
-                i = 87;
-            } else if (intOf != 3) {
-                return;
-            } else {
-                i = 85;
-            }
-            perform(this, i);
+
+        // ---- 350ms 防抖 ----
+        long now = SystemClock.uptimeMillis();
+        if (keyCode == this.lastValue && now - this.lastTime < 350) {
+            return;
         }
+        this.lastValue = keyCode;
+        this.lastTime = now;
+        perform(this, keyCode);
     }
 
     public static void perform(Context context, int i) {
@@ -141,25 +195,16 @@ public class BridgeService extends Service {
                     z2 = (scan != null && scan.hasPlaying && str.equals(scan.playingPkg)) ? false : false;
                 }
                 pokeTitleLater(context);
-                if (PlayerStarter.sendKeyDirect(context, str, i)) {
-                    Log.i(TAG, "direct key " + i + " -> " + str);
-                    return;
-                }
-                Log.i(TAG, "no media button receiver: " + str + " code=" + i + " live=" + z2);
-                if (z2) {
-                    dispatch(context, i);
-                } else if (i == 85) {
-                    ArrayList arrayList = new ArrayList();
-                    arrayList.add(str);
-                    for (String str2 : Prefs.recent(context)) {
-                        if (!arrayList.contains(str2) && !PlayerList.isWhitelisted(str2)) {
-                            arrayList.add(str2);
-                        }
-                    }
-                    PlayerStarter.startBest(context, arrayList, i);
-                } else {
-                    dispatch(context, i);
-                }
+                /*
+                 * [v0.3.0 修复] 上机实测（报告 302）：
+                 *   · sendKeyDirect 走 MEDIA_BUTTON 广播 → 播放器无响应
+                 *     （缺 MEDIA_CONTENT_CONTROL 权限，广播被丢弃）
+                 *   · ★ 底座 exec `input keyevent <code>` 实测可切歌
+                 *     （channel=local，App 身份即可，无需额外授权）
+                 *     Club -> Star / Why would i ever -> NotASingleDay 均验证通过
+                 * 所以改为【底座 exec 优先】。
+                 */
+                dispatch(context, i);
             }
         }
     }
@@ -181,6 +226,25 @@ public class BridgeService extends Service {
     }
 
     private static void dispatch(Context context, int i) {
+        /*
+         * [v0.3.0 修复] 按键下发顺序调整。
+         *
+         * 上机实测（报告 301/302）：
+         *   · AudioManager.dispatchMediaKeyEvent 在 C11 上对 com.luna.music.car 无效
+         *   · 向播放器广播 MEDIA_BUTTON 也无效（缺 MEDIA_CONTENT_CONTROL 权限）
+         *   · ★ 通过底座 exec 发 `input keyevent <code>` 实测【可切歌】
+         *     （Club -> Star 验证通过）
+         */
+        // 1) 首选：底座 exec input keyevent
+        try {
+            Shell.run(context, "input keyevent " + i);
+            Log.i(TAG, "dispatched via base exec: " + i);
+            return;
+        } catch (Throwable th) {
+            Log.w(TAG, "base exec fail: " + th);
+        }
+
+        // 2) 回退：AudioManager 派发
         AudioManager audioManager = (AudioManager) context.getSystemService("audio");
         if (audioManager == null) {
             return;
