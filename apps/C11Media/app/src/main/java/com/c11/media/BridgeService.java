@@ -193,8 +193,24 @@ public class BridgeService extends Service {
             } else {
                 str = scan.hasPlaying ? scan.playingPkg : scan.anyPkg;
             }
+
+            /*
+             * [v1.4.0] ★ 用户要求：无活跃播放器时，用上次记录的包名兜底唤醒
+             *
+             * 逻辑（用户原话）：
+             *   "切歌后我们需要回调记录当前被切换歌曲的播放器，
+             *    如果下一次（包括系统重启后）触发切歌，但是系统返回
+             *    无已打开或者正在播放的歌曲，则通过系统媒体管理触发
+             *    一次上次记录的包名的切歌动作，来触发音乐软件启动并播放"
+             */
+            boolean needWake = false;
             if (TextUtils.isEmpty(str)) {
                 str = Prefs.lastPkg(context);
+                needWake = !TextUtils.isEmpty(str);
+                if (needWake) {
+                    Log.i(TAG, "★ 无活跃会话，用上次记录的包名兜底: " + str
+                            + "（将尝试唤醒播放）");
+                }
             }
             if (TextUtils.isEmpty(str)) {
                 Log.i(TAG, "no target, fallback dispatch " + i);
@@ -202,7 +218,6 @@ public class BridgeService extends Service {
             } else if (PlayerList.isWhitelisted(str)) {
                 Log.i(TAG, "target=" + str + " whitelist -> vendor handles it");
             } else {
-                boolean z = true;
                 boolean z2 = !TextUtils.isEmpty(source) && source.equals(str);
                 if (!z2) {
                     if (scan == null) {
@@ -211,16 +226,37 @@ public class BridgeService extends Service {
                     z2 = (scan != null && scan.hasPlaying && str.equals(scan.playingPkg)) ? false : false;
                 }
                 pokeTitleLater(context);
+
                 /*
-                 * [v0.3.0 修复] 上机实测（报告 302）：
-                 *   · sendKeyDirect 走 MEDIA_BUTTON 广播 → 播放器无响应
-                 *     （缺 MEDIA_CONTENT_CONTROL 权限，广播被丢弃）
-                 *   · ★ 底座 exec `input keyevent <code>` 实测可切歌
-                 *     （channel=local，App 身份即可，无需额外授权）
-                 *     Club -> Star / Why would i ever -> NotASingleDay 均验证通过
-                 * 所以改为【底座 exec 优先】。
+                 * ★ 如果是从记录里兜底选出的目标（无活跃会话），
+                 * 先尝试【启动该应用】再发键。
+                 * 启动后 MediaSession 才会出现，按键才能被接收。
                  */
+                if (needWake) {
+                    try {
+                        PlayerStarter.startBest(context,
+                                new ArrayList(java.util.Collections.singletonList(str)), i);
+                        Log.i(TAG, "已请求启动 " + str + "（唤醒播放器）");
+                    } catch (Throwable th) {
+                        Log.w(TAG, "唤醒 " + str + " 失败: " + th);
+                    }
+                }
+
                 dispatch(context, i);
+
+                /*
+                 * [v1.4.0] ★ 用户要求：切歌后回调记录当前播放器
+                 * 下次（含重启后）若无活跃会话，用这个记录兜底唤醒。
+                 */
+                try {
+                    if (!TextUtils.isEmpty(str)) {
+                        Prefs.setLastPlayer(context, str, "");
+                        Prefs.addRecent(context, str);
+                        Log.i(TAG, "★ 已记录当前播放器: " + str);
+                    }
+                } catch (Throwable th) {
+                    Log.w(TAG, "记录播放器失败: " + th);
+                }
             }
         }
     }
