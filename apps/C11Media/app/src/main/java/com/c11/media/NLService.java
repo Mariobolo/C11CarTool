@@ -90,124 +90,102 @@ public class NLService extends NotificationListenerService {
         public String playingTitle;
     }
 
-    /* JADX WARN: Removed duplicated region for block: B:15:0x003b A[Catch: all -> 0x0097, TRY_LEAVE, TryCatch #2 {all -> 0x0097, blocks: (B:8:0x001a, B:10:0x0024, B:12:0x0031, B:13:0x0035, B:15:0x003b, B:21:0x004b, B:24:0x0056, B:27:0x005f, B:30:0x0068, B:32:0x006c, B:37:0x0076, B:42:0x0082, B:44:0x0086, B:46:0x008e), top: B:65:0x001a }] */
-    /*
-        Code decompiled incorrectly, please refer to instructions dump.
-        To view partially-correct add '--show-bad-code' argument
-    */
-    public static com.c11.media.NLService.Scan scanSessions(android.content.Context r10) {
-        /*
-            long r0 = java.lang.System.currentTimeMillis()
-            com.c11.media.NLService$Scan r2 = com.c11.media.NLService.scanCache
-            if (r2 == 0) goto L13
-            long r3 = com.c11.media.NLService.scanAt
-            long r3 = r0 - r3
-            r5 = 1000(0x3e8, double:4.94E-321)
-            int r3 = (r3 > r5 ? 1 : (r3 == r5 ? 0 : -1))
-            if (r3 >= 0) goto L13
-            return r2
-        L13:
-            com.c11.media.NLService$Scan r2 = new com.c11.media.NLService$Scan
-            r2.<init>()
-            r3 = 1
-            r4 = 0
-            java.lang.String r5 = "media_session"
-            java.lang.Object r5 = r10.getSystemService(r5)     // Catch: java.lang.Throwable -> L97
-            android.media.session.MediaSessionManager r5 = (android.media.session.MediaSessionManager) r5     // Catch: java.lang.Throwable -> L97
-            if (r5 == 0) goto Lb0
-            android.content.ComponentName r6 = new android.content.ComponentName     // Catch: java.lang.Throwable -> L97
-            java.lang.Class<com.c11.media.NLService> r7 = com.c11.media.NLService.class
-            r6.<init>(r10, r7)     // Catch: java.lang.Throwable -> L97
-            java.util.List r5 = r5.getActiveSessions(r6)     // Catch: java.lang.Throwable -> L97
-            if (r5 == 0) goto Lb0
-            java.util.Iterator r5 = r5.iterator()     // Catch: java.lang.Throwable -> L97
-        L35:
-            boolean r6 = r5.hasNext()     // Catch: java.lang.Throwable -> L97
-            if (r6 == 0) goto Lb0
-            java.lang.Object r6 = r5.next()     // Catch: java.lang.Throwable -> L97
-            android.media.session.MediaController r6 = (android.media.session.MediaController) r6     // Catch: java.lang.Throwable -> L97
-            if (r6 != 0) goto L44
-            goto L35
-        L44:
-            java.lang.String r7 = r6.getPackageName()     // Catch: java.lang.Throwable -> L35
-            if (r7 != 0) goto L4b
-            goto L35
-        L4b:
-            java.lang.String r8 = r10.getPackageName()     // Catch: java.lang.Throwable -> L97
-            boolean r8 = r7.equals(r8)     // Catch: java.lang.Throwable -> L97
-            if (r8 == 0) goto L56
-            goto L35
-        L56:
-            java.lang.String r8 = "com.android.server.telecom"
-            boolean r8 = r7.startsWith(r8)     // Catch: java.lang.Throwable -> L97
-            if (r8 == 0) goto L5f
-            goto L35
-        L5f:
-            java.lang.String r8 = "com.android.systemui"
-            boolean r8 = r7.equals(r8)     // Catch: java.lang.Throwable -> L97
-            if (r8 == 0) goto L68
-            goto L35
-        L68:
-            java.lang.String r8 = r2.anyPkg     // Catch: java.lang.Throwable -> L97
-            if (r8 != 0) goto L6e
-            r2.anyPkg = r7     // Catch: java.lang.Throwable -> L97
-        L6e:
-            android.media.session.PlaybackState r8 = r6.getPlaybackState()     // Catch: java.lang.Throwable -> L73
-            goto L74
-        L73:
-            r8 = 0
-        L74:
-            if (r8 == 0) goto L7f
-            int r8 = r8.getState()     // Catch: java.lang.Throwable -> L97
-            r9 = 3
-            if (r8 != r9) goto L7f
-            r8 = r3
-            goto L80
-        L7f:
-            r8 = r4
-        L80:
-            if (r8 == 0) goto L35
-            java.lang.String r8 = r2.playingPkg     // Catch: java.lang.Throwable -> L97
-            if (r8 == 0) goto L8e
-            java.lang.String r8 = r2.playingPkg     // Catch: java.lang.Throwable -> L97
-            boolean r8 = com.c11.media.PlayerList.isWhitelisted(r8)     // Catch: java.lang.Throwable -> L97
-            if (r8 == 0) goto L35
-        L8e:
-            r2.playingPkg = r7     // Catch: java.lang.Throwable -> L97
-            java.lang.String r6 = titleOf(r6)     // Catch: java.lang.Throwable -> L97
-            r2.playingTitle = r6     // Catch: java.lang.Throwable -> L97
-            goto L35
-        L97:
-            r10 = move-exception
-            java.lang.StringBuilder r5 = new java.lang.StringBuilder
-            r5.<init>()
-            java.lang.String r6 = "scan fail: "
-            java.lang.StringBuilder r5 = r5.append(r6)
-            java.lang.StringBuilder r10 = r5.append(r10)
-            java.lang.String r10 = r10.toString()
-            java.lang.String r5 = "C11WHEEL"
-            android.util.Log.w(r5, r10)
-        Lb0:
-            java.lang.String r10 = r2.playingPkg
-            if (r10 == 0) goto Lb6
-            r10 = r3
-            goto Lb7
-        Lb6:
-            r10 = r4
-        Lb7:
-            r2.hasPlaying = r10
-            java.lang.String r10 = r2.anyPkg
-            if (r10 == 0) goto Lbe
-            goto Lbf
-        Lbe:
-            r3 = r4
-        Lbf:
-            r2.hasAny = r3
-            com.c11.media.NLService.scanCache = r2
-            com.c11.media.NLService.scanAt = r0
-            return r2
-        */
-        throw new UnsupportedOperationException("Method not decompiled: com.c11.media.NLService.scanSessions(android.content.Context):com.c11.media.NLService$Scan");
+    /**
+     * [v0.2.0 修复] 扫描活跃的媒体会话。
+     *
+     * <p>★ 原 jadx 反编译失败（抛 UnsupportedOperationException），
+     * 本实现从 smali 逐行还原
+     * （_SECRET_C11_PRIVATE/fangkong_ref/decomp/.../NLService.smali L693-969）。</p>
+     *
+     * <h3>逻辑</h3>
+     * <ol>
+     *   <li>1 秒内复用缓存（scanCache / scanAt）</li>
+     *   <li>MediaSessionManager.getActiveSessions(自己的 ComponentName)</li>
+     *   <li>遍历会话，跳过：自己 / telecom / systemui</li>
+     *   <li>记录第一个有效包名 → anyPkg</li>
+     *   <li>若 PlaybackState.state == STATE_PLAYING(3) 且白名单 → playingPkg + title</li>
+     *   <li>汇总 hasAny / hasPlaying</li>
+     * </ol>
+     */
+    public static Scan scanSessions(Context r10) {
+        long now = System.currentTimeMillis();
+
+        // 1. 缓存：1 秒内复用
+        Scan cached = scanCache;
+        if (cached != null && (now - scanAt) < 1000L) {
+            return cached;
+        }
+
+        Scan scan = new Scan();
+
+        try {
+            // 2. 取 MediaSessionManager
+            android.media.session.MediaSessionManager msm =
+                    (android.media.session.MediaSessionManager)
+                            r10.getSystemService(Context.MEDIA_SESSION_SERVICE);
+
+            if (msm != null) {
+                // 3. 拿活跃会话（需要通知监听权限，我们已授权）
+                android.content.ComponentName self =
+                        new android.content.ComponentName(r10, NLService.class);
+                java.util.List<android.media.session.MediaController> sessions =
+                        msm.getActiveSessions(self);
+
+                if (sessions != null) {
+                    for (android.media.session.MediaController ctrl : sessions) {
+                        if (ctrl == null) continue;
+
+                        String pkg = ctrl.getPackageName();
+                        if (pkg == null) continue;
+
+                        // 跳过自己
+                        if (pkg.equals(r10.getPackageName())) continue;
+                        // 跳过 telecom
+                        if (pkg.startsWith("com.android.server.telecom")) continue;
+                        // 跳过 systemui
+                        if (pkg.equals("com.android.systemui")) continue;
+
+                        // 4. 记录第一个有效包名
+                        if (scan.anyPkg == null) {
+                            scan.anyPkg = pkg;
+                        }
+
+                        // 5. 检查是否正在播放
+                        android.media.session.PlaybackState ps = null;
+                        try {
+                            ps = ctrl.getPlaybackState();
+                        } catch (Throwable ignored) { }
+
+                        boolean playing = (ps != null)
+                                && (ps.getState() == android.media.session.PlaybackState.STATE_PLAYING);
+
+                        if (playing) {
+                            // 白名单检查：若已有 playingPkg 且新包不在白名单，跳过
+                            if (scan.playingPkg != null
+                                    && !PlayerList.isWhitelisted(scan.playingPkg)) {
+                                continue;
+                            }
+                            scan.playingPkg = pkg;
+                            try {
+                                scan.playingTitle = titleOf(ctrl);
+                            } catch (Throwable ignored) { }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            android.util.Log.w("C11WHEEL", "scan fail: " + t);
+        }
+
+        // 6. 汇总
+        scan.hasPlaying = (scan.playingPkg != null);
+        scan.hasAny = (scan.anyPkg != null);
+
+        // 7. 写缓存
+        scanCache = scan;
+        scanAt = now;
+
+        return scan;
     }
 
     @Override // android.service.notification.NotificationListenerService

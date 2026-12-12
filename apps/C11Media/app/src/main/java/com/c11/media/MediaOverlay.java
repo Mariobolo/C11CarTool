@@ -63,11 +63,25 @@ public final class MediaOverlay {
                         }
                     }
                     if (!MediaOverlay.added) {
+                        // [v0.2.0 修复] added 标志可能与真实状态不一致（进程重启/异常后）
+                        // addView 前先检查 root 是否已有父视图
                         try {
+                            if (MediaOverlay.root.getParent() != null) {
+                                // 已附着：先移除再重加，或直接认领
+                                try {
+                                    MediaOverlay.wm.removeView(MediaOverlay.root);
+                                } catch (Throwable ignored) { }
+                            }
                             MediaOverlay.wm.addView(MediaOverlay.root, MediaOverlay.params(context));
                             boolean unused3 = MediaOverlay.added = true;
                             return;
                         } catch (Throwable th) {
+                            // 若仍失败（已被附着），认为已添加，避免刷屏
+                            if (String.valueOf(th).contains("already been added")) {
+                                boolean unused4 = MediaOverlay.added = true;
+                                MediaOverlay.root.setVisibility(0);
+                                return;
+                            }
                             Log.w(MediaOverlay.TAG, "overlay add fail: " + th);
                             return;
                         }
