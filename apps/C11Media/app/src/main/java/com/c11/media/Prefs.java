@@ -171,34 +171,26 @@ public final class Prefs {
         	at jadx.core.dex.visitors.regions.RegionMaker.makeRegion(RegionMaker.java:94)
         	at jadx.core.dex.visitors.regions.RegionMakerVisitor.visit(RegionMakerVisitor.java:52)
         */
-    public static boolean wokeRecently(android.content.Context r3, java.lang.String r4, long r5) {
+public static boolean wokeRecently(Context context, String str, long j) {
         /*
-            r0 = 0
-            if (r4 == 0) goto L35
-            boolean r1 = r4.isEmpty()
-            if (r1 == 0) goto La
-            goto L35
-        La:
-            android.content.SharedPreferences r3 = sp(r3)     // Catch: java.lang.Throwable -> L35
-            java.lang.StringBuilder r1 = new java.lang.StringBuilder     // Catch: java.lang.Throwable -> L35
-            r1.<init>()     // Catch: java.lang.Throwable -> L35
-            java.lang.String r2 = "woke_at:"
-            java.lang.StringBuilder r1 = r1.append(r2)     // Catch: java.lang.Throwable -> L35
-            java.lang.StringBuilder r4 = r1.append(r4)     // Catch: java.lang.Throwable -> L35
-            java.lang.String r4 = r4.toString()     // Catch: java.lang.Throwable -> L35
-            r1 = 0
-            long r3 = r3.getLong(r4, r1)     // Catch: java.lang.Throwable -> L35
-            int r1 = (r3 > r1 ? 1 : (r3 == r1 ? 0 : -1))
-            if (r1 <= 0) goto L35
-            long r1 = java.lang.System.currentTimeMillis()     // Catch: java.lang.Throwable -> L35
-            long r1 = r1 - r3
-            int r3 = (r1 > r5 ? 1 : (r1 == r5 ? 0 : -1))
-            if (r3 >= 0) goto L35
-            r0 = 1
-        L35:
-            return r0
-        */
-        throw new UnsupportedOperationException("Method not decompiled: com.c11.media.Prefs.wokeRecently(android.content.Context, java.lang.String, long):boolean");
+         * [v0.2.0 修复] 原 jadx 反编译失败（抛 UnsupportedOperationException）。
+         * 从 smali 还原（Prefs.smali wokeRecently）：
+         *   读 "woke_at:<pkg>" 时间戳，
+         *   若 (now - wokeAt) < j 则返回 true（j 是窗口毫秒数）。
+         */
+        if (str == null || str.isEmpty()) {
+            return false;
+        }
+        try {
+            SharedPreferences sp = sp(context);
+            long wokeAt = sp.getLong("woke_at:" + str, 0L);
+            if (wokeAt <= 0L) {
+                return false;
+            }
+            return (System.currentTimeMillis() - wokeAt) < j;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     public static void forget(Context context, String str) {

@@ -180,73 +180,70 @@ public class MainActivity extends Activity {
     */
     public void refreshPerms() {
         /*
-            r5 = this;
-            r0 = 1
-            r1 = 0
-            int r2 = android.os.Build.VERSION.SDK_INT     // Catch: java.lang.Throwable -> L55
-            r3 = 27
-            if (r2 < r3) goto L21
-            java.lang.String r2 = "notification"
-            java.lang.Object r2 = r5.getSystemService(r2)     // Catch: java.lang.Throwable -> L55
-            android.app.NotificationManager r2 = (android.app.NotificationManager) r2     // Catch: java.lang.Throwable -> L55
-            if (r2 == 0) goto L55
-            android.content.ComponentName r3 = new android.content.ComponentName     // Catch: java.lang.Throwable -> L55
-            java.lang.Class<com.c11.media.NLService> r4 = com.c11.media.NLService.class
-            r3.<init>(r5, r4)     // Catch: java.lang.Throwable -> L55
-            boolean r2 = r2.isNotificationListenerAccessGranted(r3)     // Catch: java.lang.Throwable -> L55
-            if (r2 == 0) goto L55
-        L1f:
-            r2 = r0
-            goto L56
-        L21:
-            android.content.ContentResolver r2 = r5.getContentResolver()     // Catch: java.lang.Throwable -> L55
-            java.lang.String r3 = "enabled_notification_listeners"
-            java.lang.String r2 = android.provider.Settings.Secure.getString(r2, r3)     // Catch: java.lang.Throwable -> L55
-            if (r2 == 0) goto L55
-            java.lang.StringBuilder r3 = new java.lang.StringBuilder     // Catch: java.lang.Throwable -> L55
-            r3.<init>()     // Catch: java.lang.Throwable -> L55
-            java.lang.String r4 = r5.getPackageName()     // Catch: java.lang.Throwable -> L55
-            java.lang.StringBuilder r3 = r3.append(r4)     // Catch: java.lang.Throwable -> L55
-            java.lang.String r4 = "/"
-            java.lang.StringBuilder r3 = r3.append(r4)     // Catch: java.lang.Throwable -> L55
-            java.lang.Class<com.c11.media.NLService> r4 = com.c11.media.NLService.class
-            java.lang.String r4 = r4.getName()     // Catch: java.lang.Throwable -> L55
-            java.lang.StringBuilder r3 = r3.append(r4)     // Catch: java.lang.Throwable -> L55
-            java.lang.String r3 = r3.toString()     // Catch: java.lang.Throwable -> L55
-            boolean r2 = r2.contains(r3)     // Catch: java.lang.Throwable -> L55
-            if (r2 == 0) goto L55
-            goto L1f
-        L55:
-            r2 = r1
-        L56:
-            android.widget.TextView r3 = r5.stNl
-            r5.mark(r3, r2)
-            boolean r3 = android.provider.Settings.canDrawOverlays(r5)     // Catch: java.lang.Throwable -> L60
-            goto L61
-        L60:
-            r3 = r1
-        L61:
-            android.widget.TextView r4 = r5.stOverlay
-            r5.mark(r4, r3)
-            java.lang.String r4 = "android.permission.WRITE_SECURE_SETTINGS"
-            int r4 = r5.checkSelfPermission(r4)
-            if (r4 != 0) goto L6f
-            goto L70
-        L6f:
-            r0 = r1
-        L70:
-            android.widget.TextView r1 = r5.stSecure
-            r5.mark(r1, r0)
-            if (r2 == 0) goto L82
-            if (r3 == 0) goto L82
-            if (r0 == 0) goto L82
-            android.widget.TextView r0 = r5.tvNote
-            java.lang.String r1 = "三个权限都开好了，直接用方向盘就行。"
-            r0.setText(r1)
-        L82:
-            return
-        */
-        throw new UnsupportedOperationException("Method not decompiled: com.c11.media.MainActivity.refreshPerms():void");
+         * [v0.2.0 修复] 原 jadx 反编译失败（抛 UnsupportedOperationException，
+         * 导致 MainActivity 一启动就 FATAL EXCEPTION 崩溃）。
+         * 本实现从 smali 还原
+         * （_SECRET_C11_PRIVATE/fangkong_ref/decomp/.../MainActivity.smali L207-372）。
+         *
+         * 检查三个关键权限并把状态刷到 UI：
+         *   1. 通知监听（NotificationListener）— 读媒体元数据
+         *   2. 悬浮窗（SYSTEM_ALERT_WINDOW）— 显示歌词/歌名
+         *   3. WRITE_SECURE_SETTINGS — 兼容旧逻辑
+         */
+        boolean nlOk;
+        try {
+            // ---- 1. 通知监听权限 ----
+            boolean granted = false;
+            if (android.os.Build.VERSION.SDK_INT >= 27) {
+                android.app.NotificationManager nm =
+                        (android.app.NotificationManager) getSystemService("notification");
+                if (nm != null) {
+                    android.content.ComponentName cn =
+                            new android.content.ComponentName(this, NLService.class);
+                    granted = nm.isNotificationListenerAccessGranted(cn);
+                }
+            }
+            // 兜底：读 secure settings 字符串
+            if (!granted) {
+                String list = android.provider.Settings.Secure.getString(
+                        getContentResolver(),
+                        "enabled_notification_listeners");
+                if (list != null) {
+                    String me = getPackageName() + "/" + NLService.class.getName();
+                    granted = list.contains(me);
+                }
+            }
+            nlOk = granted;
+        } catch (Throwable t) {
+            nlOk = false;
+        }
+        mark(stNl, nlOk);
+
+        // ---- 2. 悬浮窗权限 ----
+        boolean overlayOk;
+        try {
+            overlayOk = android.provider.Settings.canDrawOverlays(this);
+        } catch (Throwable t) {
+            overlayOk = false;
+        }
+        mark(stOverlay, overlayOk);
+
+        // ---- 3. WRITE_SECURE_SETTINGS ----
+        boolean secureOk;
+        try {
+            secureOk = checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
+            secureOk = false;
+        }
+        mark(stSecure, secureOk);
+
+        // ---- 汇总提示 ----
+        if (nlOk && overlayOk && secureOk) {
+            if (tvNote != null) {
+                tvNote.setText("三个权限都开好了，直接用方向盘就行。");
+            }
+        }
     }
 
     private void mark(TextView textView, boolean z) {
