@@ -227,6 +227,40 @@ curl ".../api/leap-bridge?sync=system_log_service"   # 触发（<1秒）
 
 ---
 
+### P1-4 修复 C11Media NLService.scanSessions() 🟡
+
+**发现（2026-12-12 上机，报告 298）**：
+```
+C11WHEEL: update fail: java.lang.UnsupportedOperationException:
+Method not decompiled: com.c11.media.NLService.scanSessions(Context):Scan
+```
+
+**原因**：jadx 反编译失败，Java 里是抛异常占位；原 smali 有完整实现：
+`_SECRET_C11_PRIVATE/fangkong_ref/decomp/smali/com/c11/wheelbridge/NLService.smali` L693。
+
+**待做**：从 smali 手工还原 `scanSessions()`，返回 `Scan` 对象（hasPlaying/playingPkg/hasAny/anyPkg）。
+
+**已验证的其他部分**：
+- ✅ C11Media 装/启动成功
+- ✅ Shell 对接底座成功（`exec[priv]` 日志证明）
+- ✅ 通知监听绑定成功（用 `cmd notification allow_listener`）
+
+---
+
+### P1-5 C11Dvr native so 路径 🟡
+
+**发现（2026-12-12 上机）**：
+```
+run-as com.c11.dvr ls lib/arm64/ → No such file
+日志只有 CamTest: dumpFrameCount 0，未触发 QCarCamJni probe
+```
+
+**原因**：shellinstall 安装 APK 时不解压 `lib/arm64-v8a/`（已知限制）。
+
+**待做**：把 3 个相机 so 放 assets 运行时释放，或单独 push 到私有目录。
+
+---
+
 ## P2 — 重要
 
 ### P2-1 鉴权（开放模式，已按用户决策实现）✅
