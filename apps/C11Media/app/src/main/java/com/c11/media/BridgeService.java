@@ -68,6 +68,22 @@ public class BridgeService extends Service {
         filter.addAction(ACTION_METER);
         registerReceiver(broadcastReceiver, filter);
         Log.i(TAG, "service started, receiver registered (music + meter)");
+
+        /*
+         * [v1.2.0] ★ 注册零跑官方方控回调（首选通道）。
+         * 通过 system_sdk_service 的 regCarStatusCallback，
+         * 能直接收到方向盘按键（报告 309/310 验证的机制）。
+         */
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    boolean ok = WheelBinding.bind(getApplicationContext());
+                    Log.i(TAG, "方控官方回调绑定结果: " + ok);
+                } catch (Throwable t) {
+                    Log.w(TAG, "方控官方回调绑定异常: " + t);
+                }
+            }
+        }, "wheel-bind").start();
     }
 
     private boolean appCenterWheelOn() {
