@@ -41,30 +41,73 @@ public final class PrivilegeService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        Log.i(TAG, "C11Privilege 授权底座启动 (v0.1.0)");
+        /*
+         * ★★★ [v1.1.0 关键修复] 必须做成【前台服务】！
+         *
+         * 实测问题：底座启动后一切正常，但只要用户切到别的 App
+         * （比如导航），Activity 进后台 → 系统判定服务可回收 →
+         * PrivilegeService 被 Destroy → 8092 socket 关闭 →
+         * 但进程还活着 → 表现为"端口没监听、API 无响应、进程存在"。
+         *
+         * 这正是反复出现的"底座莫名其妙死掉"的根因。
+         * 解法：startForeground + 常驻通知，系统不会回收。
+         */
+        startForegroundSafely();
 
-        // 初始化基础设施（Sh 需要 appContext 做 ADB 密钥存储）
-        try {
-            Sh.setContext(getApplicationContext());
-            Log.i(TAG, "Sh.setContext OK");
-        } catch (Throwable t) {
-            Log.w(TAG, "Sh.setContext 失败: " + t);
-        }
+        final android.content.Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                Log.i(TAG, "C11Privilege 授权底座初始化开始");
+                try {
+                    Sh.setContext(app);
+                    Log.i(TAG, "Sh.setContext OK");
+                } catch (Throwable t) {
+                    Log.w(TAG, "Sh.setContext 失败: " + t);
+                }
+                try {
+                    String token = AuthToken.init(app);
+                    Log.i(TAG, "鉴权 token 就绪 (" + token.substring(0, Math.min(8, token.length())) + "...)");
+                } catch (Throwable t) {
+                    Log.e(TAG, "AuthToken.init 失败: " + t);
+                }
+                try {
+                    web = new PrivilegeWebServer(app);
+                    Log.i(TAG, "权限底座 HTTP 服务已就绪");
+                } catch (Throwable t) {
+                    Log.e(TAG, "权限底座 HTTP 启动失败: " + t);
+                }
+            }
+        }, "priv-init").start();
+        Log.i(TAG, "C11Privilege onCreate 已返回（初始化在后台线程）");
+    }
 
-        // ★ [v0.7.0 P2-1] 生成鉴权 token（每次启动随机，写入私有文件）
+    /** [v1.1.0] 前台服务 + 常驻通知，避免被系统回收。 */
+    private void startForegroundSafely() {
         try {
-            String token = AuthToken.init(getApplicationContext());
-            Log.i(TAG, "鉴权 token 已就绪 (" + token.substring(0, 8) + "...)");
+            final String CH = "c11_priv";
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                android.app.NotificationManager nm =
+                        (android.app.NotificationManager) getSystemService("notification");
+                if (nm != null) {
+                    android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                            CH, "C11 权限底座", android.app.NotificationManager.IMPORTANCE_MIN);
+                    ch.setShowBadge(false);
+                    nm.createNotificationChannel(ch);
+                }
+            }
+            android.app.Notification n =
+                    (android.os.Build.VERSION.SDK_INT >= 26
+                            ? new android.app.Notification.Builder(this, CH)
+                            : new android.app.Notification.Builder(this))
+                    .setContentTitle("C11 权限底座")
+                    .setContentText("运行中 · 端口 8092")
+                    .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                    .setOngoing(true)
+                    .build();
+            startForeground(1001, n);
+            Log.i(TAG, "已进入前台服务模式");
         } catch (Throwable t) {
-            Log.e(TAG, "AuthToken.init 失败: " + t);
-        }
-
-        // 启动权限底座 HTTP 服务（端口 8092）
-        try {
-            web = new PrivilegeWebServer(getApplicationContext());
-            Log.i(TAG, "权限底座 HTTP 服务已就绪");
-        } catch (Throwable t) {
-            Log.e(TAG, "权限底座 HTTP 启动失败: " + t);
+            Log.w(TAG, "startForeground 失败（可能缺权限）: " + t);
         }
     }
 

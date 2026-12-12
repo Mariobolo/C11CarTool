@@ -138,17 +138,41 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (statusView != null) {
-            try {
-                // ★ 必须先设 context，否则 Sh.run 会因 appContext==null 抛异常
-                Sh.setContext(getApplicationContext());
-                String svc = Sh.run("getprop init.svc.leap_logcat").out.trim();
-                statusView.setText("● 运行中  pid=" + android.os.Process.myPid()
-                        + "   端口=8092"
-                        + "   leap_logcat=" + (svc.isEmpty() ? "?" : svc));
-            } catch (Throwable t) {
-                statusView.setText("● 运行中  pid=" + android.os.Process.myPid()
-                        + "   端口=8092");
-            }
+            /*
+             * ★★★ [v1.1.0 关键修复] 绝对不能用 Sh.run()！
+             *
+             * Sh.run() 走通道优先级（PumpChannel 最高），
+             * 而 PumpChannel 一次执行要 20~30 秒（df-run + close/open + 触发）。
+             * 结果：MainActivity.onCreate 阻塞 25 秒 →
+             *       PrivilegeService 被判 ANR →
+             *       底座进程被杀 → 8092 永远不可用。
+             *
+             * 这里只是查一个属性，用 runDirect（本地 shell，毫秒级）即可。
+             * 而且放到后台线程，彻底不阻塞 UI。
+             */
+            Sh.setContext(getApplicationContext());
+            final android.widget.TextView sv = statusView;
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String s = "?";
+                    try {
+                        Sh.Result r = Sh.runDirect("getprop init.svc.leap_logcat", 3000);
+                        if (r != null && r.out != null && !r.out.trim().isEmpty()) {
+                            s = r.out.trim();
+                        }
+                    } catch (Throwable ignored) { }
+                    final String svcStr = s;
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            sv.setText("● 运行中  pid=" + android.os.Process.myPid()
+                                    + "   端口=8092"
+                                    + "   leap_logcat=" + svcStr);
+                        }
+                    });
+                }
+            }, "ui-status").start();
+            statusView.setText("● 运行中  pid=" + android.os.Process.myPid()
+                    + "   端口=8092");
         }
         // ★ 显示当前鉴权 token（供授权给车友用）
         if (tokenView != null) {

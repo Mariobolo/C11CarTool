@@ -235,7 +235,19 @@ public final class DfExecutor {
                     + " --spi " + spi
                     + " --aes-key " + aesHex;
             Logger.info(TAG, "执行: " + cmd);
-            Sh.Result r = Sh.run(cmd, 90000);
+            /*
+             * ★★★ [v1.0.0 关键修复] 必须用 runDirect，不能用 Sh.run！
+             *
+             * 原因：Sh.run 会走通道优先级（PumpChannel 最高），
+             * 而 PumpChannel.exec() 内部又要调 /api/df-run，
+             * 导致【无限递归】：
+             *   df-run → PumpChannel → df-run → PumpChannel → ...
+             * 表现为 "pump: 无输出（触发可能失败）"。
+             *
+             * dfx 是底座自己的原生二进制，直接从私有目录执行即可，
+             * 不需要经过任何通道。
+             */
+            Sh.Result r = Sh.runDirect(cmd, 90000);
             return "exit=" + r.exit
                     + "\nout=" + truncate(r.out, 1200)
                     + "\nerr=" + truncate(r.err, 400);

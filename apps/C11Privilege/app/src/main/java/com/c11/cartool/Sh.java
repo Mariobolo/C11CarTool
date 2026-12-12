@@ -694,6 +694,11 @@ public final class Sh {
     public static String channelsJson() {
         return ExecChannels.statusJson();
     }
+    /** [v1.0.0] runDirect 的单参数重载（默认 30 秒）。 */
+    static Result runDirect(String cmd) {
+        return runDirect(cmd, 30000);
+    }
+
     static Result runDirect(String cmd, long timeoutMs) {
         // 如果 ADB 已连接，通过 adb shell 执行（获得 shell uid=2000 权限）
         if (adbClient != null) {
@@ -885,4 +890,104 @@ public final class Sh {
             return result == null ? "" : result;
         }
     }
+    // ══════════════════════════════════════════════════════════════
+    // [v1.0.0] 命令泵辅助方法
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * 写文本文件。
+     *
+     * <p>[v1.0.0] 优先用 Java IO（最可靠，不受 shell 引号影响），
+     * 失败再退回 shell 方式。主要用于命令泵写 /sdcard/.c/c。</p>
+     */
+    public static boolean writeTextFile(String path, String content) {
+        // 1) Java IO（首选）
+        java.io.FileOutputStream fos = null;
+        try {
+            fos = new java.io.FileOutputStream(path, false);
+            fos.write(content.getBytes("UTF-8"));
+            fos.flush();
+            fos.close();
+            fos = null;
+            return true;
+        } catch (Throwable t) {
+            Logger.warn(TAG, "writeTextFile(IO) 失败: " + t);
+        } finally {
+            if (fos != null) {
+                try { fos.close(); } catch (Throwable ignored) { }
+            }
+        }
+        // 2) shell 兜底：用 base64 避开引号问题（runDirect 已包 sh -c，传裸命令）
+        try {
+            String b64 = android.util.Base64.encodeToString(
+                    content.getBytes("UTF-8"), android.util.Base64.NO_WRAP);
+            Result r = runDirect("echo " + b64 + " | /system/bin/base64 -d > " + path, 8000);
+            return r.exit == 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 读文本文件：优先 Java IO，失败退回 cat。 */
+    public static String readTextFile(String path) {
+        // 1) Java IO
+        java.io.FileInputStream fis = null;
+        try {
+            java.io.File f = new java.io.File(path);
+            if (!f.exists()) return "";
+            fis = new java.io.FileInputStream(f);
+            byte[] buf = new byte[(int) Math.min(f.length(), 65536)];
+            int n = fis.read(buf);
+            fis.close();
+            fis = null;
+            return new String(buf, 0, Math.max(n, 0), "UTF-8");
+        } catch (Throwable t) {
+            // 继续尝试 shell
+        } finally {
+            if (fis != null) {
+                try { fis.close(); } catch (Throwable ignored) { }
+            }
+        }
+        // 2) shell 兜底（runDirect 已包 sh -c，传裸命令）
+        try {
+            Result r = runDirect("cat " + path, 8000);
+            return r.out == null ? "" : r.out;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /**
+     * 调本机底座的 HTTP GET（命令泵内部用，不需要走通道）。
+     * 返回响应正文，失败返回 null。
+     */
+    public static String httpGetLocal(int port, String path, int timeoutMs) {
+        java.net.HttpURLConnection conn = null;
+        try {
+            java.net.URL url = new java.net.URL("http://127.0.0.1:" + port + path);
+            conn = (java.net.HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(Math.min(timeoutMs, 5000));
+            conn.setReadTimeout(timeoutMs);
+            conn.setRequestMethod("GET");
+            int code = conn.getResponseCode();
+            java.io.InputStream is = (code >= 200 && code < 300)
+                    ? conn.getInputStream() : conn.getErrorStream();
+            if (is == null) return null;
+            java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(is, "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            br.close();
+            return sb.toString();
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+
 }

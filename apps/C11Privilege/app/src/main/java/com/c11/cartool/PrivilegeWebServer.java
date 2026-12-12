@@ -108,6 +108,8 @@ public final class PrivilegeWebServer {
                 body = handleExec(path);
             } else if (path.startsWith("/api/adb-tn")) {
                 body = handleAdbTn(path);
+            } else if (path.startsWith("/api/grant")) {
+                body = handleGrant(path);
             } else if (path.startsWith("/api/info")) {
                 body = "{\"success\":true,\"app\":\"C11Privilege\",\"pid\":"
                         + android.os.Process.myPid() + ",\"port\":"
@@ -169,7 +171,7 @@ public final class PrivilegeWebServer {
         if (op == null) op = "cycle";
         StringBuilder sb = new StringBuilder("{\"success\":true,\"op\":\"").append(esc(op)).append("\"");
         try {
-            String before = Sh.run("getprop persist.sys.leap.logcat").out.trim();
+            String before = Sh.runDirect("getprop persist.sys.leap.logcat").out.trim();
             sb.append(",\"before\":\"").append(esc(before)).append("\"");
             if ("close".equals(op) || "cycle".equals(op)) {
                 sb.append(",\"closeOk\":").append(
@@ -181,9 +183,9 @@ public final class PrivilegeWebServer {
                         com.c11.cartool.vehicle.SystemSdkBridge.openLogServer().ok);
                 Thread.sleep(2500);
             }
-            String after = Sh.run("getprop persist.sys.leap.logcat").out.trim();
-            String svc = Sh.run("getprop init.svc.leap_logcat").out.trim();
-            String ps = Sh.run("ps -A | grep leap_logcat | head -2").out.trim();
+            String after = Sh.runDirect("getprop persist.sys.leap.logcat").out.trim();
+            String svc = Sh.runDirect("getprop init.svc.leap_logcat").out.trim();
+            String ps = Sh.runDirect("ps -A | grep leap_logcat | head -2").out.trim();
             sb.append(",\"after\":\"").append(esc(after)).append("\"");
             sb.append(",\"svc\":\"").append(esc(svc)).append("\"");
             sb.append(",\"ps\":\"").append(esc(ps)).append("\"");
@@ -247,6 +249,139 @@ public final class PrivilegeWebServer {
      *   GET /api/fuse?canrun=1        检查是否允许开机自动执行
      * </pre>
      */
+    /**
+     * [v0.9.0] 自动授权端点 —— 功能应用无需用户手工操作即可获得所需权限。
+     *
+     * <p>用法：
+     * <pre>
+     *   /api/grant?pkg=com.c11.media&what=nl,overlay,secure
+     * </pre>
+     * what（逗号分隔，省略=全部）：
+     * <ul>
+     *   <li><b>nl</b>      —— 通知监听 cmd notification allow_listener</li>
+     *   <li><b>overlay</b> —— 悬浮窗 appops set ... SYSTEM_ALERT_WINDOW allow</li>
+     *   <li><b>secure</b>  —— WRITE_SECURE_SETTINGS pm grant</li>
+     * </ul>
+     *
+     * <p>这些命令需要 shell(uid=2000)+，local 通道做不到，
+     * 因此强制走 ADB 通道；不可用时如实返回失败，不假装成功。
+     */
+    private String handleGrant(String path) {
+        try {
+            String pkg = param(path, "pkg");
+            if (pkg == null || pkg.isEmpty()) {
+                return "{\"success\":false,\"error\":\"缺少 pkg 参数\",\"code\":1101}";
+            }
+            if (!pkg.matches("[A-Za-z0-9_.]+")) {
+                return "{\"success\":false,\"error\":\"pkg 非法\",\"code\":1102}";
+            }
+
+            String what = param(path, "what");
+            if (what == null || what.isEmpty()) what = "nl,overlay,secure";
+            boolean doNl = what.contains("nl");
+            boolean doOverlay = what.contains("overlay");
+            boolean doSecure = what.contains("secure");
+
+            StringBuilder results = new StringBuilder("[");
+            boolean first = true;
+            int okCount = 0;
+            int total = 0;
+
+            if (doNl) {
+                total++;
+                String comp = findNlService(pkg);
+                if (comp == null) {
+                    results.append(first ? "" : ",");
+                    first = false;
+                    results.append("{\"what\":\"nl\",\"ok\":false,\"err\":\"未找到 NotificationListenerService 组件\"}");
+                } else {
+                    Sh.Result r = Sh.run("cmd notification allow_listener " + comp, 15000, true);
+                    boolean ok = r.exit == 0;
+                    if (ok) okCount++;
+                    results.append(first ? "" : ",");
+                    first = false;
+                    results.append("{\"what\":\"nl\",\"ok\":").append(ok)
+                           .append(",\"comp\":\"").append(esc(comp)).append("\"")
+                           .append(",\"exit\":").append(r.exit)
+                           .append(",\"out\":\"").append(esc(r.out)).append("\"")
+                           .append(",\"err\":\"").append(esc(r.err)).append("\"}");
+                }
+            }
+
+            if (doOverlay) {
+                total++;
+                Sh.Result r = Sh.run("appops set " + pkg + " SYSTEM_ALERT_WINDOW allow", 15000, true);
+                boolean ok = r.exit == 0;
+                if (ok) okCount++;
+                results.append(first ? "" : ",");
+                first = false;
+                results.append("{\"what\":\"overlay\",\"ok\":").append(ok)
+                       .append(",\"exit\":").append(r.exit)
+                       .append(",\"err\":\"").append(esc(r.err)).append("\"}");
+            }
+
+            if (doSecure) {
+                total++;
+                Sh.Result r = Sh.run("pm grant " + pkg + " android.permission.WRITE_SECURE_SETTINGS", 15000, true);
+                boolean ok = r.exit == 0;
+                if (ok) okCount++;
+                results.append(first ? "" : ",");
+                first = false;
+                results.append("{\"what\":\"secure\",\"ok\":").append(ok)
+                       .append(",\"exit\":").append(r.exit)
+                       .append(",\"err\":\"").append(esc(r.err)).append("\"}");
+            }
+
+            results.append("]");
+            Logger.info("PrivWeb", "grant " + pkg + " ok=" + okCount + "/" + total);
+            return "{\"success\":true,\"pkg\":\"" + esc(pkg) + "\""
+                    + ",\"okCount\":" + okCount
+                    + ",\"total\":" + total
+                    + ",\"results\":" + results
+                    + ",\"channel\":\"adb-forced\"}";
+        } catch (Throwable t) {
+            return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t)) + "\",\"code\":1199}";
+        }
+    }
+
+    /** 查某个包里的 NotificationListenerService 组件名（pkg/类全名），失败返回 null。 */
+    private String findNlService(String pkg) {
+        try {
+            Sh.Result r = Sh.run("dumpsys package " + pkg, 10000, true);
+            if (r.exit != 0 || r.out == null) return null;
+            String[] ls = r.out.split("\n");
+            String cur = null;
+            for (String raw : ls) {
+                String line = raw.trim();
+                int at = line.indexOf(pkg + "/");
+                if (at >= 0) {
+                    String tail = line.substring(at);
+                    int sp = tail.indexOf(' ');
+                    String comp = (sp > 0) ? tail.substring(0, sp) : tail;
+                    comp = comp.replace("}", "").trim();
+                    cur = normalizeComp(pkg, comp);
+                } else if (cur != null && line.startsWith("IntentFilter")
+                        || line.contains("android.service.notification.NotificationListenerService")) {
+                    if (line.contains("android.service.notification.NotificationListenerService")) {
+                        return cur;
+                    }
+                }
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    /** com.pkg/.Svc -> com.pkg/com.pkg.Svc */
+    private String normalizeComp(String pkg, String comp) {
+        if (comp == null) return null;
+        int slash = comp.indexOf('/');
+        if (slash < 0) return comp;
+        String p = comp.substring(0, slash);
+        String c = comp.substring(slash + 1);
+        if (c.startsWith(".")) c = p + c;
+        return p + "/" + c;
+    }
+
     /**
      * [v0.6.0 P0-2] 通用命令执行。
      *
