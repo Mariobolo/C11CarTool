@@ -1,225 +1,202 @@
-# SOME/IP 信号字典（C11）
+# SOME/IP 服务与信号完整表
 
-> 来源：车机系统应用反编译提取，共 **2534 个 CAN 信号**，44 个模块。
-> 完整 JSON：[CAN_SIGNALS.json](CAN_SIGNALS.json)
+> 权威来源：`c11carcontrol202008` CarDefineUtils（原厂车控中枢）
+> 补充来源：MultiMedia SomeIpSubManager、LeapmotorIflySpeech CanHeadUtils
+> 完整 JSON：[SOMEIP_SERVICES.json](SOMEIP_SERVICES.json)、[CAN_SIGNALS.json](CAN_SIGNALS.json)
 
 ---
 
-## 服务配置（8 个）
+## 一、12 个服务全表
 
-> ★ 权威来源：MultiMedia `SomeIpSubManager`（原厂媒体总控，比零听更全）
-
-| 服务 | serviceId | instanceId | groupId | 说明 |
+| 服务 | ServiceID | InstanceID | GroupID | 说明 |
 |---|---|---|---|---|
-| **CAN 总线** | 36931 | 36932 | 17424 | 车辆全部信号 + 媒体键 |
-| **WHEEL 方向盘** | 4353 | 20737 | 18176 | 音量/音乐键/静音 |
-| **VOICE 语音** | 36899 | 36900 | 36870 | 语音事件 |
-| **MQTT 业务** | 4209 | 20593 | 16497 | 喜马拉雅/音乐同步 |
-| **ICU 仪表** | 4161 | 20545 | 17920 | 仪表盘 |
-| **FACE 人脸** | 4354 | 20738 | 18178 | DMS/摄像头 |
+| **CAN** | 36931 (0x9043) | 36932 (0x9044) | 17424 (0x4410) | 车辆全部信号 + 媒体键 |
+| **WHEEL** | 4353 (0x1101) | 20737 (0x5101) | 18176 (0x4700) | 方向盘 12 个按键 |
+| **FACE** | 4354 (0x1102) | 20738 (0x5102) | 18178 (0x4702) | 人脸/DMS |
+| **NAP** | 4357 (0x1105) | 32768 (0x8000) | 36864 (0x9000) | 辅助驾驶 |
+| **CHARGE** | 4145 (0x1031) | 20529 (0x5031) | 17664 (0x4500) | 充电控制 |
+| **CARCTRL** | 28673 (0x7001) | 28674 (0x7002) | 28928 (0x7100) | 车控（空调/座椅/车窗）|
+| **ICU** | 4161 (0x1041) | 20545 (0x5041) | 17920 (0x4600) | 仪表盘 |
+| **REMOTE** | 4209 (0x1071) | 20593 (0x5071) | 16497 (0x4071) | MQTT 远程控制 |
+| **AG35** | 4195 (0x1063) | 20579 (0x5063) | 16481 (0x4061) | GPS/网络流量 |
+| **VOICE** | 36899 | 36900 | 36870 | 语音 |
 | **MEDIA_PUB** | 36865 | 36866 | 36867 | 媒体信息发布 |
-| GPS | (挂在 CAN) | — | — | 定位数据 |
 
-### ★★★ 方向盘媒体键（最常用）
+---
 
-| eventId | 含义 | 所属服务 |
+## 二、★★★ 方向盘按键（WHEEL 服务，12 个）
+
+| eventId | 十进制 | 含义 |
 |---|---|---|
-| **45102** | **上一曲** | CAN (36931) |
-| **45103** | **下一曲** | CAN (36931) |
-| **45108** | **暂停** | CAN (36931) |
-| **1110** | **档位** | CAN (36931) |
-| **21400** | 屏幕不显示 | CAN (36931) |
+| `0x1013` | **4115** | 自定义按键 |
+| `0x1014` | **4116** | 自动泊车 |
+| `0x1018` | **4119** | 低速提示音 |
+| `0x1019` | **4120** | 车辆解锁 |
+| `0x1020` | **4128** | 后视镜 |
+| `0x1021` | **4129** | 静音 |
+| `0x1022` | **4130** | 息屏 |
+| `0x1023` | **4131** | 360 环视 |
+| — | **4105** | 音量滚轮 |
+| — | **4112** | 音乐按键 |
+| — | **4114** | 语音键 |
+| — | **4118** | 静音（另一路）|
 
-### WHEEL 服务事件
+---
+
+## 三、★★★ 媒体键（CAN 服务下）
 
 | eventId | 含义 |
 |---|---|
-| **4105** | 音量滚轮 |
-| **4112** | 音乐按键 |
-| **4114** | 语音键（零听侧）|
-| **4118** | 静音 |
-| **4129** | 静音（精简版）|
+| **45102** | **上一曲** |
+| **45103** | **下一曲** |
+| **45108** | **暂停** |
+| **1110** | 档位 |
+| **21400** | 屏幕不显示 |
 
-### 其他服务事件
+> ★ 这组是原厂真正的方向盘媒体控制路径，
+> 比 `car.hmi.music.BROADCAST` 广播更直接。
+
+---
+
+## 四、★★ MQTT 远控（REMOTE 服务）
+
+| eventId | 十六进制 | 含义 |
+|---|---|---|
+| **715** | 0x2cb | 微信连接 |
+| **716** | 0x2cc | 手机连接 |
+| **723** | 0x2d3 | 流量告警 |
+| **726** | 0x2d6 | 方向盘加热控制 |
+| **728** | 0x2d8 | 蓝牙充电站 |
+| **729** | 0x2d9 | 遥控泊车 |
+| **738** | 0x2e2 | **★ 哨兵模式** |
+
+---
+
+## 五、仪表/续航（ICU 服务）
+
+| eventId | 十六进制 | 含义 |
+|---|---|---|
+| **301** | 0x12d | 续航里程 |
+| **12310** | 0x3016 | 电池低压 |
+| **25089** | 0x6201 | 交付状态 |
+| **20481** | 0x5001 | Android 显示 |
+| **28704** | 0x7020 | 续航扩展（电动 CLTC）|
+| **28705** | 0x7021 | 续航扩展（CLTC）|
+| **28707** | 0x7023 | 续航扩展（电动 WLTC）|
+| **28708** | 0x7024 | 续航扩展（WLTC）|
+
+---
+
+## 六、人脸/DMS（FACE 服务）
+
+| eventId | 十六进制 | 含义 |
+|---|---|---|
+| **4097** | 0x1001 | 注册结果 |
+| **4098** | 0x1002 | 登录结果 |
+| **4099** | 0x1003 | 删除结果 |
+| **4101** | 0x1005 | 同步信息 |
+| **17408** | 0x4400 | 弹窗 |
+
+---
+
+## 七、其他事件
 
 | 服务 | eventId | 含义 |
 |---|---|---|
-| VOICE | 91200 | 语音事件 |
-| MQTT | 711 | 喜马拉雅 token |
-| MQTT | 713 | App 音乐同步 |
-| MQTT | 723 | 流量告警 |
-| ICU | 301 | 仪表主事件 |
-| ICU | 12310 | 电池低压 |
-| MEDIA_PUB | 37889 / 37890 | 媒体信息 / 给App |
+| NAP | 1 | 辅助驾驶有效标志 |
+| AG35 | 4134 | 流量统计 |
+| AG35/CAN | 501 | GPS 数据 |
+| MEDIA_PUB | 37889 | 媒体信息 |
+| MEDIA_PUB | 37890 | 给 App 的媒体信息 |
 | MEDIA_PUB | 38145 | 专辑封面 |
 | MEDIA_PUB | 38401 | 音量 |
-| CAN | 501 | GPS 数据 |
+| MMI | 16896 | 预约充电 |
+| VOICE | 91200 | 语音事件 |
 
 ---
 
-## 模块清单（44 个，共 2534 信号）
+## 八、2534 个 CAN 信号
+
+完整字典见 [CAN_SIGNALS.json](CAN_SIGNALS.json)，44 个模块：
 
 | 模块 | 数量 | 说明 |
 |---|---|---|
-| BCM | 361 | 车身控制（门窗/灯/锁）|
-| CAN2 | 225 | 第二路 CAN（BCM 镜像）|
-| VCU | 216 | 整车控制器（档位/加速/充电）|
-| BMS | 208 | 电池管理（电压/温度/SOC）|
+| BCM | 361 | 车身（门窗/灯/锁）|
+| CAN2 | 225 | 第二路 CAN |
+| VCU | 216 | 整车（档位/加速/充电）|
+| BMS | 208 | 电池（电压/温度/SOC）|
 | Adas | 192 | 辅助驾驶 |
-| BBCM | 157 | 蓝牙/车身 |
-| ADAS | 153 | 辅助驾驶（大写）|
+| BBCM | 157 | 蓝牙车身 |
+| ADAS | 153 | 辅助驾驶 |
 | GW | 119 | 网关 |
 | IVI | 106 | 车机交互 |
-| ESCI | 105 | 座椅/电控 |
-| SCU | 84 | 座椅控制 |
-| RMCU | 77 | 后电机控制 |
+| ESCI | 105 | 座椅电控 |
+| SCU | 84 | 座椅 |
+| RMCU | 77 | 后电机 |
 | HVAC | 60 | 空调 |
-| AdasMcu | 48 | ADAS MCU |
-| LLED/RLED | 42+42 | 左/右灯 |
-| MRS | 32 | 后视镜 |
-| PTC | 32 | 加热器 |
-| FCT | 31 | 前摄像头 |
-| FMCU | 22 | 前电机控制 |
-| APS | 20 | 自动泊车 |
-| OBC | 19 | 车载充电 |
-| EPS | 18 | 转向 |
-| ICU | 16 | 仪表 |
-| TPMS | 16 | 胎压 |
-| ... | ... | 共 44 个模块 |
+| LLED/RLED | 84 | 灯 |
+| 其余 | ~400 | PTC/MRS/FCT/EPS/ICU/TPMS 等 |
 
 ---
 
-## 核心信号（车友常用）
+## 九、SOME/IP 路由配置
 
-### 车辆状态
+来自 `/vendor/etc/vsomeip/someip.json`：
 
-| 信号名 | eventId | 说明 |
-|---|---|---|
-| `VCU_GEARLEVELPOSSTS` | 查 JSON | **档位** |
-| `VCU_ACCMODE` | 1203 | 巡航模式 |
-| `VCU_ACCSTATES` | 1208 | 巡航状态 |
-| `CAN2_BCM_KEYPOSITION_ON2_MODE` | 查 JSON | 钥匙位置 |
-
-### 门窗/车身
-
-| 信号名 | eventId | 说明 |
-|---|---|---|
-| `BCM_DRIVERDOORSTS` | 查 JSON | 主驾门状态 |
-| `BCM_PASSENGERDOORSTS` | 查 JSON | 副驾门状态 |
-| `BCM_BACKDOORSTS` | 9127 | 后备箱 |
-| `CAN2_BCM_FLWIN_POS` | 查 JSON | 左前窗位置 |
-| `CAN2_BCM_FRWIN_POS` | 查 JSON | 右前窗位置 |
-| `CAN2_BCM_RLWIN_POS` | 查 JSON | 左后窗位置 |
-| `CAN2_BCM_RRWIN_POS` | 查 JSON | 右后窗位置 |
-| `CAN2_BCM_LCHILDRENLOCKSTS` | 查 JSON | 左童锁 |
-| `CAN2_BCM_RCHILDRENLOCKSTS` | 查 JSON | 右童锁 |
-
-### 灯光
-
-| 信号名 | eventId | 说明 |
-|---|---|---|
-| `CAN2_BCM_FLHEADLAMPSTS` | 查 JSON | 左前大灯 |
-| `CAN2_BCM_FRHEADLAMPSTS` | 查 JSON | 右前大灯 |
-| `BCM_LOWBEAMCTRL` | 查 JSON | 近光 |
-| `BCM_REARFOGCTRL` | 查 JSON | 后雾灯 |
-| `BCM_POSITIONLIGHTSCTRL` | 查 JSON | 位置灯 |
-
-### 空调
-
-| 信号名 | eventId | 说明 |
-|---|---|---|
-| `HVAC_ACWORKSTS` | 28103 | 空调工作状态 |
-| `HVAC_MODESTS` | 查 JSON | 模式 |
-| `HVAC_CYCLESTATUS` | 查 JSON | 循环状态 |
-| `HVAC_INSIDETEMP` | 查 JSON | 车内温度 |
-| `HVAC_OUTSIDETEMP` | 查 JSON | 车外温度 |
-| `HVAC_FRONTDEFROSTSTS` | 查 JSON | 前除霜 |
-| `HVAC_REARDEFROSTSTS` | 查 JSON | 后除霜 |
-| `HVAC_FLFANGEARDISPLAY` | 查 JSON | 风量 |
-
-### 座椅
-
-| 信号名 | eventId | 说明 |
-|---|---|---|
-| `SCU_FLSEATHORPERCENT` | 查 JSON | 左前座椅水平 |
-| `SCU_FLSEATBASEFRONTPERCENT` | 查 JSON | 左前座椅前部 |
-| `SCU_FLSEATBASEBACKPERCENT` | 查 JSON | 左前座椅后部 |
-| `SCU_FLHEATSTATUS` | 查 JSON | 左前加热 |
-| `SCU_FLHEATVENTSTATUS` | 查 JSON | 左前通风 |
-| `SCU_FRHEATSTATUS` | 查 JSON | 右前加热 |
-
-### 方向盘
-
-| 事件 | eventId | 说明 |
-|---|---|---|
-| 语音键 | 4114 | 语音唤醒 |
-| 音量滚轮 | 4105 | 音量调节 |
-| `RCP_VolumeAdjSW` | 查 JSON | 音量调节开关 |
-
----
-
-## 座位记忆/后视镜
-
-| 信号名 | 说明 |
-|---|---|
-| `CAN2_BCM_SRPOSITION_PER` | 座椅位置百分比 |
-| `CAN2_BCM_SSMOVEMENT` | 座椅移动 |
-| `CAN2_BCM_LMIRRHEATSTATUS` | 左后视镜加热 |
-| `CAN2_BCM_MIRRHEATSW` | 后视镜加热开关 |
-| `CAN2_BCM_STEERINGWHEELHEATINGSTS` | 方向盘加热 |
-
----
-
-## 其他
-
-| 信号名 | 说明 |
-|---|---|
-| `CAN2_BCM_SCREENNOTDISPLAY` | 屏幕不显示 |
-| `CAN2_BCM_RestModeSts` | 休息模式 |
-| `HVAC_SmartClearSts` | 智能除雾 |
-| `HVAC_ECOMSTS` | ECO 模式 |
-| `HVAC_ANIONWORKSTS` | 负离子 |
-| `HVAC_PTCHEATINGREQ` | PTC 加热请求 |
-| `IVI_HVACSynTemp` | 同步温度 |
-
----
-
-## 如何查具体 eventId
-
-```bash
-# 查 JSON 文件
-python -c "import json; d=json.load(open('CAN_SIGNALS.json')); print(d['modules']['BCM']['BCM_BACKDOORSTS'])"
+```json
+"unicast": "192.168.1.3",
+"services": [
+  {"service":"0x8011", "instance":"0x8012", "unreliable":"30515"},
+  {"service":"0x1062", "instance":"0x5062", "unreliable":"30516"}
+],
+"service-discovery": {
+  "multicast": "224.224.244.245",
+  "port": "30490",
+  "cyclic_offer_delay": "2000"
+}
 ```
 
-或者直接看 `CAN_SIGNALS.json`，按模块名索引。
-
----
-
-## 订阅/发布方式
-
-### 订阅（读取）
-
-```bash
-# 底座 API（实验性）
-curl -s '.../api/someip?collect=8'
+**发布目标地址**（实测可用）：
 ```
-
-### 发布（写入）
-
-```bash
-# 通用发布：service + event + value 全自定义
-curl -s '.../api/someip?service=36931&event=<eventId>&value=1'
+192.168.1.3:30490 / 30509
+192.168.1.25:30515 / 30509 / 30516
+192.168.1.1:30515
 ```
 
 ---
 
-## 注意
+## 十、如何订阅/发布
 
-1. **2534 个信号是完整字典**，但并非全部都在 CAN 总线上实时广播。
-   实际订阅时建议先小批量测试，确认哪些信号有数据。
+### 订阅（读）
 
-2. **信号值格式**：大部分是 ASCII 数字串（如 `"1"`、`"25"`），
-   少数是二进制。可用 `raw=1` 参数看原始数据。
+```bash
+# 预设模式
+curl -s '.../api/someip?media=10'    # 媒体键
+curl -s '.../api/someip?wheel=10'    # 方向盘
+curl -s '.../api/someip?remote=10'   # MQTT远控
+curl -s '.../api/someip?icu=10'      # 仪表
+curl -s '.../api/someip?nap=10'      # 辅助驾驶
+curl -s '.../api/someip?face=10'     # 人脸
+curl -s '.../api/someip?gps=10'      # GPS
+curl -s '.../api/someip?voice=10'    # 语音
 
-3. **写操作风险**：发布 SOME/IP 事件可控制车辆功能，
-   ⚠️ 请勿在行驶中测试，避免影响行车安全。
+# 通用模式（任意组合）
+curl -s '.../api/someip?s_svc=36931&s_inst=36932&s_group=17424&s_event=1110,45102&seconds=10'
+```
+
+### 发布（写）
+
+```bash
+# 任意 service + event + value
+curl -s '.../api/someip?service=36931&event=<eventId>&value=1&count=3'
+```
+
+---
+
+## 十一、注意事项
+
+1. **订阅需要 root 环境**：先 `/api/logserver?op=open`
+2. **发布不需要 root**：纯 UDP 发送
+3. **采样是"快照"**：每次 N 秒，不是常驻
+4. **写操作有风险**：发布车身控制信号可能影响行车，
+   ⚠️ 请勿在行驶中测试

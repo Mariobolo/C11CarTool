@@ -717,22 +717,33 @@ public final class PrivilegeWebServer {
                         + "\"count\":\"1-50，默认1\","
                         + "\"targets\":\"ip:port,ip:port（默认用内置6个已知地址）\"},"
                         + "\"collect\":{"
-                        + "\"collect\":\"采样CAN信号，值=秒数\","
                         + "\"media\":\"★媒体键（上一曲/下一曲/暂停/档位）\","
-                        + "\"wheel\":\"方向盘音量/静音\","
+                        + "\"wheel\":\"方向盘12个按键\","
+                        + "\"nap\":\"辅助驾驶\","
+                        + "\"face\":\"人脸/DMS\","
+                        + "\"remote\":\"MQTT远控（哨兵/遥控泊车）\","
+                        + "\"icu\":\"仪表盘（续航/电池）\","
+                        + "\"gps\":\"GPS/流量\","
                         + "\"voice\":\"语音服务\","
-                        + "\"mqtt\":\"MQTT业务通道\","
-                        + "\"icu\":\"仪表盘\","
-                        + "\"s_svc&s_inst&s_group&s_event\":\"通用采样，任意服务/事件\"},"
+                        + "\"collect\":\"核心CAN信号\","
+                        + "\"s_svc&s_inst&s_group&s_event&seconds\":\"通用采样\"},"
                         + "\"services\":{"
-                        + "\"CAN\":\"36931/36932/17424\","
-                        + "\"WHEEL\":\"4353/20737/18176\","
-                        + "\"VOICE\":\"36899/36900/36870\","
-                        + "\"MQTT\":\"4209/20593/16497\","
-                        + "\"ICU\":\"4161/20545/17920\"},"
+                        + "\"CAN\":{\"id\":\"36931/36932/17424\",\"hex\":\"0x9043/0x9044/0x4410\"},"
+                        + "\"WHEEL\":{\"id\":\"4353/20737/18176\",\"hex\":\"0x1101/0x5101/0x4700\"},"
+                        + "\"FACE\":{\"id\":\"4354/20738/18178\",\"hex\":\"0x1102/0x5102/0x4702\"},"
+                        + "\"NAP\":{\"id\":\"4357/32768/36864\",\"hex\":\"0x1105/0x8000/0x9000\"},"
+                        + "\"CHARGE\":{\"id\":\"4145/20529/17664\",\"hex\":\"0x1031/0x5031/0x4500\"},"
+                        + "\"CARCTRL\":{\"id\":\"28673/28674/28928\",\"hex\":\"0x7001/0x7002/0x7100\"},"
+                        + "\"ICU\":{\"id\":\"4161/20545/17920\",\"hex\":\"0x1041/0x5041/0x4600\"},"
+                        + "\"REMOTE\":{\"id\":\"4209/20593/16497\",\"hex\":\"0x1071/0x5071/0x4071\"},"
+                        + "\"AG35\":{\"id\":\"4195/20579/16481\",\"hex\":\"0x1063/0x5063/0x4061\"}},"
                         + "\"media_keys\":{\"45102\":\"上一曲\",\"45103\":\"下一曲\","
                         + "\"45108\":\"暂停\",\"1110\":\"档位\"},"
-                        + "\"docs\":\"docs/CAN_SIGNALS.json (2534个信号)\","
+                        + "\"wheel_keys\":{\"4105\":\"音量滚轮\",\"4112\":\"音乐键\","
+                        + "\"4114\":\"语音\",\"4115\":\"自定义\",\"4116\":\"自动泊车\","
+                        + "\"4118\":\"静音\",\"4119\":\"低速提示\",\"4120\":\"解锁\","
+                        + "\"4128\":\"后视镜\",\"4129\":\"静音精简\",\"4130\":\"息屏\",\"4131\":\"360环视\"},"
+                        + "\"docs\":\"docs/CAN_SIGNALS.json (2534个信号) + SOMEIP_SERVICES.json (12服务/47事件)\","
                         + "\"need_root\":false}";
             }
 
@@ -775,6 +786,10 @@ public final class PrivilegeWebServer {
             String voiceS = param(path, "voice");   // 语音
             String mqttS  = param(path, "mqtt");    // MQTT
             String icuS   = param(path, "icu");     // 仪表
+            String napS   = param(path, "nap");     // 辅助驾驶
+            String faceS  = param(path, "face");    // 人脸
+            String remS   = param(path, "remote");  // MQTT 远控
+            String gpsS   = param(path, "gps");     // GPS/网络
             String gSvc = param(path, "s_svc");     // 通用采样 service
             String gInst = param(path, "s_inst");
             String gGroup = param(path, "s_group");
@@ -819,6 +834,18 @@ public final class PrivilegeWebServer {
                 } else if (icuS != null) {
                     mode = "icu";
                     try { seconds = Integer.parseInt(icuS.trim()); } catch (Throwable ignored) { }
+                } else if (napS != null) {
+                    mode = "nap";
+                    try { seconds = Integer.parseInt(napS.trim()); } catch (Throwable ignored) { }
+                } else if (faceS != null) {
+                    mode = "face";
+                    try { seconds = Integer.parseInt(faceS.trim()); } catch (Throwable ignored) { }
+                } else if (remS != null) {
+                    mode = "remote";
+                    try { seconds = Integer.parseInt(remS.trim()); } catch (Throwable ignored) { }
+                } else if (gpsS != null) {
+                    mode = "gps";
+                    try { seconds = Integer.parseInt(gpsS.trim()); } catch (Throwable ignored) { }
                 }
                 seconds = clampSec(seconds);
 
@@ -832,6 +859,14 @@ public final class PrivilegeWebServer {
                     result = com.c11.cartool.someip.SomeIpSampler.sampleMqtt(appCtx, seconds);
                 } else if ("icu".equals(mode)) {
                     result = com.c11.cartool.someip.SomeIpSampler.sampleIcu(appCtx, seconds);
+                } else if ("nap".equals(mode)) {
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleNap(appCtx, seconds);
+                } else if ("face".equals(mode)) {
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleFace(appCtx, seconds);
+                } else if ("remote".equals(mode)) {
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleRemote(appCtx, seconds);
+                } else if ("gps".equals(mode)) {
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleGps(appCtx, seconds);
                 } else {
                     result = com.c11.cartool.someip.SomeIpSampler.sampleCan(appCtx, seconds);
                 }
@@ -866,6 +901,10 @@ public final class PrivilegeWebServer {
                 else if ("voice".equals(mode)) file = com.c11.cartool.someip.SomeIpSampler.DIR + "/voice.txt";
                 else if ("mqtt".equals(mode))  file = com.c11.cartool.someip.SomeIpSampler.DIR + "/mqtt.txt";
                 else if ("icu".equals(mode))   file = com.c11.cartool.someip.SomeIpSampler.DIR + "/icu.txt";
+                else if ("nap".equals(mode))   file = com.c11.cartool.someip.SomeIpSampler.DIR + "/nap.txt";
+                else if ("face".equals(mode))  file = com.c11.cartool.someip.SomeIpSampler.DIR + "/face.txt";
+                else if ("remote".equals(mode)) file = com.c11.cartool.someip.SomeIpSampler.DIR + "/remote.txt";
+                else if ("gps".equals(mode))   file = com.c11.cartool.someip.SomeIpSampler.DIR + "/gps.txt";
                 else if ("custom".equals(mode)) file = com.c11.cartool.someip.SomeIpSampler.DIR + "/any.txt";
                 else file = com.c11.cartool.someip.SomeIpSampler.EVENTS;
                 String txt = Sh.readTextFile(file);

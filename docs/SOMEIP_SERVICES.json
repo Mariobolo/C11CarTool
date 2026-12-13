@@ -1,105 +1,234 @@
 {
   "generated": "2026-12-13",
+  "version": 2,
   "sources": [
-    "MultiMedia SomeIpSubManager/SomeIpPubManager (媒体总控，权威)",
-    "LeapmotorIflySpeech CanHeadUtils (2534 CAN 信号)",
-    "LeapmotorIflySpeech SpeechSubSomeIP (零听订阅表)"
+    "★ c11carcontrol202008 CarDefineUtils.smali (原厂车控中枢，最权威)",
+    "MultiMedia SomeIpSubManager (原厂媒体总控)",
+    "LeapmotorIflySpeech CanHeadUtils + SpeechSubSomeIP (2534 CAN 信号)",
+    "vendor/etc/vsomeip/someip.json (vsomeip 路由配置)"
   ],
   "services": {
     "CAN": {
       "serviceId": 36931,
       "instanceId": 36932,
       "groupId": 17424,
+      "hex": {
+        "s": "0x9043",
+        "i": "0x9044",
+        "g": "0x4410"
+      },
       "desc": "CAN 总线（车辆全部信号）",
-      "telemetry_events": {
-        "1110": "GEAR 档位",
-        "21400": "CAN2_BCM_SCREENNOTDISPLAY 屏幕不显示"
+      "app": "car_main_sub",
+      "events": {
+        "1110": "档位 GEAR",
+        "21400": "屏幕不显示 SCREENNOTDISPLAY",
+        "45102": "上一曲 SONGCTRL_PREVIOUS",
+        "45103": "下一曲 SONGCTRL_NEXT",
+        "45108": "暂停 SONGCTRL_PAUSE",
+        "501": "GPS AG35_ANDROID_GPS"
       },
-      "control_events": {
-        "45102": "RCP_SONGCTRL_PREVIOUS 上一曲",
-        "45103": "RCP_SONGCTRL_NEXT 下一曲",
-        "45108": "RCP_SONGCTRL_PAUSE 暂停"
-      },
-      "note": "还可用 2534 个 CanHeadUtils opcode 订阅任意车辆信号"
+      "note": "另有 2534 个 CanHeadUtils opcode 可订阅任意车辆信号"
     },
     "WHEEL": {
       "serviceId": 4353,
       "instanceId": 20737,
       "groupId": 18176,
-      "desc": "方向盘/音量控制",
+      "hex": {
+        "s": "0x1101",
+        "i": "0x5101",
+        "g": "0x4700"
+      },
+      "desc": "方向盘按键服务（★原厂完整按键定义）",
+      "app": "wheelService_sub",
       "events": {
-        "4105": "VOLUME_WHEEL 音量滚轮",
-        "4112": "MUSIC_WHEEL 音乐按键",
-        "4114": "SPEECH 语音键（零听侧）",
-        "4118": "VOLUME_MUTE 静音",
-        "4129": "VOLUME_MUTE_LITE 静音(精简版)"
-      }
-    },
-    "VOICE": {
-      "serviceId": 36899,
-      "instanceId": 36900,
-      "groupId": 36870,
-      "desc": "语音服务",
-      "events": {
-        "91200": "语音事件"
-      }
-    },
-    "MQTT": {
-      "serviceId": 4209,
-      "instanceId": 20593,
-      "groupId": 16497,
-      "desc": "MQTT 业务通道",
-      "events": {
-        "711": "XMLY_TOKEN 喜马拉雅 token",
-        "713": "APP_SYN_MUSIC App 音乐同步",
-        "723": "CMP_FLOW_ALARM 流量告警"
-      }
-    },
-    "ICU": {
-      "serviceId": 4161,
-      "instanceId": 20545,
-      "groupId": 17920,
-      "desc": "仪表盘",
-      "events": {
-        "301": "ICU 主事件",
-        "12310": "BMSLOWNUL 电池低压"
+        "4105": "音量滚轮 VOLUME_WHEEL",
+        "4112": "音乐按键 MUSIC_WHEEL",
+        "4114": "语音键 SPEECH",
+        "4115": "自定义按键 CUSTOMBUTTON",
+        "4116": "自动泊车 AUTOPARKING",
+        "4118": "静音 VOLUME_MUTE",
+        "4119": "低速提示音 LOWSPEEDWARNING",
+        "4120": "车辆解锁 VEHICLEUNLOCK",
+        "4128": "后视镜 REARMIRROR",
+        "4129": "静音(精简) MUTE_LITE",
+        "4130": "息屏 NOSCREEN1",
+        "4131": "360环视 WHEEL_360"
       }
     },
     "FACE": {
       "serviceId": 4354,
       "instanceId": 20738,
       "groupId": 18178,
-      "desc": "人脸/摄像头/DMS",
+      "hex": {
+        "s": "0x1102",
+        "i": "0x5102",
+        "g": "0x4702"
+      },
+      "desc": "人脸识别/DMS",
+      "app": "camera_face_sub",
       "events": {
-        "4112": "FACE_EVENT_FDD"
+        "4097": "注册结果 REGRESULT",
+        "4098": "登录结果 LOGINRESULT",
+        "4099": "删除结果 DELETERES",
+        "4101": "同步信息 SYNCINFO",
+        "4112": "FACE_EVENT_FDD",
+        "17408": "人脸弹窗 POPUP_WINDOWS"
+      }
+    },
+    "NAP": {
+      "serviceId": 4357,
+      "instanceId": 32768,
+      "groupId": 36864,
+      "hex": {
+        "s": "0x1105",
+        "i": "0x8000",
+        "g": "0x9000"
+      },
+      "desc": "★ 辅助驾驶（NAP 导航辅助）",
+      "events": {
+        "1": "NAP_VALID 有效标志"
+      }
+    },
+    "CHARGE": {
+      "serviceId": 4145,
+      "instanceId": 20529,
+      "groupId": 17664,
+      "hex": {
+        "s": "0x1031",
+        "i": "0x5031",
+        "g": "0x4500"
+      },
+      "desc": "★ 充电控制",
+      "events": {}
+    },
+    "CARCTRL": {
+      "serviceId": 28673,
+      "instanceId": 28674,
+      "groupId": 28928,
+      "hex": {
+        "s": "0x7001",
+        "i": "0x7002",
+        "g": "0x7100"
+      },
+      "desc": "★ 车控（空调/座椅/车窗等）",
+      "events": {}
+    },
+    "ICU": {
+      "serviceId": 4161,
+      "instanceId": 20545,
+      "groupId": 17920,
+      "hex": {
+        "s": "0x1041",
+        "i": "0x5041",
+        "g": "0x4600"
+      },
+      "desc": "仪表盘",
+      "app": "hab_icu_sub",
+      "events": {
+        "301": "续航里程 REMAINMILEAGE",
+        "12310": "电池低压 BMSLOWNUL",
+        "25089": "交付状态 DELIVERY",
+        "20481": "Android显示 ANDROID_SHOW",
+        "28704": "续航扩展(电动CLTC) EXTEND_RANGE_ELEC_CLTC",
+        "28705": "续航扩展(CLTC) EXTEND_RANGE_CLTC",
+        "28707": "续航扩展(电动WLTC) EXTEND_RANGE_ELEC_WLTC",
+        "28708": "续航扩展(WLTC) EXTEND_RANGE_WLTC"
+      }
+    },
+    "REMOTE_CTRL": {
+      "serviceId": 4209,
+      "instanceId": 20593,
+      "groupId": 16497,
+      "hex": {
+        "s": "0x1071",
+        "i": "0x5071",
+        "g": "0x4071"
+      },
+      "desc": "★ MQTT 远程控制（App→车）",
+      "app": "phone_sub",
+      "events": {
+        "715": "微信连接 WEIXIN_CON",
+        "716": "手机连接 PHONE_CON",
+        "723": "流量告警 CMP_FLOW_ALARM",
+        "726": "方向盘加热 STEERINGWHEELHEATCONTROL",
+        "728": "蓝牙充电站 BLUETOOTH_CHARGE_STATION",
+        "729": "遥控泊车 REMOTE_PARKING",
+        "738": "★哨兵模式 REMOTE_SentineMode"
+      }
+    },
+    "AG35": {
+      "serviceId": 4195,
+      "instanceId": 20579,
+      "groupId": 16481,
+      "hex": {
+        "s": "0x1063",
+        "i": "0x5063",
+        "g": "0x4061"
+      },
+      "desc": "GPS / 网络流量",
+      "events": {
+        "4134": "流量统计 NETFLOW"
+      }
+    },
+    "VOICE": {
+      "serviceId": 36899,
+      "instanceId": 36900,
+      "groupId": 36870,
+      "hex": {
+        "s": "0x9023",
+        "i": "0x9024",
+        "g": "0x9010"
+      },
+      "desc": "语音服务",
+      "events": {
+        "91200": "语音事件"
       }
     },
     "MEDIA_PUB": {
       "serviceId": 36865,
       "instanceId": 36866,
       "groupId": 36867,
-      "desc": "媒体信息发布（原厂多媒体向外播）",
+      "desc": "媒体信息发布",
+      "app": "media_pub",
       "events": {
-        "37889": "INFO 媒体信息",
-        "37890": "INFO_FOR_APP 给 App 的媒体信息",
-        "38145": "COVER 专辑封面",
-        "38401": "VOLUME 音量"
-      },
-      "appName": "media_pub"
+        "37889": "媒体信息 INFO",
+        "37890": "给App的媒体信息 INFO_FOR_APP",
+        "38145": "专辑封面 COVER",
+        "38401": "音量 VOLUME"
+      }
     },
-    "GPS": {
-      "desc": "GPS 定位（事件挂在 CAN 服务下）",
+    "MMI": {
+      "desc": "多媒体接口",
       "events": {
-        "501": "AG35_ANDROID_GPS GPS 数据"
+        "16896": "预约充电 RESERCHG_ANDROID"
       }
     }
   },
+  "media_keys_cn_note": "★ 45102/45103/45108 是原厂方向盘媒体键（CAN 服务下）",
   "publish_targets": [
+    "192.168.1.3:30490",
+    "192.168.1.3:30509",
     "192.168.1.25:30515",
     "192.168.1.25:30509",
     "192.168.1.25:30516",
-    "192.168.1.3:30490",
-    "192.168.1.3:30509",
     "192.168.1.1:30515"
+  ],
+  "sd_config": {
+    "multicast": "224.224.244.245",
+    "port": 30490,
+    "cyclic_offer_delay_ms": 2000,
+    "unicast": "192.168.1.3"
+  },
+  "routed_services": [
+    {
+      "service": "0x8011",
+      "instance": "0x8012",
+      "unreliable": 30515
+    },
+    {
+      "service": "0x1062",
+      "instance": "0x5062",
+      "unreliable": 30516
+    }
   ]
 }
