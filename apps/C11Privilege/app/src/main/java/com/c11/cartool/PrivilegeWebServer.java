@@ -114,6 +114,8 @@ public final class PrivilegeWebServer {
                 body = handleGrant(path);
             } else if (path.startsWith("/api/vehicle")) {
                 body = handleVehicle(path);
+            } else if (path.startsWith("/api/someip")) {
+                body = handleSomeIp(path);
             } else if (path.startsWith("/api/info")) {
                 body = "{\"success\":true,\"app\":\"C11Privilege\",\"pid\":"
                         + android.os.Process.myPid() + ",\"port\":"
@@ -641,6 +643,108 @@ public final class PrivilegeWebServer {
             sb.append(",\"warning\":\"system_sdk_service 不可用\"");
         }
         return sb.append("}").toString();
+    }
+
+    /**
+     * [v0.1.2] SOME/IP CAN 信号采样 API。
+     *
+     * <h3>为什么是"采样"</h3>
+     * 常态常驻需 nohup，通过命令泵启动会失败（子进程被清理）。
+     * 采样模式：每次启动 c11someip -t N 秒收集信号后退出，
+     * CAN 信号周期广播，8 秒足够抓全一轮。
+     *
+     * <h3>用法</h3>
+     * <pre>
+     *   /api/someip                      → 说明 + 已知服务
+     *   /api/someip?collect=8            → 采样 CAN 信号 8 秒
+     *   /api/someip?wheel=10             → 采样方向盘事件 10 秒
+     *   /api/someip?raw=1&collect=8      → 返回原始文本
+     *   /api/someip?deploy=1             → 只部署资源不采样
+     * </pre>
+     *
+     * <h3>返回</h3>
+     * <pre>
+     * {"success":true,"seconds":8,"count":12,
+     *  "signals":{"8101":"0","8102":"1",...}}
+     * </pre>
+     */
+    private String handleSomeIp(String path) {
+        try {
+            String deploy = param(path, "deploy");
+            String raw = param(path, "raw");
+            String collectS = param(path, "collect");
+            String wheelS = param(path, "wheel");
+
+            // 无参 → 自描述
+            if (deploy == null && collectS == null && wheelS == null) {
+                return "{\"success\":true,\"endpoint\":\"/api/someip\","
+                        + "\"hint\":\"采样 CAN 信号（非常驻）\","
+                        + "\"params\":{"
+                        + "\"collect\":\"采样CAN信号，值=秒数（建议8-15）\","
+                        + "\"wheel\":\"采样方向盘事件，值=秒数\","
+                        + "\"raw\":\"1=返回原始文本\"},"
+                        + "\"services\":{"
+                        + "\"CAN\":{\"svc\":36931,\"inst\":36932,\"group\":17424},"
+                        + "\"WHEEL\":{\"svc\":4353,\"inst\":20737,\"group\":18176}},"
+                        + "\"note\":\"需先 /api/logserver?op=open 启动 root 环境\"}";
+            }
+
+            // 只部署
+            if ("1".equals(deploy)) {
+                boolean ok = com.c11.cartool.someip.SomeIpSampler.ensureDeployed(appCtx);
+                return "{\"success\":" + ok + ",\"action\":\"deploy\","
+                        + "\"dir\":\"" + com.c11.cartool.someip.SomeIpSampler.DIR + "\"}";
+            }
+
+            // 采样
+            int seconds = 8;
+            boolean isWheel = false;
+            if (collectS != null) {
+                try { seconds = Integer.parseInt(collectS.trim()); } catch (Throwable ignored) { }
+            } else if (wheelS != null) {
+                isWheel = true;
+                try { seconds = Integer.parseInt(wheelS.trim()); } catch (Throwable ignored) { }
+            }
+            if (seconds < 3) seconds = 3;
+            if (seconds > 60) seconds = 60;   // 上限 60 秒（pump 通道慢）
+
+            java.util.Map<Integer, String> result = isWheel
+                    ? com.c11.cartool.someip.SomeIpSampler.sampleWheel(appCtx, seconds)
+                    : com.c11.cartool.someip.SomeIpSampler.sampleCan(appCtx, seconds);
+
+            StringBuilder sb = new StringBuilder("{\"success\":true");
+            sb.append(",\"mode\":\"").append(isWheel ? "wheel" : "can").append("\"");
+            sb.append(",\"seconds\":").append(seconds);
+
+            if (result == null) {
+                sb.append(",\"count\":0,\"signals\":{}");
+                sb.append(",\"error\":\"无数据（检查 leap_logcat 是否在运行、c11someip 是否可执行）\"");
+                return sb.append("}").toString();
+            }
+
+            sb.append(",\"count\":").append(result.size());
+            sb.append(",\"signals\":{");
+            boolean first = true;
+            for (java.util.Map.Entry<Integer, String> e : result.entrySet()) {
+                if (!first) sb.append(",");
+                first = false;
+                sb.append("\"").append(e.getKey()).append("\":\"")
+                  .append(esc(e.getValue())).append("\"");
+            }
+            sb.append("}");
+
+            // 原始文本
+            if ("1".equals(raw)) {
+                String txt = Sh.readTextFile(isWheel
+                        ? com.c11.cartool.someip.SomeIpSampler.DIR + "/wheel.txt"
+                        : com.c11.cartool.someip.SomeIpSampler.EVENTS);
+                sb.append(",\"raw\":\"").append(esc(txt)).append("\"");
+            }
+            return sb.append("}").toString();
+        } catch (Throwable t) {
+            return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t))
+                    + "\",\"code\":1601}";
+        }
     }
 
     private String handleDfRun(String path) {

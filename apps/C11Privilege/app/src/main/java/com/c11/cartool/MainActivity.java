@@ -76,7 +76,7 @@ public final class MainActivity extends Activity {
         note(root, "统一返回 JSON: success / exit / out / err / channel / durationMs");
         note(root, "channel 字段告诉你实际用了哪条通道，按它判断能力和速度。");
 
-        section(root, "③ 能力清单（10 个端点）");
+        section(root, "③ 能力清单（11 个端点）");
         api(root, "/api/info", "底座状态 + 通道列表 + 鉴权信息", GREEN);
         code(root, "curl 'http://127.0.0.1:8092/api/info'");
         api(root, "/api/exec", "★ 通用命令执行（核心）", GREEN);
@@ -89,6 +89,16 @@ public final class MainActivity extends Activity {
         code(root, "?pkg=com.xxx&what=nl,overlay");
         api(root, "/api/vehicle", "车辆信息读写（15 方法）", GREEN);
         code(root, "?get=vin / model / location ...");
+
+        section(root, "★ SOME/IP CAN 信号（新增）");
+        api(root, "/api/someip", "CAN 信号采样（非常驻）", GREEN);
+        code(root, "?collect=8      采样 CAN 信号 8 秒");
+        code(root, "?wheel=10       采样方向盘事件 10 秒");
+        code(root, "?deploy=1       只部署资源");
+        code(root, "?raw=1          返回原始文本");
+        note(root, "CAN 服务: svc=36931 inst=36932 group=17424");
+        note(root, "方向盘服务: svc=4353 inst=20737 group=18176");
+        note(root, "★ 采样前需先 /api/logserver?op=open 启动 root 环境");
         api(root, "/api/df-probe", "DF 前提探测（实验）", 0xFFFFC107);
         api(root, "/api/df-run", "页缓存写（实验）", 0xFFFFC107);
         api(root, "/api/fuse", "熔断保护状态", GREEN);
@@ -123,7 +133,7 @@ public final class MainActivity extends Activity {
         stat(root, "日志服务启停", true);
         stat(root, "能力查询 /api/info", true);
         stat(root, "命令泵系统域 uid=0", false);
-        stat(root, "SOME/IP 订阅 API", false);
+        stat(root, "SOME/IP CAN 采样（实验）", false);
 
         section(root, "⑧ 实验性能力（谨慎）");
         note(root, "pump 通道 / df-run / df-probe 为实验性，可能超时或失败。");

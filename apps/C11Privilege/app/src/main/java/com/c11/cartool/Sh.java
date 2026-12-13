@@ -63,6 +63,11 @@ public final class Sh {
     /** [v0.1.1] 供通道判断 assets 能力用（如 pump 是否有 dfx 载荷）。 */
     public static android.content.Context app() { return appContext; }
 
+    /** [v0.1.2] 供子包做轻量本地操作（chmod/rm 等，不走通道）。 */
+    public static Result local(String cmd, long timeoutMs) {
+        return runDirect(cmd, timeoutMs);
+    }
+
     /** 默认超时时间（毫秒） */
     public static final long DEFAULT_TIMEOUT_MS = 10000;
 
