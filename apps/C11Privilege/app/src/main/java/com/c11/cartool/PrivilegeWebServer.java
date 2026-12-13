@@ -744,6 +744,15 @@ public final class PrivilegeWebServer {
                         + "\"4118\":\"静音\",\"4119\":\"低速提示\",\"4120\":\"解锁\","
                         + "\"4128\":\"后视镜\",\"4129\":\"静音精简\",\"4130\":\"息屏\",\"4131\":\"360环视\"},"
                         + "\"docs\":\"docs/CAN_SIGNALS.json (2534个信号) + SOMEIP_SERVICES.json (12服务/47事件)\","
+                        + "\"daemon\":{"
+                        + "\"desc\":\"★常驻订阅（持续累积，非快照）\","
+                        + "\"start\":\"?daemon=start&preset=media|wheel|nap|face|remote|icu|gps|voice|can\","
+                        + "\"custom\":\"?daemon=start&preset=custom&args=-s 36931 -i 36932 -g 17424 -e 1110\","
+                        + "\"stop\":\"?daemon=stop\","
+                        + "\"status\":\"?daemon=status\","
+                        + "\"snapshot\":\"?daemon=snapshot&lines=500  取每个事件最后值\","
+                        + "\"tail\":\"?daemon=tail&lines=30  取原始尾部\"},"
+                        + "\"engine\":\"?engine=1 强制 app_process（推荐）| 2 强制原生\","
                         + "\"need_root\":false}";
             }
 
@@ -779,6 +788,71 @@ public final class PrivilegeWebServer {
                 boolean ok = com.c11.cartool.someip.SomeIpSampler.ensureDeployed(appCtx);
                 return "{\"success\":" + ok + ",\"action\":\"deploy\","
                         + "\"dir\":\"" + com.c11.cartool.someip.SomeIpSampler.DIR + "\"}";
+            }
+
+            // ---- 常驻订阅（P4）----
+            String daemonOp = param(path, "daemon");   // start/stop/status/snapshot/tail
+            if (daemonOp != null) {
+                try {
+                    if ("start".equals(daemonOp)) {
+                        String preset = param(path, "preset");
+                        String custom = paramDecoded(path, "args");
+                        if (preset == null) preset = "media";
+                        String r = com.c11.cartool.someip.SomeIpDaemon
+                                .start(appCtx, preset, custom);
+                        return "{\"success\":" + r.startsWith("OK")
+                                + ",\"action\":\"daemon_start\",\"preset\":\""
+                                + esc(preset) + "\",\"result\":\"" + esc(r) + "\"}";
+                    } else if ("stop".equals(daemonOp)) {
+                        String r = com.c11.cartool.someip.SomeIpDaemon.stop();
+                        return "{\"success\":true,\"action\":\"daemon_stop\",\"result\":\""
+                                + esc(r) + "\"}";
+                    } else if ("status".equals(daemonOp)) {
+                        boolean run = com.c11.cartool.someip.SomeIpDaemon.isRunning();
+                        int cnt = com.c11.cartool.someip.SomeIpDaemon.eventCount();
+                        String pid = com.c11.cartool.someip.SomeIpDaemon.readPid();
+                        return "{\"success\":true,\"action\":\"daemon_status\","
+                                + "\"running\":" + run + ",\"pid\":\"" + esc(pid)
+                                + "\",\"events\":" + cnt
+                                + ",\"presets\":[\"media\",\"wheel\",\"nap\",\"face\","
+                                + "\"remote\",\"icu\",\"gps\",\"voice\",\"can\",\"custom\"]"
+                                + "}";
+                    } else if ("snapshot".equals(daemonOp)) {
+                        String n = param(path, "lines");
+                        int lines = 500;
+                        if (n != null) {
+                            try { lines = Integer.parseInt(n.trim()); } catch (Throwable ignored) { }
+                        }
+                        java.util.Map<Integer, String> m = com.c11.cartool.someip.SomeIpDaemon
+                                .snapshot(lines);
+                        StringBuilder sb2 = new StringBuilder("{\"success\":true");
+                        sb2.append(",\"action\":\"daemon_snapshot\",\"count\":").append(m.size());
+                        sb2.append(",\"signals\":{");
+                        boolean first2 = true;
+                        for (java.util.Map.Entry<Integer, String> e : m.entrySet()) {
+                            if (!first2) sb2.append(",");
+                            first2 = false;
+                            sb2.append("\"").append(e.getKey()).append("\":\"")
+                               .append(esc(e.getValue())).append("\"");
+                        }
+                        sb2.append("}}");
+                        return sb2.toString();
+                    } else if ("tail".equals(daemonOp)) {
+                        String n = param(path, "lines");
+                        int lines = 30;
+                        if (n != null) {
+                            try { lines = Integer.parseInt(n.trim()); } catch (Throwable ignored) { }
+                        }
+                        String t = com.c11.cartool.someip.SomeIpDaemon.tail(lines);
+                        return "{\"success\":true,\"action\":\"daemon_tail\",\"raw\":\""
+                                + esc(t) + "\"}";
+                    } else {
+                        return "{\"success\":false,\"error\":\"未知 daemon 操作\",\"code\":1605}";
+                    }
+                } catch (Throwable t) {
+                    return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t))
+                            + "\",\"code\":1606}";
+                }
             }
 
             // ---- 采样 ----
