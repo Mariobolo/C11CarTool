@@ -90,14 +90,15 @@ public final class MainActivity extends Activity {
         api(root, "/api/vehicle", "车辆信息读写（15 方法）", GREEN);
         code(root, "?get=vin / model / location ...");
 
-        section(root, "★★ SOME/IP 发布（仪表盘控制）");
-        api(root, "/api/someip?publish=1005", "★ 仪表盘清空/全屏（车友实测）", GREEN);
-        code(root, "curl '.../api/someip?publish=1005&value=1&count=3'");
-        api(root, "/api/someip?publish=1004", "三屏/撤遮罩", GREEN);
-        code(root, "curl '.../api/someip?publish=1004&value=1'");
-        note(root, "★ publish 不需要 root，直接构造 SOME/IP 报文走 UDP");
-        note(root, "1005 = 车友实测的仪表盘清空事件（比 1004 更彻底）");
-        note(root, "自定义: ?service=36913&event=1005&value=1&count=5");
+        section(root, "★★ SOME/IP 通用发布（发什么由你定）");
+        api(root, "/api/someip?service=&event=", "通用 SOME/IP 发送", GREEN);
+        note(root, "★ 不预设任何事件。发什么 service/event/value 全由你的程序决定。");
+        code(root, "?service=36913&event=1005&value=1");
+        code(root, "?service=36913&event=1004&value=1&count=5");
+        code(root, "?service=X&event=Y&value=hex:0A0B   二进制负载");
+        note(root, "参数: service(必填) event(必填) value count targets");
+        note(root, "count 1-50 重复次数；targets 自定义 ip:port 列表");
+        note(root, "★ 不需 root，纯 UDP 发送，装好即可用");
 
         section(root, "SOME/IP 采样（读取 CAN 信号）");
         api(root, "/api/someip", "SOME/IP 能力总览（自描述）", GREEN);

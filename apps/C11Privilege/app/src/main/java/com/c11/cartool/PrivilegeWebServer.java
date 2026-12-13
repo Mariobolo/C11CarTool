@@ -675,61 +675,52 @@ public final class PrivilegeWebServer {
             String collectS = param(path, "collect");
             String wheelS = param(path, "wheel");
 
-            // ---- 发布（publish）—— 发 SOME/IP 事件给仪表盘 ----
-            String pub = param(path, "publish");     // 1004 / 1005 / custom
-            String evtS = param(path, "event");      // 自定义 eventId
-            String svcS = param(path, "service");    // 自定义 serviceId
-            String valueS = param(path, "value");    // payload
-            String cntS = param(path, "count");      // 重复次数
+            // ---- 发布（publish）—— 完全通用的 SOME/IP 发送 ----
+            String evtS = param(path, "event");        // eventId（必填）
+            String svcS = param(path, "service");      // serviceId（必填）
+            String valueS = paramDecoded(path, "value");  // payload
+            String cntS = param(path, "count");        // 重复次数
+            String tgtS = paramDecoded(path, "targets"); // 自定义目标
 
-            // 无参 → 自描述
+            // 无参 → 自描述（不含任何预设事件，只说明怎么用）
             if (deploy == null && collectS == null && wheelS == null
-                    && pub == null && evtS == null) {
+                    && evtS == null) {
                 return "{\"success\":true,\"endpoint\":\"/api/someip\","
-                        + "\"capabilities\":[\"publish（发事件）\",\"collect（采样）\"],"
-                        + "\"publish_params\":{"
-                        + "\"publish\":\"1004=三屏撤遮罩 | 1005=仪表盘清空/全屏\","
-                        + "\"value\":\"payload，默认 1\","
-                        + "\"count\":\"重复次数，默认 3\"},"
-                        + "\"custom_params\":{"
-                        + "\"service\":\"自定义 serviceId\","
-                        + "\"event\":\"自定义 eventId\","
-                        + "\"value\":\"payload\"},"
-                        + "\"collect_params\":{"
+                        + "\"about\":\"通用 SOME/IP 发布/采样。发什么由调用方决定。\","
+                        + "\"publish\":{"
+                        + "\"required\":[\"service\",\"event\"],"
+                        + "\"optional\":[\"value\",\"count\",\"targets\"],"
+                        + "\"example\":\"?service=36913&event=1005&value=1\","
+                        + "\"value_formats\":\"普通字符串 | hex:0A0B (二进制)\","
+                        + "\"count\":\"1-50，默认1\","
+                        + "\"targets\":\"ip:port,ip:port（默认用内置6个已知地址）\"},"
+                        + "\"collect\":{"
                         + "\"collect\":\"采样CAN信号，值=秒数\","
-                        + "\"wheel\":\"采样方向盘事件，值=秒数\","
-                        + "\"raw\":\"1=返回原始文本\"},"
-                        + "\"known_events\":{"
-                        + "\"1004\":\"三屏/撤遮罩 (svc 36913)\","
-                        + "\"1005\":\"仪表盘清空/全屏 (svc 36913)\","
-                        + "\"1090\":\"高德渲染完成 (svc 32785)\"},"
-                        + "\"note\":\"publish 不需要 root，直接 UDP 发\"}";
+                        + "\"wheel\":\"采样方向盘事件，值=秒数\"},"
+                        + "\"need_root\":false}";
             }
 
-            // 发布
-            if (pub != null || evtS != null) {
+            // 发布（必须同时给 service 和 event）
+            if (evtS != null) {
+                if (svcS == null) {
+                    return "{\"success\":false,\"error\":\"publish 需要 service 参数\","
+                            + "\"code\":1602}";
+                }
                 int evt, svc;
-                if ("1004".equals(pub)) {
-                    evt = com.c11.cartool.someip.SomeIpPublisher.EVT_1004;
-                    svc = com.c11.cartool.someip.SomeIpPublisher.SVC_THREE_SCREEN;
-                } else if ("1005".equals(pub)) {
-                    evt = com.c11.cartool.someip.SomeIpPublisher.EVT_1005;
-                    svc = com.c11.cartool.someip.SomeIpPublisher.SVC_THREE_SCREEN;
-                } else if ("1090".equals(pub)) {
-                    evt = com.c11.cartool.someip.SomeIpPublisher.EVT_1090;
-                    svc = com.c11.cartool.someip.SomeIpPublisher.SVC_GAODE;
-                } else {
-                    evt = evtS != null ? Integer.parseInt(evtS.trim()) : 1005;
-                    svc = svcS != null ? Integer.parseInt(svcS.trim())
-                            : com.c11.cartool.someip.SomeIpPublisher.SVC_THREE_SCREEN;
+                try {
+                    evt = Integer.parseInt(evtS.trim());
+                    svc = Integer.parseInt(svcS.trim());
+                } catch (Throwable t) {
+                    return "{\"success\":false,\"error\":\"service/event 必须是整数\","
+                            + "\"code\":1603}";
                 }
                 String val = (valueS != null && !valueS.isEmpty()) ? valueS : "1";
-                int cnt = 3;
+                int cnt = 1;
                 if (cntS != null) {
                     try { cnt = Integer.parseInt(cntS.trim()); } catch (Throwable ignored) { }
                 }
                 int sent = com.c11.cartool.someip.SomeIpPublisher
-                        .publish(svc, evt, val, cnt);
+                        .publish(svc, evt, val, cnt, tgtS);
                 return "{\"success\":" + (sent > 0) + ",\"action\":\"publish\","
                         + "\"service\":" + svc + ",\"event\":" + evt
                         + ",\"value\":\"" + esc(val) + "\",\"count\":" + cnt

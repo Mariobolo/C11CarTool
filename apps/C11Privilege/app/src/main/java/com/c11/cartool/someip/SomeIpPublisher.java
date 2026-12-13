@@ -67,48 +67,96 @@ public final class SomeIpPublisher {
     private SomeIpPublisher() { }
 
     /**
-     * 发送一个 SOME/IP NOTIFICATION。
+     * 发送一个 SOME/IP NOTIFICATION（通用）。
+     *
+     * <p><b>完全由调用方决定</b>：serviceId / eventId / payload 全部自由指定，
+     * 底座不预设任何"快捷事件"——因为 SOME/IP 信号我们掌握不全，
+     * 具体发什么由车友程序按自己的需求决定。</p>
      *
      * @param serviceId 服务 ID
      * @param eventId   事件 ID
-     * @param payload   负载（通常 ASCII 数字串，如 "1"）
+     * @param payload   负载（字符串，底层按 UTF-8 转字节；也可传 "hex:0A0B" 发二进制）
      * @param count     重复发送次数（建议 3-5，防止丢包）
      * @return 成功发送的目标数
      */
     public static int publish(int serviceId, int eventId, String payload, int count) {
+        return publish(serviceId, eventId, payload, count, null);
+    }
+
+    /**
+     * 高级版：可指定目标地址列表。
+     *
+     * @param targets 形如 {@code "192.168.1.25:30515,192.168.1.3:30490"}；
+     *                为 null/空 时用内置的 6 个已知目标
+     */
+    public static int publish(int serviceId, int eventId, String payload,
+                              int count, String targets) {
         if (count < 1) count = 1;
-        if (count > 20) count = 20;
-        byte[] data = (payload == null ? "1" : payload).getBytes();
+        if (count > 50) count = 50;
+        byte[] data = decodePayload(payload);
+
+        String[][] tgt = TARGETS;
+        if (targets != null && !targets.trim().isEmpty()) {
+            java.util.List<String[]> list = new java.util.ArrayList<>();
+            for (String one : targets.split(",")) {
+                String s = one.trim();
+                int c = s.lastIndexOf(':');
+                if (c > 0) {
+                    try {
+                        list.add(new String[]{s.substring(0, c).trim(),
+                                s.substring(c + 1).trim()});
+                    } catch (Throwable ignored) { }
+                }
+            }
+            if (!list.isEmpty()) tgt = list.toArray(new String[0][]);
+        }
 
         int sent = 0;
+        int okFrames = 0;
         for (int i = 0; i < count; i++) {
             long session = (System.currentTimeMillis() + i) & 0xFFFF;
             byte[] frame = buildNotification(serviceId, eventId, data, session);
-            for (String[] t : TARGETS) {
+            boolean any = false;
+            for (String[] t : tgt) {
                 try {
                     sendUdp(frame, t[0], Integer.parseInt(t[1]));
                     sent++;
+                    any = true;
                 } catch (Throwable e) {
                     // 目标不可达是常态（网络分段），静默跳过
                 }
             }
+            if (any) okFrames++;
             if (i < count - 1) {
                 try { Thread.sleep(200); } catch (InterruptedException ignored) { }
             }
         }
         Log.i(TAG, "publish svc=" + serviceId + " evt=" + eventId
-                + " payload=" + payload + " x" + count + " -> " + sent + " 次");
+                + " payloadLen=" + data.length + " x" + count
+                + " targets=" + tgt.length + " -> " + sent + " 次");
         return sent;
     }
 
-    /** ★ 快捷：发 1004="1"（三屏/撤遮罩）。 */
-    public static int publish1004(String value, int count) {
-        return publish(SVC_THREE_SCREEN, EVT_1004, value, count);
-    }
-
-    /** ★★ 快捷：发 1005="1"（车友实测的仪表盘清空/全屏）。 */
-    public static int publish1005(String value, int count) {
-        return publish(SVC_THREE_SCREEN, EVT_1005, value, count);
+    /**
+     * 解析 payload：
+     * <ul>
+     *   <li>{@code "1"} / {@code "abc"} → UTF-8 字节</li>
+     *   <li>{@code "hex:0A0BFF"} → 二进制字节</li>
+     *   <li>null/空 → 单字节 '1'</li>
+     * </ul>
+     */
+    static byte[] decodePayload(String payload) {
+        if (payload == null || payload.isEmpty()) return new byte[]{'1'};
+        if (payload.startsWith("hex:")) {
+            String hex = payload.substring(4).replaceAll("[^0-9a-fA-F]", "");
+            if (hex.length() % 2 != 0) hex = hex + "0";
+            byte[] out = new byte[hex.length() / 2];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+            }
+            return out;
+        }
+        return payload.getBytes();
     }
 
     /** 构造标准 SOME/IP NOTIFICATION 报文。 */
