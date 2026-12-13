@@ -1,5 +1,7 @@
 package com.c11.cartool;
 
+import com.c11.cartool.vehicle.SystemSdkBridge;
+
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -110,6 +112,8 @@ public final class PrivilegeWebServer {
                 body = handleAdbTn(path);
             } else if (path.startsWith("/api/grant")) {
                 body = handleGrant(path);
+            } else if (path.startsWith("/api/vehicle")) {
+                body = handleVehicle(path);
             } else if (path.startsWith("/api/info")) {
                 body = "{\"success\":true,\"app\":\"C11Privilege\",\"pid\":"
                         + android.os.Process.myPid() + ",\"port\":"
@@ -526,6 +530,115 @@ public final class PrivilegeWebServer {
             }
         } catch (Throwable t) {
             sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
+        }
+        return sb.append("}").toString();
+    }
+
+    /**
+     * [v0.1.2] 车辆信息 API —— 把 SystemSdkBridge 已封装的方法暴露给车友。
+     *
+     * 用法：
+     *   /api/vehicle                  → 列出所有可用方法
+     *   /api/vehicle?get=vin          → 读 VIN
+     *   /api/vehicle?get=model        → 读车型
+     *   /api/vehicle?get=location     → 读位置
+     *   /api/vehicle?get=address      → 读地址
+     *   /api/vehicle?get=audio        → 读音频配置
+     *   /api/vehicle?get=hwaudio      → 读硬件音频配置
+     *   /api/vehicle?get=vmoslist     → VMOS 白名单
+     *   /api/vehicle?get=logenable    → 日志开关状态
+     *   /api/vehicle?get=ktvplaying   → KTV 播放状态
+     *   /api/vehicle?set=location&value=xxx → 写位置
+     *   /api/vehicle?set=address&value=xxx  → 写地址
+     *   /api/vehicle?op=logopen|logclose|ktvopen|ktvclose
+     */
+    private String handleVehicle(String path) {
+        StringBuilder sb = new StringBuilder("{\"success\":true");
+
+        // 无参数 → 列出所有方法（自描述）
+        String get = param(path, "get");
+        String set = param(path, "set");
+        String op  = param(path, "op");
+        String val = paramDecoded(path, "value");
+
+        if (get == null && set == null && op == null) {
+            sb.append(",\"methods\":[")
+              .append("\"vin\",\"model\",\"location\",\"address\",")
+              .append("\"audio\",\"hwaudio\",\"vmoslist\",")
+              .append("\"logenable\",\"ktvplaying\"]")
+              .append(",\"setters\":[\"location\",\"address\"]")
+              .append(",\"ops\":[\"logopen\",\"logclose\",\"ktvopen\",\"ktvclose\"]")
+              .append(",\"service\":\"system_sdk_service\"");
+            return sb.append(",\"hint\":\"用 ?get=<方法名> 或 ?set=<名>&value=<值>\"}").toString();
+        }
+
+        com.c11.cartool.vehicle.SystemSdkBridge.Result r = null;
+        String name = null;
+
+        try {
+            if (get != null) {
+                name = get;
+                switch (get) {
+                    case "vin":        r = SystemSdkBridge.getVinCode(); break;
+                    case "model":      r = SystemSdkBridge.getCarModel(); break;
+                    case "location":   r = SystemSdkBridge.getLocation(); break;
+                    case "address":    r = SystemSdkBridge.getAddress(); break;
+                    case "audio":      r = SystemSdkBridge.getAudioConfig(); break;
+                    case "hwaudio":    r = SystemSdkBridge.getHardwareAudioConfig(); break;
+                    case "vmoslist":   r = SystemSdkBridge.getVmosWhiteAppList(); break;
+                    case "logenable":  r = SystemSdkBridge.isLogEnable(); break;
+                    case "ktvplaying": r = SystemSdkBridge.isKtvPlaying(); break;
+                    default:
+                        return "{\"success\":false,\"error\":\"未知 get 方法: "
+                                + esc(get) + "\",\"code\":1501}";
+                }
+            } else if (set != null) {
+                name = set;
+                if (val == null) {
+                    return "{\"success\":false,\"error\":\"set 需要 value 参数\",\"code\":1502}";
+                }
+                switch (set) {
+                    case "location": r = SystemSdkBridge.setLocation(val); break;
+                    case "address":  r = SystemSdkBridge.setAddress(val); break;
+                    default:
+                        return "{\"success\":false,\"error\":\"未知 set 方法: "
+                                + esc(set) + "\",\"code\":1503}";
+                }
+            } else if (op != null) {
+                name = op;
+                switch (op) {
+                    case "logopen":  r = SystemSdkBridge.openLogServer(); break;
+                    case "logclose": r = SystemSdkBridge.closeLogServer(); break;
+                    case "ktvopen":  r = SystemSdkBridge.openKtvPlay(); break;
+                    case "ktvclose": r = SystemSdkBridge.closeKtvPlay(); break;
+                    default:
+                        return "{\"success\":false,\"error\":\"未知 op: "
+                                + esc(op) + "\",\"code\":1504}";
+                }
+            }
+        } catch (Throwable t) {
+            return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t))
+                    + "\",\"code\":1505}";
+        }
+
+        if (r == null) {
+            return "{\"success\":false,\"error\":\"无结果\",\"code\":1506}";
+        }
+        sb.append(",\"method\":\"").append(esc(name)).append("\"");
+        sb.append(",\"ok\":").append(r.ok);
+        if (r.hasStr()) {
+            sb.append(",\"value\":\"").append(esc(r.strVal)).append("\"");
+        } else if (r.ok && (get == null || "model".equals(get)
+                || "audio".equals(get) || "hwaudio".equals(get))) {
+            sb.append(",\"value\":").append(r.intVal);
+        } else if (r.ok) {
+            sb.append(",\"value\":").append(r.boolVal);
+        }
+        if (r.error != null) {
+            sb.append(",\"error\":\"").append(esc(r.error)).append("\"");
+        }
+        if (!SystemSdkBridge.isAvailable()) {
+            sb.append(",\"warning\":\"system_sdk_service 不可用\"");
         }
         return sb.append("}").toString();
     }

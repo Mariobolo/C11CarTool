@@ -76,7 +76,7 @@ public final class MainActivity extends Activity {
         note(root, "统一返回 JSON: success / exit / out / err / channel / durationMs");
         note(root, "channel 字段告诉你实际用了哪条通道，按它判断能力和速度。");
 
-        section(root, "③ 能力清单（9 个端点）");
+        section(root, "③ 能力清单（10 个端点）");
         api(root, "/api/info", "底座状态 + 通道列表 + 鉴权信息", GREEN);
         code(root, "curl 'http://127.0.0.1:8092/api/info'");
         api(root, "/api/exec", "★ 通用命令执行（核心）", GREEN);
@@ -87,6 +87,8 @@ public final class MainActivity extends Activity {
         code(root, "?sync=system_log_service   触发日志存盘");
         api(root, "/api/grant", "能力授权（给车友 App）", 0xFFFFC107);
         code(root, "?pkg=com.xxx&what=nl,overlay");
+        api(root, "/api/vehicle", "车辆信息读写（15 方法）", GREEN);
+        code(root, "?get=vin / model / location ...");
         api(root, "/api/df-probe", "DF 前提探测（实验）", 0xFFFFC107);
         api(root, "/api/df-run", "页缓存写（实验）", 0xFFFFC107);
         api(root, "/api/fuse", "熔断保护状态", GREEN);
@@ -98,11 +100,16 @@ public final class MainActivity extends Activity {
         table(root, "adb", "shell uid=2000 · 需授权");
         table(root, "local", "App 自身 · 毫秒级 · 能力弱");
 
-        section(root, "⑤ 车辆信息（已封装）");
-        table(root, "VIN / 车型", "system_sdk_service");
-        table(root, "位置 / 地址", "可读写");
-        table(root, "音频 / 硬件配置", "只读");
-        table(root, "日志服务", "open / close / isEnable");
+        section(root, "⑤ 车辆信息 API（★ /api/vehicle）");
+        api(root, "/api/vehicle", "车辆信息读写（已封装 15 方法）", GREEN);
+        code(root, "?get=vin      读 VIN");
+        code(root, "?get=model    读车型");
+        code(root, "?get=location / address   读位置/地址");
+        code(root, "?get=audio / hwaudio      音频配置");
+        code(root, "?get=vmoslist             VMOS 白名单");
+        code(root, "?set=location&value=xxx   写位置");
+        code(root, "?op=logopen / logclose    日志服务");
+        note(root, "不带参数调用 /api/vehicle 会列出所有可用方法（自描述）");
 
         section(root, "⑥ 车友 App 如何申请能力");
         note(root, "1) 先调 /api/info 看哪些通道 available=true");
