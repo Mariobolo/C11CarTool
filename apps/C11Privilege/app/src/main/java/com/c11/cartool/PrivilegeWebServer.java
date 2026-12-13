@@ -554,6 +554,28 @@ public final class PrivilegeWebServer {
      *   /api/vehicle?set=address&value=xxx  → 写地址
      *   /api/vehicle?op=logopen|logclose|ktvopen|ktvclose
      */
+    /** [v0.1.3] 解析逗号分隔的整数列表。 */
+    private static int[] parseIntList(String s, int[] fallback) {
+        if (s == null || s.trim().isEmpty()) return fallback;
+        String[] parts = s.split(",");
+        int[] out = new int[parts.length];
+        int n = 0;
+        for (String p : parts) {
+            try { out[n++] = Integer.parseInt(p.trim()); } catch (Throwable ignored) { }
+        }
+        if (n == 0) return fallback;
+        int[] r = new int[n];
+        System.arraycopy(out, 0, r, 0, n);
+        return r;
+    }
+
+    /** [v0.1.3] 采样秒数限幅（pump 通道慢，上限 60）。 */
+    private static int clampSec(int s) {
+        if (s < 3) return 3;
+        if (s > 60) return 60;
+        return s;
+    }
+
     private String handleVehicle(String path) {
         StringBuilder sb = new StringBuilder("{\"success\":true");
 
@@ -696,7 +718,21 @@ public final class PrivilegeWebServer {
                         + "\"targets\":\"ip:port,ip:port（默认用内置6个已知地址）\"},"
                         + "\"collect\":{"
                         + "\"collect\":\"采样CAN信号，值=秒数\","
-                        + "\"wheel\":\"采样方向盘事件，值=秒数\"},"
+                        + "\"media\":\"★媒体键（上一曲/下一曲/暂停/档位）\","
+                        + "\"wheel\":\"方向盘音量/静音\","
+                        + "\"voice\":\"语音服务\","
+                        + "\"mqtt\":\"MQTT业务通道\","
+                        + "\"icu\":\"仪表盘\","
+                        + "\"s_svc&s_inst&s_group&s_event\":\"通用采样，任意服务/事件\"},"
+                        + "\"services\":{"
+                        + "\"CAN\":\"36931/36932/17424\","
+                        + "\"WHEEL\":\"4353/20737/18176\","
+                        + "\"VOICE\":\"36899/36900/36870\","
+                        + "\"MQTT\":\"4209/20593/16497\","
+                        + "\"ICU\":\"4161/20545/17920\"},"
+                        + "\"media_keys\":{\"45102\":\"上一曲\",\"45103\":\"下一曲\","
+                        + "\"45108\":\"暂停\",\"1110\":\"档位\"},"
+                        + "\"docs\":\"docs/CAN_SIGNALS.json (2534个信号)\","
                         + "\"need_root\":false}";
             }
 
@@ -734,24 +770,75 @@ public final class PrivilegeWebServer {
                         + "\"dir\":\"" + com.c11.cartool.someip.SomeIpSampler.DIR + "\"}";
             }
 
-            // 采样
-            int seconds = 8;
-            boolean isWheel = false;
-            if (collectS != null) {
-                try { seconds = Integer.parseInt(collectS.trim()); } catch (Throwable ignored) { }
-            } else if (wheelS != null) {
-                isWheel = true;
-                try { seconds = Integer.parseInt(wheelS.trim()); } catch (Throwable ignored) { }
-            }
-            if (seconds < 3) seconds = 3;
-            if (seconds > 60) seconds = 60;   // 上限 60 秒（pump 通道慢）
+            // ---- 采样 ----
+            String mediaS = param(path, "media");   // 媒体键（上一/下一/暂停/档位）
+            String voiceS = param(path, "voice");   // 语音
+            String mqttS  = param(path, "mqtt");    // MQTT
+            String icuS   = param(path, "icu");     // 仪表
+            String gSvc = param(path, "s_svc");     // 通用采样 service
+            String gInst = param(path, "s_inst");
+            String gGroup = param(path, "s_group");
+            String gEvent = param(path, "s_event");
 
-            java.util.Map<Integer, String> result = isWheel
-                    ? com.c11.cartool.someip.SomeIpSampler.sampleWheel(appCtx, seconds)
-                    : com.c11.cartool.someip.SomeIpSampler.sampleCan(appCtx, seconds);
+            int seconds = 8;
+            String mode = "can";
+            java.util.Map<Integer, String> result = null;
+
+            if (gSvc != null && gEvent != null) {
+                // 通用采样
+                mode = "custom";
+                try {
+                    int svc = Integer.parseInt(gSvc.trim());
+                    int inst = gInst != null ? Integer.parseInt(gInst.trim()) : 0;
+                    int[] groups = parseIntList(gGroup, new int[]{0});
+                    int[] events = parseIntList(gEvent, new int[]{});
+                    String secS = param(path, "seconds");
+                    if (secS != null) seconds = Integer.parseInt(secS.trim());
+                    seconds = clampSec(seconds);
+                    result = com.c11.cartool.someip.SomeIpSampler
+                            .sampleAny(appCtx, svc, inst, groups, events, seconds);
+                } catch (Throwable t) {
+                    return "{\"success\":false,\"error\":\"参数错误: " + esc(String.valueOf(t))
+                            + "\",\"code\":1604}";
+                }
+            } else {
+                if (collectS != null) {
+                    try { seconds = Integer.parseInt(collectS.trim()); } catch (Throwable ignored) { }
+                } else if (wheelS != null) {
+                    mode = "wheel";
+                    try { seconds = Integer.parseInt(wheelS.trim()); } catch (Throwable ignored) { }
+                } else if (mediaS != null) {
+                    mode = "media";
+                    try { seconds = Integer.parseInt(mediaS.trim()); } catch (Throwable ignored) { }
+                } else if (voiceS != null) {
+                    mode = "voice";
+                    try { seconds = Integer.parseInt(voiceS.trim()); } catch (Throwable ignored) { }
+                } else if (mqttS != null) {
+                    mode = "mqtt";
+                    try { seconds = Integer.parseInt(mqttS.trim()); } catch (Throwable ignored) { }
+                } else if (icuS != null) {
+                    mode = "icu";
+                    try { seconds = Integer.parseInt(icuS.trim()); } catch (Throwable ignored) { }
+                }
+                seconds = clampSec(seconds);
+
+                if ("media".equals(mode)) {
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleMediaKeys(appCtx, seconds);
+                } else if ("wheel".equals(mode)) {
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleWheel(appCtx, seconds);
+                } else if ("voice".equals(mode)) {
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleVoice(appCtx, seconds);
+                } else if ("mqtt".equals(mode)) {
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleMqtt(appCtx, seconds);
+                } else if ("icu".equals(mode)) {
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleIcu(appCtx, seconds);
+                } else {
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleCan(appCtx, seconds);
+                }
+            }
 
             StringBuilder sb = new StringBuilder("{\"success\":true");
-            sb.append(",\"mode\":\"").append(isWheel ? "wheel" : "can").append("\"");
+            sb.append(",\"mode\":\"").append(mode).append("\"");
             sb.append(",\"seconds\":").append(seconds);
 
             if (result == null) {
@@ -771,11 +858,17 @@ public final class PrivilegeWebServer {
             }
             sb.append("}");
 
-            // 原始文本
+            // 原始文本（按模式选文件）
             if ("1".equals(raw)) {
-                String txt = Sh.readTextFile(isWheel
-                        ? com.c11.cartool.someip.SomeIpSampler.DIR + "/wheel.txt"
-                        : com.c11.cartool.someip.SomeIpSampler.EVENTS);
+                String file;
+                if ("wheel".equals(mode))      file = com.c11.cartool.someip.SomeIpSampler.DIR + "/wheel.txt";
+                else if ("media".equals(mode)) file = com.c11.cartool.someip.SomeIpSampler.DIR + "/media.txt";
+                else if ("voice".equals(mode)) file = com.c11.cartool.someip.SomeIpSampler.DIR + "/voice.txt";
+                else if ("mqtt".equals(mode))  file = com.c11.cartool.someip.SomeIpSampler.DIR + "/mqtt.txt";
+                else if ("icu".equals(mode))   file = com.c11.cartool.someip.SomeIpSampler.DIR + "/icu.txt";
+                else if ("custom".equals(mode)) file = com.c11.cartool.someip.SomeIpSampler.DIR + "/any.txt";
+                else file = com.c11.cartool.someip.SomeIpSampler.EVENTS;
+                String txt = Sh.readTextFile(file);
                 sb.append(",\"raw\":\"").append(esc(txt)).append("\"");
             }
             return sb.append("}").toString();

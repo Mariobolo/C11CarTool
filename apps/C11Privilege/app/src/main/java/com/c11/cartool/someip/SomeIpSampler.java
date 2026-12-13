@@ -39,20 +39,56 @@ public final class SomeIpSampler {
     /** 运行日志 */
     public static final String RUNLOG = DIR + "/run.log";
 
-    /** 已知服务（从零听 APK 反编译提取） */
+    /*
+     * ══════ 已知服务（权威来源：MultiMedia SomeIpSubManager = 原厂媒体总控）══════
+     *
+     * 注意：MultiMedia 的订阅表比零听更全，是真正的原厂媒体控制入口。
+     * 完整清单见 docs/SOMEIP_SERVICES.json
+     */
+
+    /** CAN 总线（车辆全部信号 + 媒体键） */
     public static final int CAN_SVC = 36931;
     public static final int CAN_INST = 36932;
     public static final int CAN_GROUP = 17424;
 
+    /** 方向盘/音量 */
     public static final int WHEEL_SVC = 4353;
     public static final int WHEEL_INST = 20737;
     public static final int WHEEL_GROUP = 18176;
-    public static final int[] WHEEL_EVENTS = {4105, 4114};
+    /** ★ 4105 音量滚轮 | 4112 音乐键 | 4118 静音 | 4129 静音精简 */
+    public static final int[] WHEEL_EVENTS = {4105, 4112, 4114, 4118, 4129};
 
-    /** 核心 CAN 信号（气囊/安全带/充电/空调/门窗等） */
+    /** 语音服务 */
+    public static final int VOICE_SVC = 36899;
+    public static final int VOICE_INST = 36900;
+    public static final int VOICE_GROUP = 36870;
+    public static final int[] VOICE_EVENTS = {91200};
+
+    /** MQTT（业务通道）*/
+    public static final int MQTT_SVC = 4209;
+    public static final int MQTT_INST = 20593;
+    public static final int MQTT_GROUP = 16497;
+    public static final int[] MQTT_EVENTS = {711, 713, 723};
+
+    /** 仪表盘 */
+    public static final int ICU_SVC = 4161;
+    public static final int ICU_INST = 20545;
+    public static final int ICU_GROUP = 17920;
+    public static final int[] ICU_EVENTS = {301, 12310};
+
+    /**
+     * ★★★ 媒体键事件（CAN 服务下，原厂真正的方向盘媒体控制）
+     *   45102=上一曲  45103=下一曲  45108=暂停
+     *   1110=档位     21400=屏幕不显示
+     */
+    public static final int[] CAN_MEDIA_EVENTS = {1110, 21400, 45102, 45103, 45108};
+
+    /**
+     * 核心 CAN 信号（气囊/安全带）。
+     * 完整 2534 个信号见 docs/CAN_SIGNALS.json，可用 ?service=&event= 订阅任意。
+     */
     public static final int[] CORE_EVENTS = {
             8100, 8101, 8102, 8103, 8104, 8105, 8106, 8107, 8108, 8109, 8110, 8111,
-            // 后续可扩展（零听 CanHeadUtils 里有 800+ 个）
     };
 
     private SomeIpSampler() { }
@@ -112,10 +148,43 @@ public final class SomeIpSampler {
                 CORE_EVENTS, seconds, EVENTS);
     }
 
-    /** 采样方向盘/语音事件。 */
+    /** 采样方向盘/音量事件。 */
     public static Map<Integer, String> sampleWheel(Context ctx, int seconds) {
         return sample(ctx, WHEEL_SVC, WHEEL_INST, new int[]{WHEEL_GROUP},
                 WHEEL_EVENTS, seconds, DIR + "/wheel.txt");
+    }
+
+    /** ★ 采样方向盘媒体键（上一曲/下一曲/暂停/档位）——车主最常用。 */
+    public static Map<Integer, String> sampleMediaKeys(Context ctx, int seconds) {
+        return sample(ctx, CAN_SVC, CAN_INST, new int[]{CAN_GROUP},
+                CAN_MEDIA_EVENTS, seconds, DIR + "/media.txt");
+    }
+
+    /** 采样语音服务。 */
+    public static Map<Integer, String> sampleVoice(Context ctx, int seconds) {
+        return sample(ctx, VOICE_SVC, VOICE_INST, new int[]{VOICE_GROUP},
+                VOICE_EVENTS, seconds, DIR + "/voice.txt");
+    }
+
+    /** 采样 MQTT 业务通道。 */
+    public static Map<Integer, String> sampleMqtt(Context ctx, int seconds) {
+        return sample(ctx, MQTT_SVC, MQTT_INST, new int[]{MQTT_GROUP},
+                MQTT_EVENTS, seconds, DIR + "/mqtt.txt");
+    }
+
+    /** 采样 ICU 仪表。 */
+    public static Map<Integer, String> sampleIcu(Context ctx, int seconds) {
+        return sample(ctx, ICU_SVC, ICU_INST, new int[]{ICU_GROUP},
+                ICU_EVENTS, seconds, DIR + "/icu.txt");
+    }
+
+    /**
+     * ★★★ 通用采样：任选 service/instance/group/event。
+     * 车友可按 docs/CAN_SIGNALS.json 里的任意 eventId 订阅。
+     */
+    public static Map<Integer, String> sampleAny(Context ctx, int svc, int inst,
+                                                 int[] groups, int[] events, int seconds) {
+        return sample(ctx, svc, inst, groups, events, seconds, DIR + "/any.txt");
     }
 
     /**

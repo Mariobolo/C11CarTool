@@ -1,0 +1,105 @@
+{
+  "generated": "2026-12-13",
+  "sources": [
+    "MultiMedia SomeIpSubManager/SomeIpPubManager (媒体总控，权威)",
+    "LeapmotorIflySpeech CanHeadUtils (2534 CAN 信号)",
+    "LeapmotorIflySpeech SpeechSubSomeIP (零听订阅表)"
+  ],
+  "services": {
+    "CAN": {
+      "serviceId": 36931,
+      "instanceId": 36932,
+      "groupId": 17424,
+      "desc": "CAN 总线（车辆全部信号）",
+      "telemetry_events": {
+        "1110": "GEAR 档位",
+        "21400": "CAN2_BCM_SCREENNOTDISPLAY 屏幕不显示"
+      },
+      "control_events": {
+        "45102": "RCP_SONGCTRL_PREVIOUS 上一曲",
+        "45103": "RCP_SONGCTRL_NEXT 下一曲",
+        "45108": "RCP_SONGCTRL_PAUSE 暂停"
+      },
+      "note": "还可用 2534 个 CanHeadUtils opcode 订阅任意车辆信号"
+    },
+    "WHEEL": {
+      "serviceId": 4353,
+      "instanceId": 20737,
+      "groupId": 18176,
+      "desc": "方向盘/音量控制",
+      "events": {
+        "4105": "VOLUME_WHEEL 音量滚轮",
+        "4112": "MUSIC_WHEEL 音乐按键",
+        "4114": "SPEECH 语音键（零听侧）",
+        "4118": "VOLUME_MUTE 静音",
+        "4129": "VOLUME_MUTE_LITE 静音(精简版)"
+      }
+    },
+    "VOICE": {
+      "serviceId": 36899,
+      "instanceId": 36900,
+      "groupId": 36870,
+      "desc": "语音服务",
+      "events": {
+        "91200": "语音事件"
+      }
+    },
+    "MQTT": {
+      "serviceId": 4209,
+      "instanceId": 20593,
+      "groupId": 16497,
+      "desc": "MQTT 业务通道",
+      "events": {
+        "711": "XMLY_TOKEN 喜马拉雅 token",
+        "713": "APP_SYN_MUSIC App 音乐同步",
+        "723": "CMP_FLOW_ALARM 流量告警"
+      }
+    },
+    "ICU": {
+      "serviceId": 4161,
+      "instanceId": 20545,
+      "groupId": 17920,
+      "desc": "仪表盘",
+      "events": {
+        "301": "ICU 主事件",
+        "12310": "BMSLOWNUL 电池低压"
+      }
+    },
+    "FACE": {
+      "serviceId": 4354,
+      "instanceId": 20738,
+      "groupId": 18178,
+      "desc": "人脸/摄像头/DMS",
+      "events": {
+        "4112": "FACE_EVENT_FDD"
+      }
+    },
+    "MEDIA_PUB": {
+      "serviceId": 36865,
+      "instanceId": 36866,
+      "groupId": 36867,
+      "desc": "媒体信息发布（原厂多媒体向外播）",
+      "events": {
+        "37889": "INFO 媒体信息",
+        "37890": "INFO_FOR_APP 给 App 的媒体信息",
+        "38145": "COVER 专辑封面",
+        "38401": "VOLUME 音量"
+      },
+      "appName": "media_pub"
+    },
+    "GPS": {
+      "desc": "GPS 定位（事件挂在 CAN 服务下）",
+      "events": {
+        "501": "AG35_ANDROID_GPS GPS 数据"
+      }
+    }
+  },
+  "publish_targets": [
+    "192.168.1.25:30515",
+    "192.168.1.25:30509",
+    "192.168.1.25:30516",
+    "192.168.1.3:30490",
+    "192.168.1.3:30509",
+    "192.168.1.1:30515"
+  ]
+}
