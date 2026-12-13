@@ -90,15 +90,23 @@ public final class MainActivity extends Activity {
         api(root, "/api/vehicle", "车辆信息读写（15 方法）", GREEN);
         code(root, "?get=vin / model / location ...");
 
-        section(root, "★ SOME/IP CAN 信号（新增）");
-        api(root, "/api/someip", "CAN 信号采样（非常驻）", GREEN);
+        section(root, "★★ SOME/IP 发布（仪表盘控制）");
+        api(root, "/api/someip?publish=1005", "★ 仪表盘清空/全屏（车友实测）", GREEN);
+        code(root, "curl '.../api/someip?publish=1005&value=1&count=3'");
+        api(root, "/api/someip?publish=1004", "三屏/撤遮罩", GREEN);
+        code(root, "curl '.../api/someip?publish=1004&value=1'");
+        note(root, "★ publish 不需要 root，直接构造 SOME/IP 报文走 UDP");
+        note(root, "1005 = 车友实测的仪表盘清空事件（比 1004 更彻底）");
+        note(root, "自定义: ?service=36913&event=1005&value=1&count=5");
+
+        section(root, "SOME/IP 采样（读取 CAN 信号）");
+        api(root, "/api/someip", "SOME/IP 能力总览（自描述）", GREEN);
         code(root, "?collect=8      采样 CAN 信号 8 秒");
         code(root, "?wheel=10       采样方向盘事件 10 秒");
         code(root, "?deploy=1       只部署资源");
-        code(root, "?raw=1          返回原始文本");
         note(root, "CAN 服务: svc=36931 inst=36932 group=17424");
-        note(root, "方向盘服务: svc=4353 inst=20737 group=18176");
-        note(root, "★ 采样前需先 /api/logserver?op=open 启动 root 环境");
+        note(root, "方向盘: svc=4353 inst=20737 group=18176");
+        note(root, "★ 采样需先 /api/logserver?op=open 启动 root 环境");
         api(root, "/api/df-probe", "DF 前提探测（实验）", 0xFFFFC107);
         api(root, "/api/df-run", "页缓存写（实验）", 0xFFFFC107);
         api(root, "/api/fuse", "熔断保护状态", GREEN);

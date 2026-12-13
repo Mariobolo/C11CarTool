@@ -675,18 +675,65 @@ public final class PrivilegeWebServer {
             String collectS = param(path, "collect");
             String wheelS = param(path, "wheel");
 
+            // ---- 发布（publish）—— 发 SOME/IP 事件给仪表盘 ----
+            String pub = param(path, "publish");     // 1004 / 1005 / custom
+            String evtS = param(path, "event");      // 自定义 eventId
+            String svcS = param(path, "service");    // 自定义 serviceId
+            String valueS = param(path, "value");    // payload
+            String cntS = param(path, "count");      // 重复次数
+
             // 无参 → 自描述
-            if (deploy == null && collectS == null && wheelS == null) {
+            if (deploy == null && collectS == null && wheelS == null
+                    && pub == null && evtS == null) {
                 return "{\"success\":true,\"endpoint\":\"/api/someip\","
-                        + "\"hint\":\"采样 CAN 信号（非常驻）\","
-                        + "\"params\":{"
-                        + "\"collect\":\"采样CAN信号，值=秒数（建议8-15）\","
+                        + "\"capabilities\":[\"publish（发事件）\",\"collect（采样）\"],"
+                        + "\"publish_params\":{"
+                        + "\"publish\":\"1004=三屏撤遮罩 | 1005=仪表盘清空/全屏\","
+                        + "\"value\":\"payload，默认 1\","
+                        + "\"count\":\"重复次数，默认 3\"},"
+                        + "\"custom_params\":{"
+                        + "\"service\":\"自定义 serviceId\","
+                        + "\"event\":\"自定义 eventId\","
+                        + "\"value\":\"payload\"},"
+                        + "\"collect_params\":{"
+                        + "\"collect\":\"采样CAN信号，值=秒数\","
                         + "\"wheel\":\"采样方向盘事件，值=秒数\","
                         + "\"raw\":\"1=返回原始文本\"},"
-                        + "\"services\":{"
-                        + "\"CAN\":{\"svc\":36931,\"inst\":36932,\"group\":17424},"
-                        + "\"WHEEL\":{\"svc\":4353,\"inst\":20737,\"group\":18176}},"
-                        + "\"note\":\"需先 /api/logserver?op=open 启动 root 环境\"}";
+                        + "\"known_events\":{"
+                        + "\"1004\":\"三屏/撤遮罩 (svc 36913)\","
+                        + "\"1005\":\"仪表盘清空/全屏 (svc 36913)\","
+                        + "\"1090\":\"高德渲染完成 (svc 32785)\"},"
+                        + "\"note\":\"publish 不需要 root，直接 UDP 发\"}";
+            }
+
+            // 发布
+            if (pub != null || evtS != null) {
+                int evt, svc;
+                if ("1004".equals(pub)) {
+                    evt = com.c11.cartool.someip.SomeIpPublisher.EVT_1004;
+                    svc = com.c11.cartool.someip.SomeIpPublisher.SVC_THREE_SCREEN;
+                } else if ("1005".equals(pub)) {
+                    evt = com.c11.cartool.someip.SomeIpPublisher.EVT_1005;
+                    svc = com.c11.cartool.someip.SomeIpPublisher.SVC_THREE_SCREEN;
+                } else if ("1090".equals(pub)) {
+                    evt = com.c11.cartool.someip.SomeIpPublisher.EVT_1090;
+                    svc = com.c11.cartool.someip.SomeIpPublisher.SVC_GAODE;
+                } else {
+                    evt = evtS != null ? Integer.parseInt(evtS.trim()) : 1005;
+                    svc = svcS != null ? Integer.parseInt(svcS.trim())
+                            : com.c11.cartool.someip.SomeIpPublisher.SVC_THREE_SCREEN;
+                }
+                String val = (valueS != null && !valueS.isEmpty()) ? valueS : "1";
+                int cnt = 3;
+                if (cntS != null) {
+                    try { cnt = Integer.parseInt(cntS.trim()); } catch (Throwable ignored) { }
+                }
+                int sent = com.c11.cartool.someip.SomeIpPublisher
+                        .publish(svc, evt, val, cnt);
+                return "{\"success\":" + (sent > 0) + ",\"action\":\"publish\","
+                        + "\"service\":" + svc + ",\"event\":" + evt
+                        + ",\"value\":\"" + esc(val) + "\",\"count\":" + cnt
+                        + ",\"sentCount\":" + sent + "}";
             }
 
             // 只部署
