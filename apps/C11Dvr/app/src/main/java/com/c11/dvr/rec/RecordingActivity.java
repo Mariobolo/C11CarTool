@@ -52,6 +52,8 @@ public class RecordingActivity extends Activity {
     private Button stopBtn;
     private Button autoBtn;
     private Button audioBtn;
+    private Button turnBtn;
+    private com.c11.dvr.ui.TurnPopup turnPopup;
     private TextView videoSummaryText;
 
     // ★ v0.4.0 选项标签
@@ -207,6 +209,36 @@ public class RecordingActivity extends Activity {
         root.addView(sb, btnLp());
 
         // ── 开机自动 ──
+          // ── ★ v0.4.0 回放与转向弹窗 ──
+          root.addView(sectionTitle("回放与弹窗"));
+
+          Button playbackBtn = new Button(this);
+          playbackBtn.setAllCaps(false);
+          playbackBtn.setText("录像回放与片段管理");
+          playbackBtn.setOnClickListener(v -> {
+              try {
+                  startActivity(new android.content.Intent(this,
+                          com.c11.dvr.ui.PlaybackActivity.class));
+              } catch (Throwable t) {
+                  android.widget.Toast.makeText(this, "无法打开: " + t,
+                          android.widget.Toast.LENGTH_SHORT).show();
+              }
+          });
+          root.addView(playbackBtn, btnLp());
+
+          turnBtn = new Button(this);
+          turnBtn.setAllCaps(false);
+          turnBtn.setOnClickListener(v -> toggleTurnPopup());
+          root.addView(turnBtn, btnLp());
+
+          TextView turnTip = new TextView(this);
+          turnTip.setTextColor(TEXT_DIM);
+          turnTip.setTextSize(11);
+          turnTip.setPadding(0, dp(4), 0, dp(16));
+          turnTip.setText("转向弹窗：打转向灯时弹出对应侧画面"
+                  + "（状态来自底座 /api/state）");
+          root.addView(turnTip);
+
         root.addView(sectionTitle("开机行为"));
         autoBtn = new Button(this);
         autoBtn.setAllCaps(false);
@@ -431,6 +463,40 @@ public class RecordingActivity extends Activity {
         stopBtn.setEnabled(st.isActive());
     }
 
+    /** ★ v0.4.0 开关转向弹窗。 */
+    private void toggleTurnPopup() {
+        if (turnPopup == null) {
+            turnPopup = new com.c11.dvr.ui.TurnPopup(this);
+            turnPopup.setListener(new com.c11.dvr.ui.TurnPopup.Listener() {
+                @Override public void onShow(int side) {
+                    runOnUiThread(() -> updateTurnBtn(true, side));
+                }
+                @Override public void onHide() {
+                    runOnUiThread(() -> updateTurnBtn(true, 0));
+                }
+            });
+            turnPopup.start();
+            updateTurnBtn(true, 0);
+            android.widget.Toast.makeText(this, "转向弹窗已开启",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        } else {
+            turnPopup.stop();
+            turnPopup = null;
+            updateTurnBtn(false, 0);
+            android.widget.Toast.makeText(this, "转向弹窗已关闭",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void updateTurnBtn(boolean on, int side) {
+        if (turnBtn == null) return;
+        String str = on ? "转向弹窗：开" : "转向弹窗：关";
+        if (side == com.c11.dvr.ui.TurnPopup.SIDE_LEFT) str += "（左视）";
+        else if (side == com.c11.dvr.ui.TurnPopup.SIDE_RIGHT) str += "（右视）";
+        turnBtn.setText(str);
+        turnBtn.setTextColor(on ? GREEN : TEXT_DIM);
+    }
+
     private void updateStatus(String state, String reason) {
         statusText.setText(state + (reason == null || reason.isEmpty() ? "" : "  —  " + reason));
         int color = TEXT;
@@ -448,6 +514,7 @@ public class RecordingActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+                if (turnPopup != null) { turnPopup.stop(); turnPopup = null; }
         super.onDestroy();
         try { controller.stop(); } catch (Throwable ignored) { }
     }
