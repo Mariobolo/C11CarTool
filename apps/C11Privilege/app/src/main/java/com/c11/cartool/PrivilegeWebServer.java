@@ -116,12 +116,34 @@ public final class PrivilegeWebServer {
                 body = handleVehicle(path);
             } else if (path.startsWith("/api/someip")) {
                 body = handleSomeIp(path);
+            } else if (path.startsWith("/api/state")) {
+                body = handleState(path);
+            } else if (path.startsWith("/api/wheel")) {
+                body = handleWheel(path);
+            } else if (path.startsWith("/api/record")) {
+                body = handleRecord(path);
             } else if (path.startsWith("/api/info")) {
                 body = "{\"success\":true,\"app\":\"C11Privilege\",\"pid\":"
                         + android.os.Process.myPid() + ",\"port\":"
                         + serverSocket.getLocalPort()
                         + ",\"auth\":" + AuthToken.statusJson(appCtx)
-                        + ",\"channels\":" + Sh.channelsJson() + "}";
+                        + ",\"channels\":" + Sh.channelsJson()
+                        + ",\"endpoints\":{"
+                        + "\"info\":\"状态查询\","
+                        + "\"vehicle\":\"车辆信息读写(15方法)\","
+                        + "\"state\":\"车辆动态状态(转向灯/车速/档位/方向盘)\","
+                        + "\"wheel\":\"方控接管(12键/三种模式)\","
+                        + "\"record\":\"录像生命周期(存储/清理/标记)\","
+                        + "\"someip\":\"SOME/IP发布/采样/常驻\","
+                        + "\"exec\":\"命令执行\","
+                        + "\"logserver\":\"日志服务\","
+                        + "\"leap-bridge\":\"跨域Binder\","
+                        + "\"grant\":\"能力授权\","
+                        + "\"df-probe\":\"注入探测(实验)\","
+                        + "\"df-run\":\"注入执行(实验)\","
+                        + "\"fuse\":\"熔断状态\","
+                        + "\"adb-tn\":\"ADB客户端(实验)\"}"
+                        + "}";
             } else {
                 send(sock, 404, "{\"success\":false,\"error\":\"not found\"}");
                 return;
@@ -574,6 +596,245 @@ public final class PrivilegeWebServer {
         if (s < 3) return 3;
         if (s > 60) return 60;
         return s;
+    }
+
+    /**
+     * [v0.2.0] 车辆动态状态 API —— 转向灯/车速/档位/方向盘。
+     *
+     * <h3>为什么在底座</h3>
+     * 应用自己去订阅 SOME/IP 会各写各的；放底座统一提供，
+     * 底座升级（发现更准的信号）后所有应用自动受益。
+     *
+     * <h3>用法</h3>
+     * <pre>
+     *   /api/state                     全部状态
+     *   /api/state?what=turn           只读转向灯（最快）
+     *   /api/state?what=speed          只读车速
+     *   /api/state?what=gear           只读档位
+     *   /api/state?what=steering       方向盘
+     *   /api/state?refresh=1           忽略 2 秒缓存强制重采
+     * </pre>
+     *
+     * <h3>返回</h3>
+     * <pre>
+     * {"success":true,"turn":"left|right|off|hazard|unknown",
+     *  "speed":-1,"gear":"1","steeringAngle":12.5,"steeringTorque":0.3,
+     *  "ts":1700000000000,"raw":{"9106":"1",...}}
+     * </pre>
+     */
+    private String handleState(String path) {
+        try {
+            String what = param(path, "what");
+            String refresh = param(path, "refresh");
+            boolean force = "1".equals(refresh);
+
+            com.c11.cartool.vehicle.VehicleState.Snapshot s =
+                    com.c11.cartool.vehicle.VehicleState.read(force);
+
+            // 只读单项（快速路径）
+            if (what != null) {
+                StringBuilder sb = new StringBuilder("{\"success\":true");
+                sb.append(",\"what\":\"").append(esc(what)).append("\"");
+                if ("turn".equals(what)) {
+                    sb.append(",\"turn\":\"").append(s.turn).append("\"");
+                } else if ("speed".equals(what)) {
+                    sb.append(",\"speed\":").append(s.speed);
+                } else if ("gear".equals(what)) {
+                    sb.append(",\"gear\":\"").append(esc(s.gear)).append("\"");
+                } else if ("steering".equals(what)) {
+                    sb.append(",\"steeringAngle\":")
+                      .append(Double.isNaN(s.steeringAngle) ? "null" : s.steeringAngle);
+                    sb.append(",\"steeringTorque\":")
+                      .append(Double.isNaN(s.steeringTorque) ? "null" : s.steeringTorque);
+                } else {
+                    return "{\"success\":false,\"error\":\"未知 what: "
+                            + esc(what) + "\",\"code\":1701}";
+                }
+                sb.append(",\"ts\":").append(s.ts).append("}");
+                return sb.toString();
+            }
+
+            return s.toJson();
+        } catch (Throwable t) {
+            return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t))
+                    + "\",\"code\":1702}";
+        }
+    }
+
+    /**
+     * [v0.2.0] 方控接管 API —— 12 个方向盘按键的三种接管模式。
+     *
+     * <h3>用法</h3>
+     * <pre>
+     *   /api/wheel                                   状态 + 全部按键 + 映射
+     *   /api/wheel?mode=pass                         只旁听，不干预原厂
+     *   /api/wheel?mode=forward&target=com.xxx       按键转发给指定 App
+     *   /api/wheel?mode=custom                       自定义动作模式
+     *   /api/wheel?key=4112&action=launch:com.xxx    注册按键动作
+     *   /api/wheel?key=4112&action=media:playpause   媒体键
+     *   /api/wheel?key=4112&action=publish:36931,45102,1   SOME/IP
+     *   /api/wheel?key=4112&action=exec:input%20keyevent%20126
+     *   /api/wheel?test=4112                         模拟按一次（调试）
+     *   /api/wheel?clear=1                           清除所有映射
+     * </pre>
+     *
+     * <h3>动作语法</h3>
+     * <pre>
+     *   launch:com.pkg          唤起 App
+     *   media:play|pause|playpause|next|prev|stop   标准媒体键
+     *   publish:service,event,value                 发 SOME/IP
+     *   exec:任意shell命令                           执行命令
+     * </pre>
+     */
+    private String handleWheel(String path) {
+        try {
+            String modeS = param(path, "mode");
+            String target = paramDecoded(path, "target");
+            String keyS = param(path, "key");
+            String action = paramDecoded(path, "action");
+            String clearS = param(path, "clear");
+            String testS = param(path, "test");
+
+            // 清除
+            if ("1".equals(clearS)) {
+                com.c11.cartool.vehicle.WheelService.clearActions();
+                return "{\"success\":true,\"action\":\"clear\"," +
+                        "\"detail\":" + com.c11.cartool.vehicle.WheelService.toJson() + "}";
+            }
+
+            // 设模式
+            if (modeS != null) {
+                boolean ok = com.c11.cartool.vehicle.WheelService.setMode(modeS);
+                if (target != null) {
+                    com.c11.cartool.vehicle.WheelService.setForwardTarget(target);
+                }
+                return "{\"success\":" + ok + ",\"action\":\"set_mode\"," +
+                        "\"detail\":" + com.c11.cartool.vehicle.WheelService.toJson() + "}";
+            }
+
+            // 只设转发目标
+            if (target != null && keyS == null) {
+                com.c11.cartool.vehicle.WheelService.setForwardTarget(target);
+                return "{\"success\":true,\"action\":\"set_target\"," +
+                        "\"detail\":" + com.c11.cartool.vehicle.WheelService.toJson() + "}";
+            }
+
+            // 注册按键动作
+            if (keyS != null) {
+                int evt;
+                try { evt = Integer.parseInt(keyS.trim()); }
+                catch (Throwable t) {
+                    return "{\"success\":false,\"error\":\"key 必须是整数\",\"code\":1711}";
+                }
+                com.c11.cartool.vehicle.WheelService.setKeyAction(evt, action);
+                return "{\"success\":true,\"action\":\"set_key\"," +
+                        "\"detail\":" + com.c11.cartool.vehicle.WheelService.toJson() + "}";
+            }
+
+            // 模拟触发（调试用）
+            if (testS != null) {
+                int evt = Integer.parseInt(testS.trim());
+                String r = com.c11.cartool.vehicle.WheelService.handle(evt);
+                return "{\"success\":true,\"action\":\"test\",\"evt\":" + evt
+                        + ",\"result\":\"" + esc(r) + "\"}";
+            }
+
+            // 默认：返回状态
+            return com.c11.cartool.vehicle.WheelService.toJson();
+        } catch (Throwable t) {
+            return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t))
+                    + "\",\"code\":1712}";
+        }
+    }
+
+    /**
+     * [v0.2.0] 录像生命周期 API —— 存储管理、自动清理、重要标记。
+     *
+     * <h3>为什么在底座</h3>
+     * 录像应用只管"录"，"存不下怎么办"统一由底座管理，
+     * 应用换了也不用重写清理逻辑。
+     *
+     * <h3>用法</h3>
+     * <pre>
+     *   /api/record                          用量 + 片段列表
+     *   /api/record?dir=/sdcard/C11Dvr       设置录像目录
+     *   /api/record?high=90&low=80           设置水位
+     *   /api/record?clean=1                  手动清理
+     *   /api/record?canrecord=1              能否继续录（自动清理后判断）
+     *   /api/record?mark=clip.mp4&keep=1     标记重要（永不自动删）
+     *   /api/record?mark=clip.mp4&keep=0     取消标记
+     *   /api/record?del=clip.mp4&force=1     删除片段
+     *   /api/record?clips=50                 只列片段（默认20）
+     * </pre>
+     */
+    private String handleRecord(String path) {
+        try {
+            String dirS = paramDecoded(path, "dir");
+            String highS = param(path, "high");
+            String lowS = param(path, "low");
+            String cleanS = param(path, "clean");
+            String canS = param(path, "canrecord");
+            String markS = paramDecoded(path, "mark");
+            String keepS = param(path, "keep");
+            String delS = paramDecoded(path, "del");
+            String forceS = param(path, "force");
+            String clipsS = param(path, "clips");
+
+            if (dirS != null) {
+                com.c11.cartool.vehicle.RecordService.setDir(dirS);
+            }
+            if (highS != null) {
+                int h = Integer.parseInt(highS.trim());
+                int l = lowS != null ? Integer.parseInt(lowS.trim())
+                        : com.c11.cartool.vehicle.RecordService.lowWater();
+                com.c11.cartool.vehicle.RecordService.setWater(h, l);
+            }
+
+            // 手动清理
+            if ("1".equals(cleanS)) {
+                int n = com.c11.cartool.vehicle.RecordService.autoClean();
+                return "{\"success\":true,\"action\":\"clean\",\"deleted\":" + n
+                        + ",\"usage\":" + com.c11.cartool.vehicle.RecordService.usage().toJson()
+                        + "}";
+            }
+
+            // 能否继续录
+            if ("1".equals(canS)) {
+                boolean ok = com.c11.cartool.vehicle.RecordService.canContinue();
+                return "{\"success\":true,\"canRecord\":" + ok
+                        + ",\"usage\":" + com.c11.cartool.vehicle.RecordService.usage().toJson()
+                        + "}";
+            }
+
+            // 标记重要
+            if (markS != null) {
+                boolean keep = !"0".equals(keepS);
+                boolean ok = com.c11.cartool.vehicle.RecordService
+                        .markImportant(markS, keep);
+                return "{\"success\":" + ok + ",\"action\":\"mark\",\"clip\":\""
+                        + esc(markS) + "\",\"important\":" + keep + "}";
+            }
+
+            // 删除
+            if (delS != null) {
+                boolean force = "1".equals(forceS);
+                boolean ok = com.c11.cartool.vehicle.RecordService.delete(delS, force);
+                return "{\"success\":" + ok + ",\"action\":\"delete\",\"clip\":\""
+                        + esc(delS) + "\"}";
+            }
+
+            // 默认：用量 + 片段
+            int maxClips = 20;
+            if (clipsS != null) {
+                try { maxClips = Integer.parseInt(clipsS.trim()); }
+                catch (Throwable ignored) { }
+            }
+            if (maxClips > 200) maxClips = 200;
+            return com.c11.cartool.vehicle.RecordService.toJson(maxClips);
+        } catch (Throwable t) {
+            return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t))
+                    + "\",\"code\":1721}";
+        }
     }
 
     private String handleVehicle(String path) {

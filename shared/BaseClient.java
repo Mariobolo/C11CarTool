@@ -186,6 +186,104 @@ public final class BaseClient {
     }
 
     // ══════════════════════════════════════════════════════
+    // 车辆动态状态（v0.2.0 新增）
+    // ══════════════════════════════════════════════════════
+
+    /**
+     * 读车辆状态（转向灯/车速/档位/方向盘）。
+     * @param what null=全部；turn/speed/gear/steering
+     * @param force 忽略 2 秒缓存
+     */
+    public static String state(String what, boolean force) {
+        StringBuilder u = new StringBuilder("/api/state");
+        if (what != null) u.append("?what=").append(enc(what));
+        if (force) u.append(what == null ? "?refresh=1" : "&refresh=1");
+        return get(u.toString(), T_INFO);
+    }
+
+    /** 只读转向灯：left / right / off / hazard / unknown */
+    public static String turn() {
+        return get("/api/state?what=turn", T_INFO);
+    }
+
+    // ══════════════════════════════════════════════════════
+    // 方控接管（v0.2.0 新增）
+    // ══════════════════════════════════════════════════════
+
+    /** 方控状态（模式 + 12 键 + 映射）。 */
+    public static String wheel() {
+        return get("/api/wheel", T_INFO);
+    }
+
+    /** 设置接管模式：pass / forward / custom。 */
+    public static String wheelMode(String mode, String target) {
+        StringBuilder u = new StringBuilder("/api/wheel?mode=").append(enc(mode));
+        if (target != null) u.append("&target=").append(enc(target));
+        return get(u.toString(), T_INFO);
+    }
+
+    /**
+     * 注册按键动作。
+     * @param action 语法：
+     *   launch:com.pkg
+     *   media:play|pause|playpause|next|prev|stop
+     *   publish:service,event,value
+     *   exec:shell命令
+     */
+    public static String wheelKey(int evt, String action) {
+        return get("/api/wheel?key=" + evt + "&action=" + enc(action), T_INFO);
+    }
+
+    /** 模拟触发按键（调试）。 */
+    public static String wheelTest(int evt) {
+        return get("/api/wheel?test=" + evt, 20_000);
+    }
+
+    /** 清除所有按键映射。 */
+    public static String wheelClear() {
+        return get("/api/wheel?clear=1", T_INFO);
+    }
+
+    // ══════════════════════════════════════════════════════
+    // 录像生命周期（v0.2.0 新增）
+    // ══════════════════════════════════════════════════════
+
+    /** 录像用量 + 片段列表。 */
+    public static String record() {
+        return get("/api/record", 20_000);
+    }
+
+    /** 设置录像目录。 */
+    public static String recordDir(String dir) {
+        return get("/api/record?dir=" + enc(dir), T_INFO);
+    }
+
+    /** 设置存储水位。 */
+    public static String recordWater(int high, int low) {
+        return get("/api/record?high=" + high + "&low=" + low, T_INFO);
+    }
+
+    /** 能否继续录（会尝试自动清理）。 */
+    public static String recordCanContinue() {
+        return get("/api/record?canrecord=1", 30_000);
+    }
+
+    /** 手动清理。 */
+    public static String recordClean() {
+        return get("/api/record?clean=1", 30_000);
+    }
+
+    /** 标记/取消重要（重要片段永不自动删除）。 */
+    public static String recordMark(String clip, boolean important) {
+        return get("/api/record?mark=" + enc(clip) + "&keep=" + (important ? 1 : 0), T_INFO);
+    }
+
+    /** 删除片段。 */
+    public static String recordDelete(String clip, boolean force) {
+        return get("/api/record?del=" + enc(clip) + "&force=" + (force ? 1 : 0), T_INFO);
+    }
+
+    // ══════════════════════════════════════════════════════
     // 命令执行 / 授权
     // ══════════════════════════════════════════════════════
 

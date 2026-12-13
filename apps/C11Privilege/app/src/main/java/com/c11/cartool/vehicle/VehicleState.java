@@ -1,0 +1,230 @@
+package com.c11.cartool.vehicle;
+
+import android.util.Log;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 车辆动态状态服务（[v0.2.0]）—— 底座统一提供，应用只消费。
+ *
+ * <h2>为什么要放底座</h2>
+ * <p>转向灯、方向盘、车速这些状态，应用自己去订阅 SOME/IP 会各有各的实现，
+ * 一旦底座升级（比如发现更准的信号），所有应用都要改。
+ * 统一放底座，应用只调 API，底座升级自动生效。</p>
+ *
+ * <h2>提供的状态</h2>
+ * <ul>
+ *   <li>{@code turn} —— 转向灯（left/right/off）</li>
+ *   <li>{@code speed} —— 车速</li>
+ *   <li>{@code gear} —— 档位</li>
+ *   <li>{@code steering} —— 方向盘角度/扭矩</li>
+ * </ul>
+ *
+ * <h2>信号来源（从 2534 个 CAN 信号里筛出）</h2>
+ * <pre>
+ *   转向灯开关：
+ *     BCM_TURNLEFTSWTSTS  = 9106   ← 最可靠（用户意图）
+ *     BCM_TURNRIGHTSWTSTS = 9107
+ *   转向灯控制：
+ *     BCM_TURNLEFTCTRL    = 9109
+ *     BCM_TURNRIGHTCTRL   = 9111
+ *   方向盘：
+ *     ADAS_LKA_STEERINGWHEELANGLE = 14134
+ *     EPS_STEERINGTORQUE          = 6108
+ *   档位：1110
+ * </pre>
+ *
+ * <h2>实现方式</h2>
+ * <p>通过 {@link com.c11.cartool.someip.SomeIpSampler} 采样 CAN 服务，
+ * 解析出这些状态。采样有成本（每次 3-10 秒），所以本类做短时缓存。</p>
+ */
+public final class VehicleState {
+
+    private static final String TAG = "VehState";
+
+    // ── 信号 ID（从 CAN_SIGNALS.json 筛选）──
+
+    /** 左转向灯开关状态（用户打左转向灯）*/
+    public static final int EVT_TURN_LEFT_SW  = 9106;
+    /** 右转向灯开关状态 */
+    public static final int EVT_TURN_RIGHT_SW = 9107;
+    /** 左转向灯控制 */
+    public static final int EVT_TURN_LEFT_CTRL  = 9109;
+    /** 右转向灯控制 */
+    public static final int EVT_TURN_RIGHT_CTRL = 9111;
+
+    /** 方向盘角度（ADAS LKA 域）*/
+    public static final int EVT_STEERING_ANGLE = 14134;
+    /** EPS 转向扭矩 */
+    public static final int EVT_STEERING_TORQUE = 6108;
+
+    /** 档位 */
+    public static final int EVT_GEAR = 1110;
+
+    /** 转向灯状态枚举 */
+    public static final String TURN_OFF = "off";
+    public static final String TURN_LEFT = "left";
+    public static final String TURN_RIGHT = "right";
+    public static final String TURN_HAZARD = "hazard";
+    public static final String TURN_UNKNOWN = "unknown";
+
+    /** 采样超时（秒）—— 太短可能抓不到周期信号 */
+    private static final int SAMPLE_SECONDS = 4;
+
+    /** 缓存（避免每次调用都采样） */
+    private static volatile Snapshot cache = null;
+    private static volatile long cacheAt = 0;
+    /** 缓存有效期 */
+    private static final long CACHE_TTL_MS = 2000;
+
+    private VehicleState() { }
+
+    /**
+     * 状态快照。
+     */
+    public static final class Snapshot {
+        public String turn = TURN_UNKNOWN;
+        public int speed = -1;
+        public String gear = "";
+        public double steeringAngle = Double.NaN;
+        public double steeringTorque = Double.NaN;
+        public long ts = 0;
+        /** 原始信号值（调试用） */
+        public Map<Integer, String> raw = new LinkedHashMap<>();
+
+        public boolean hasTurn() { return !TURN_UNKNOWN.equals(turn); }
+
+        public String toJson() {
+            StringBuilder sb = new StringBuilder("{\"success\":true");
+            sb.append(",\"turn\":\"").append(turn).append("\"");
+            sb.append(",\"speed\":").append(speed);
+            sb.append(",\"gear\":\"").append(gear == null ? "" : gear).append("\"");
+            sb.append(",\"steeringAngle\":")
+              .append(Double.isNaN(steeringAngle) ? "null" : steeringAngle);
+            sb.append(",\"steeringTorque\":")
+              .append(Double.isNaN(steeringTorque) ? "null" : steeringTorque);
+            sb.append(",\"ts\":").append(ts);
+            sb.append(",\"raw\":{");
+            boolean first = true;
+            for (Map.Entry<Integer, String> e : raw.entrySet()) {
+                if (!first) sb.append(",");
+                first = false;
+                sb.append("\"").append(e.getKey()).append("\":\"")
+                  .append(esc(e.getValue())).append("\"");
+            }
+            sb.append("}}");
+            return sb.toString();
+        }
+    }
+
+    /**
+     * 读取当前车辆状态（带 2 秒缓存）。
+     *
+     * @param force 忽略缓存强制重新采样
+     */
+    public static Snapshot read(boolean force) {
+        long now = System.currentTimeMillis();
+        Snapshot c = cache;
+        if (!force && c != null && (now - cacheAt) < CACHE_TTL_MS) {
+            return c;
+        }
+        Snapshot s = sample();
+        if (s != null) {
+            cache = s;
+            cacheAt = now;
+        }
+        return s != null ? s : (c != null ? c : new Snapshot());
+    }
+
+    /** 只读转向灯状态（最常用，可能走缓存）。 */
+    public static String turnState(boolean force) {
+        Snapshot s = read(force);
+        return s.turn;
+    }
+
+    /**
+     * 实际采样。
+     *
+     * <p>订阅 CAN 服务下这几个事件，取回值后解析。</p>
+     */
+    private static Snapshot sample() {
+        try {
+            android.content.Context ctx = com.c11.cartool.Sh.app();
+            if (ctx == null) {
+                Log.w(TAG, "context 未初始化");
+                return null;
+            }
+            int[] events = {
+                    EVT_TURN_LEFT_SW, EVT_TURN_RIGHT_SW,
+                    EVT_TURN_LEFT_CTRL, EVT_TURN_RIGHT_CTRL,
+                    EVT_STEERING_ANGLE, EVT_STEERING_TORQUE,
+                    EVT_GEAR
+            };
+            Map<Integer, String> m = com.c11.cartool.someip.SomeIpSampler
+                    .sampleAny(ctx,
+                            com.c11.cartool.someip.SomeIpSampler.CAN_SVC,
+                            com.c11.cartool.someip.SomeIpSampler.CAN_INST,
+                            new int[]{com.c11.cartool.someip.SomeIpSampler.CAN_GROUP},
+                            events, SAMPLE_SECONDS, 0);
+
+            Snapshot s = new Snapshot();
+            s.ts = System.currentTimeMillis();
+            if (m == null) {
+                Log.w(TAG, "采样无数据");
+                return s;
+            }
+            s.raw.putAll(m);
+
+            // 解析转向灯：优先开关状态，其次控制信号
+            String lsw = m.get(EVT_TURN_LEFT_SW);
+            String rsw = m.get(EVT_TURN_RIGHT_SW);
+            String lctl = m.get(EVT_TURN_LEFT_CTRL);
+            String rctl = m.get(EVT_TURN_RIGHT_CTRL);
+
+            boolean left = on(lsw) || on(lctl);
+            boolean right = on(rsw) || on(rctl);
+            if (left && right) s.turn = TURN_HAZARD;
+            else if (left) s.turn = TURN_LEFT;
+            else if (right) s.turn = TURN_RIGHT;
+            else if (lsw != null || rsw != null || lctl != null || rctl != null) {
+                s.turn = TURN_OFF;
+            }
+
+            // 档位
+            String gear = m.get(EVT_GEAR);
+            if (gear != null) s.gear = gear;
+
+            // 方向盘角度/扭矩
+            Double ang = num(m.get(EVT_STEERING_ANGLE));
+            if (ang != null) s.steeringAngle = ang;
+            Double tq = num(m.get(EVT_STEERING_TORQUE));
+            if (tq != null) s.steeringTorque = tq;
+
+            Log.i(TAG, "状态: turn=" + s.turn + " gear=" + s.gear
+                    + " angle=" + s.steeringAngle + " torque=" + s.steeringTorque
+                    + " 信号数=" + m.size());
+            return s;
+        } catch (Throwable t) {
+            Log.w(TAG, "采样异常: " + t);
+            return null;
+        }
+    }
+
+    /** 判断信号值是否为"开"。 */
+    private static boolean on(String v) {
+        if (v == null) return false;
+        String s = v.trim();
+        return "1".equals(s) || "true".equalsIgnoreCase(s) || "on".equalsIgnoreCase(s);
+    }
+
+    private static Double num(String v) {
+        if (v == null) return null;
+        try { return Double.parseDouble(v.trim()); }
+        catch (Throwable t) { return null; }
+    }
+
+    private static String esc(String s) {
+        return s == null ? "" : s.replace("\"", "\\\"");
+    }
+}
