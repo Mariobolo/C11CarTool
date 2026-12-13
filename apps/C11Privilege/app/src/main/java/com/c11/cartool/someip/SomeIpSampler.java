@@ -192,60 +192,120 @@ public final class SomeIpSampler {
      * @param seconds 采样秒数（建议 8-15）
      * @return 解析后的事件 Map（eventId → value），失败返回 null
      */
+    /** [engine 重载] sampleCan(..., engine)。 */
+    public static Map<Integer, String> sampleCan(Context ctx, int seconds, int engine) {
+        return sample(ctx, CAN_SVC, CAN_INST, new int[]{CAN_GROUP},
+                CORE_EVENTS, seconds, EVENTS, engine);
+    }
+
     public static Map<Integer, String> sampleCan(Context ctx, int seconds) {
         return sample(ctx, CAN_SVC, CAN_INST, new int[]{CAN_GROUP},
                 CORE_EVENTS, seconds, EVENTS);
     }
 
     /** 采样方向盘/音量事件。 */
+    /** [engine 重载] sampleWheel(..., engine)。 */
+    public static Map<Integer, String> sampleWheel(Context ctx, int seconds, int engine) {
+        return sample(ctx, WHEEL_SVC, WHEEL_INST, new int[]{WHEEL_GROUP},
+                WHEEL_EVENTS, seconds, DIR + "/wheel.txt", engine);
+    }
+
     public static Map<Integer, String> sampleWheel(Context ctx, int seconds) {
         return sample(ctx, WHEEL_SVC, WHEEL_INST, new int[]{WHEEL_GROUP},
                 WHEEL_EVENTS, seconds, DIR + "/wheel.txt");
     }
 
     /** ★ 采样方向盘媒体键（上一曲/下一曲/暂停/档位）——车主最常用。 */
+    /** [engine 重载] sampleMediaKeys(..., engine)。 */
+    public static Map<Integer, String> sampleMediaKeys(Context ctx, int seconds, int engine) {
+        return sample(ctx, CAN_SVC, CAN_INST, new int[]{CAN_GROUP},
+                CAN_MEDIA_EVENTS, seconds, DIR + "/media.txt", engine);
+    }
+
     public static Map<Integer, String> sampleMediaKeys(Context ctx, int seconds) {
         return sample(ctx, CAN_SVC, CAN_INST, new int[]{CAN_GROUP},
                 CAN_MEDIA_EVENTS, seconds, DIR + "/media.txt");
     }
 
     /** 采样语音服务。 */
+    /** [engine 重载] sampleVoice(..., engine)。 */
+    public static Map<Integer, String> sampleVoice(Context ctx, int seconds, int engine) {
+        return sample(ctx, VOICE_SVC, VOICE_INST, new int[]{VOICE_GROUP},
+                VOICE_EVENTS, seconds, DIR + "/voice.txt", engine);
+    }
+
     public static Map<Integer, String> sampleVoice(Context ctx, int seconds) {
         return sample(ctx, VOICE_SVC, VOICE_INST, new int[]{VOICE_GROUP},
                 VOICE_EVENTS, seconds, DIR + "/voice.txt");
     }
 
     /** 采样 MQTT 业务通道。 */
+    /** [engine 重载] sampleMqtt(..., engine)。 */
+    public static Map<Integer, String> sampleMqtt(Context ctx, int seconds, int engine) {
+        return sample(ctx, MQTT_SVC, MQTT_INST, new int[]{MQTT_GROUP},
+                MQTT_EVENTS, seconds, DIR + "/mqtt.txt", engine);
+    }
+
     public static Map<Integer, String> sampleMqtt(Context ctx, int seconds) {
         return sample(ctx, MQTT_SVC, MQTT_INST, new int[]{MQTT_GROUP},
                 MQTT_EVENTS, seconds, DIR + "/mqtt.txt");
     }
 
     /** 采样 ICU 仪表。 */
+    /** [engine 重载] sampleIcu(..., engine)。 */
+    public static Map<Integer, String> sampleIcu(Context ctx, int seconds, int engine) {
+        return sample(ctx, ICU_SVC, ICU_INST, new int[]{ICU_GROUP},
+                ICU_EVENTS, seconds, DIR + "/icu.txt", engine);
+    }
+
     public static Map<Integer, String> sampleIcu(Context ctx, int seconds) {
         return sample(ctx, ICU_SVC, ICU_INST, new int[]{ICU_GROUP},
                 ICU_EVENTS, seconds, DIR + "/icu.txt");
     }
 
     /** ★ 采样 NAP 辅助驾驶。 */
+    /** [engine 重载] sampleNap(..., engine)。 */
+    public static Map<Integer, String> sampleNap(Context ctx, int seconds, int engine) {
+        return sample(ctx, NAP_SVC, NAP_INST, new int[]{NAP_GROUP},
+                NAP_EVENTS, seconds, DIR + "/nap.txt", engine);
+    }
+
     public static Map<Integer, String> sampleNap(Context ctx, int seconds) {
         return sample(ctx, NAP_SVC, NAP_INST, new int[]{NAP_GROUP},
                 NAP_EVENTS, seconds, DIR + "/nap.txt");
     }
 
     /** ★ 采样人脸/DMS。 */
+    /** [engine 重载] sampleFace(..., engine)。 */
+    public static Map<Integer, String> sampleFace(Context ctx, int seconds, int engine) {
+        return sample(ctx, FACE_SVC, FACE_INST, new int[]{FACE_GROUP},
+                FACE_EVENTS, seconds, DIR + "/face.txt", engine);
+    }
+
     public static Map<Integer, String> sampleFace(Context ctx, int seconds) {
         return sample(ctx, FACE_SVC, FACE_INST, new int[]{FACE_GROUP},
                 FACE_EVENTS, seconds, DIR + "/face.txt");
     }
 
     /** ★ 采样 MQTT 远控。 */
+    /** [engine 重载] sampleRemote(..., engine)。 */
+    public static Map<Integer, String> sampleRemote(Context ctx, int seconds, int engine) {
+        return sample(ctx, REMOTE_SVC, REMOTE_INST, new int[]{REMOTE_GROUP},
+                REMOTE_EVENTS, seconds, DIR + "/remote.txt", engine);
+    }
+
     public static Map<Integer, String> sampleRemote(Context ctx, int seconds) {
         return sample(ctx, REMOTE_SVC, REMOTE_INST, new int[]{REMOTE_GROUP},
                 REMOTE_EVENTS, seconds, DIR + "/remote.txt");
     }
 
     /** 采样 GPS/网络。 */
+    /** [engine 重载] sampleGps(..., engine)。 */
+    public static Map<Integer, String> sampleGps(Context ctx, int seconds, int engine) {
+        return sample(ctx, AG35_SVC, AG35_INST, new int[]{AG35_GROUP},
+                AG35_EVENTS, seconds, DIR + "/gps.txt", engine);
+    }
+
     public static Map<Integer, String> sampleGps(Context ctx, int seconds) {
         return sample(ctx, AG35_SVC, AG35_INST, new int[]{AG35_GROUP},
                 AG35_EVENTS, seconds, DIR + "/gps.txt");
@@ -260,20 +320,97 @@ public final class SomeIpSampler {
         return sample(ctx, svc, inst, groups, events, seconds, DIR + "/any.txt");
     }
 
+    /** [engine 重载] 通用采样。 */
+    public static Map<Integer, String> sampleAny(Context ctx, int svc, int inst,
+                                                 int[] groups, int[] events,
+                                                 int seconds, int engine) {
+        return sample(ctx, svc, inst, groups, events, seconds, DIR + "/any.txt", engine);
+    }
+
     /**
      * 通用采样。
+     *
+     * <h3>两种执行方式（优先 app_process）</h3>
+     * <ol>
+     *   <li><b>app_process</b>（推荐）：由系统 zygote 提供 JVM，稳定性高。
+     *       <pre>
+     *       CLASSPATH=someip.jar LD_LIBRARY_PATH=lib \
+     *         app_process /system/bin com.c11.someip.MainSub -a ... -s ... -o ... -t ...
+     *       </pre></li>
+     *   <li><b>c11someip</b>（备选）：原生程序，dlopen libart.so 自建 JVM。
+     *       失败风险较高。</li>
+     * </ol>
      */
     public static Map<Integer, String> sample(Context ctx, int svc, int inst,
                                              int[] groups, int[] events,
                                              int seconds, String outFile) {
+        return sample(ctx, svc, inst, groups, events, seconds, outFile, 1);
+    }
+
+    /**
+     * @param engine 0=自动（先 app_process 后 c11someip）
+     *               1=只用 app_process
+     *               2=只用 c11someip
+     */
+    public static Map<Integer, String> sample(Context ctx, int svc, int inst,
+                                             int[] groups, int[] events,
+                                             int seconds, String outFile, int engine) {
         if (!ensureDeployed(ctx)) return null;
 
-        // 清空输出
+        if (engine == 1 || engine == 0) {
+            Map<Integer, String> r = runAppProcess(svc, inst, groups, events, seconds, outFile);
+            if (r != null && !r.isEmpty()) return r;
+            if (engine == 1) return r;
+            Log.w(TAG, "app_process 未取到数据，回退 c11someip");
+        }
+        return runNative(svc, inst, groups, events, seconds, outFile);
+    }
+
+    /** 方式 A：app_process 跑 Java 主类（推荐） */
+    private static Map<Integer, String> runAppProcess(int svc, int inst, int[] groups,
+                                                      int[] events, int seconds,
+                                                      String outFile) {
+        Sh.local("rm -f " + outFile, 5000);
+
+        StringBuilder cmd = new StringBuilder();
+        cmd.append("export LD_LIBRARY_PATH=").append(DIR).append("/lib:/vendor/lib64:/system/lib64; ");
+        cmd.append("export CLASSPATH=").append(DIR).append("/someip.jar; ");
+        cmd.append("app_process /system/bin com.c11.someip.MainSub");
+        appendArgs(cmd, svc, inst, groups, events, seconds, outFile);
+
+        Log.i(TAG, "[app_process] " + cmd);
+        Sh.Result r = Sh.run(cmd.toString(), (seconds + 40) * 1000L);
+        Log.i(TAG, "[app_process] exit=" + r.exit + " channel=" + r.channel
+                + " err=" + (r.err == null ? "" : textLimit(r.err, 200)));
+
+        String content = Sh.readTextFile(outFile);
+        if (content == null || content.isEmpty()) return null;
+        return parse(content);
+    }
+
+    /** 方式 B：原生 c11someip（dlopen libart.so） */
+    private static Map<Integer, String> runNative(int svc, int inst, int[] groups,
+                                                   int[] events, int seconds,
+                                                   String outFile) {
         Sh.local("rm -f " + outFile, 5000);
 
         StringBuilder cmd = new StringBuilder();
         cmd.append("export LD_LIBRARY_PATH=").append(DIR).append("/lib:/vendor/lib64:/system/lib64; ");
         cmd.append(DIR).append("/c11someip");
+        appendArgs(cmd, svc, inst, groups, events, seconds, outFile);
+
+        Log.i(TAG, "[native] " + cmd);
+        Sh.Result r = Sh.run(cmd.toString(), (seconds + 40) * 1000L);
+        Log.i(TAG, "[native] exit=" + r.exit + " channel=" + r.channel
+                + " err=" + (r.err == null ? "" : textLimit(r.err, 200)));
+
+        String content = Sh.readTextFile(outFile);
+        if (content == null || content.isEmpty()) return null;
+        return parse(content);
+    }
+
+    private static void appendArgs(StringBuilder cmd, int svc, int inst, int[] groups,
+                                    int[] events, int seconds, String outFile) {
         cmd.append(" -a c11sub -s ").append(svc).append(" -i ").append(inst);
         cmd.append(" -g ");
         for (int i = 0; i < groups.length; i++) {
@@ -287,19 +424,11 @@ public final class SomeIpSampler {
         }
         cmd.append(" -o ").append(outFile);
         cmd.append(" -t ").append(seconds);
+    }
 
-        Log.i(TAG, "采样命令: " + cmd);
-        // 走 Sh.run → pump 通道（leapmotor 域）
-        Sh.Result r = Sh.run(cmd.toString(), (seconds + 30) * 1000L);
-        Log.i(TAG, "采样结果: exit=" + r.exit + " channel=" + r.channel);
-
-        // 读输出
-        String content = Sh.readTextFile(outFile);
-        if (content == null || content.isEmpty()) {
-            Log.w(TAG, "无输出，run.log 可能有用");
-            return null;
-        }
-        return parse(content);
+    private static String textLimit(String s, int n) {
+        if (s == null) return "";
+        return s.length() <= n ? s : s.substring(0, n) + "...";
     }
 
     /** 解析事件文件：每行形如 "12:34:56.789 svc=36931 inst=36932 evt=8101 len=3 val=\"0\"" */

@@ -794,10 +794,16 @@ public final class PrivilegeWebServer {
             String gInst = param(path, "s_inst");
             String gGroup = param(path, "s_group");
             String gEvent = param(path, "s_event");
+            String engS = param(path, "engine");    // 执行方式: 0自动 1app_process 2native
 
             int seconds = 8;
             String mode = "can";
             java.util.Map<Integer, String> result = null;
+
+            int engine = 0;   // 0=自动(先app_process) 1=只app_process 2=只native
+            if (engS != null) {
+                try { engine = Integer.parseInt(engS.trim()); } catch (Throwable ignored) { }
+            }
 
             if (gSvc != null && gEvent != null) {
                 // 通用采样
@@ -811,7 +817,7 @@ public final class PrivilegeWebServer {
                     if (secS != null) seconds = Integer.parseInt(secS.trim());
                     seconds = clampSec(seconds);
                     result = com.c11.cartool.someip.SomeIpSampler
-                            .sampleAny(appCtx, svc, inst, groups, events, seconds);
+                            .sampleAny(appCtx, svc, inst, groups, events, seconds, engine);
                 } catch (Throwable t) {
                     return "{\"success\":false,\"error\":\"参数错误: " + esc(String.valueOf(t))
                             + "\",\"code\":1604}";
@@ -850,31 +856,32 @@ public final class PrivilegeWebServer {
                 seconds = clampSec(seconds);
 
                 if ("media".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleMediaKeys(appCtx, seconds);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleMediaKeys(appCtx, seconds, engine);
                 } else if ("wheel".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleWheel(appCtx, seconds);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleWheel(appCtx, seconds, engine);
                 } else if ("voice".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleVoice(appCtx, seconds);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleVoice(appCtx, seconds, engine);
                 } else if ("mqtt".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleMqtt(appCtx, seconds);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleMqtt(appCtx, seconds, engine);
                 } else if ("icu".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleIcu(appCtx, seconds);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleIcu(appCtx, seconds, engine);
                 } else if ("nap".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleNap(appCtx, seconds);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleNap(appCtx, seconds, engine);
                 } else if ("face".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleFace(appCtx, seconds);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleFace(appCtx, seconds, engine);
                 } else if ("remote".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleRemote(appCtx, seconds);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleRemote(appCtx, seconds, engine);
                 } else if ("gps".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleGps(appCtx, seconds);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleGps(appCtx, seconds, engine);
                 } else {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleCan(appCtx, seconds);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleCan(appCtx, seconds, engine);
                 }
             }
 
             StringBuilder sb = new StringBuilder("{\"success\":true");
             sb.append(",\"mode\":\"").append(mode).append("\"");
             sb.append(",\"seconds\":").append(seconds);
+            sb.append(",\"engine\":").append(engine);
 
             if (result == null) {
                 sb.append(",\"count\":0,\"signals\":{}");
