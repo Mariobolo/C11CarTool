@@ -65,64 +65,74 @@ public final class MainActivity extends Activity {
         tokenView.setText("读取中…");
         root.addView(tokenView);
 
-        // ── 快速开始 ──
-        section(root, "快速开始");
-        code(root, "所有接口需带 token:  ?t=<token>");
-        code(root, "curl \"http://127.0.0.1:8092/api/info?t=c11debug\"");
+        // ══════════════ 分享版使用说明 ══════════════
+        section(root, "① 快速开始（车友接入）");
+        code(root, "底座地址: http://127.0.0.1:8092");
+        code(root, "鉴权: 开放模式，token 可省略");
+        note(root, "你的 App 通过本地 HTTP 调用能力，不需要自己搞权限、不需要 root。");
 
-        // ── 四个接口 ──
-        section(root, "四个接口");
+        section(root, "② 调用格式");
+        code(root, "GET http://127.0.0.1:8092/api/<端点>?参数");
+        note(root, "统一返回 JSON: success / exit / out / err / channel / durationMs");
+        note(root, "channel 字段告诉你实际用了哪条通道，按它判断能力和速度。");
 
-        api(root, "/api/info", "状态查询", GREEN);
-        code(root, "curl \".../api/info?t=c11debug\"");
-
-        api(root, "/api/logserver", "启停 leap_logcat（uid=0 root 进程）", GREEN);
-        code(root, "?op=open    启动 (code 5)");
-        code(root, "?op=close   停止 (code 6)");
-        code(root, "?op=cycle   循环重启（DF 用）");
-
+        section(root, "③ 能力清单（9 个端点）");
+        api(root, "/api/info", "底座状态 + 通道列表 + 鉴权信息", GREEN);
+        code(root, "curl 'http://127.0.0.1:8092/api/info'");
+        api(root, "/api/exec", "★ 通用命令执行（核心）", GREEN);
+        code(root, "curl '.../api/exec?cmd=id'");
+        api(root, "/api/logserver", "启停 leap_logcat（uid=0 进程）", GREEN);
+        code(root, "?op=open  启动    ?op=close  停止");
         api(root, "/api/leap-bridge", "跨域 Binder 调用", GREEN);
-        code(root, "?sync=system_log_service      触发 syncLog");
-        code(root, "?svc=X&desc=Y&code=N&args=1,2  通用调用");
+        code(root, "?sync=system_log_service   触发日志存盘");
+        api(root, "/api/grant", "能力授权（给车友 App）", 0xFFFFC107);
+        code(root, "?pkg=com.xxx&what=nl,overlay");
+        api(root, "/api/df-probe", "DF 前提探测（实验）", 0xFFFFC107);
+        api(root, "/api/df-run", "页缓存写（实验）", 0xFFFFC107);
+        api(root, "/api/fuse", "熔断保护状态", GREEN);
+        api(root, "/api/adb-tn", "ADB 客户端（实验）", 0xFFFFC107);
 
-        api(root, "/api/df-run", "DF 页缓存写（建 IpSec + 打 hook）", GREEN);
-        code(root, "?dry=1      只建环境不执行");
+        section(root, "④ 通道说明");
+        table(root, "pump", "系统域 uid=0 · 任意 shell · 15-25秒/次（实验）");
+        table(root, "bridge", "系统域 Binder · 待实现");
+        table(root, "adb", "shell uid=2000 · 需授权");
+        table(root, "local", "App 自身 · 毫秒级 · 能力弱");
 
-        // ── 已知服务 ──
-        section(root, "已知 leapmotor 域服务");
-        table(root, "system_log_service", "syncLog = code 3（无参）");
-        table(root, "leap_carinfo_service", "code 1/2 静态数据");
-        table(root, "leap_light_service", "code 1 = setRgb(16,int[16])");
+        section(root, "⑤ 车辆信息（已封装）");
+        table(root, "VIN / 车型", "system_sdk_service");
+        table(root, "位置 / 地址", "可读写");
+        table(root, "音频 / 硬件配置", "只读");
+        table(root, "日志服务", "open / close / isEnable");
 
-        // ── 能力状态 ──
-        section(root, "能力状态");
-        stat(root, "跨域 Binder 调用", true);
-        stat(root, "启动 uid=0 leapmotor 进程", true);
-        stat(root, "IpSec SPI/Socket/Transform", true);
-        stat(root, "页缓存写 + hook armed", true);
-        stat(root, "shellcode 注册服务", false);
+        section(root, "⑥ 车友 App 如何申请能力");
+        note(root, "1) 先调 /api/info 看哪些通道 available=true");
+        note(root, "2) 调 /api/grant?pkg=你的包名&what=nl,overlay 申请授权");
+        note(root, "3) 调 /api/exec 执行命令，返回 channel 字段看用的哪条通道");
+        note(root, "⚠ exec 不要在 UI 线程调用（pump 通道可能 15-25 秒）");
 
-        // ── 最后一步 ──
-        section(root, "⏳ 最后一步（重启后执行）");
-        note(root, "shellcode 的互斥锁 /dev/c11binder 和 /dev/c11lk 已存在"
-                + "（之前测试残留）。/dev 是 tmpfs，重启即清空。");
-        code(root, "1. curl \".../api/logserver?op=open\"");
-        code(root, "2. curl \".../api/df-run\"");
-        code(root, "3. curl \".../api/leap-bridge&sync=system_log_service\"");
-        code(root, "4. adb shell \"service list | grep leapmotor_service\"");
+        section(root, "⑦ 当前可用状态");
+        stat(root, "本地 shell（local 通道）", true);
+        stat(root, "车辆信息读取（system_sdk_service）", true);
+        stat(root, "日志服务启停", true);
+        stat(root, "能力查询 /api/info", true);
+        stat(root, "命令泵系统域 uid=0", false);
+        stat(root, "SOME/IP 订阅 API", false);
 
-        // ── 安全 ──
-        section(root, "安全约束");
-        note(root, "★ 不自启（START_NOT_STICKY）");
-        note(root, "★ 不写系统分区（页缓存写，重启即恢复）");
-        note(root, "★ 不改 SELinux（全程 Enforcing）");
+        section(root, "⑧ 实验性能力（谨慎）");
+        note(root, "pump 通道 / df-run / df-probe 为实验性，可能超时或失败。");
+        note(root, "SOME/IP 订阅尚未封装为公开 API（计划中）。");
+        note(root, "系统级授权 pm grant/appops 受 SELinux 限制，不保证成功。");
 
-        // ── 故障排查 ──
-        section(root, "故障排查");
-        note(root, "无响应 → 检查 8092 端口和进程是否在");
-        note(root, "401 → URL 缺 ?t=c11debug");
-        note(root, "服务不存在 → 先 /api/logserver?op=open");
-        note(root, "exit=139 → assets/dfx 不是原版（应 2,238,896 字节）");
+        section(root, "⑨ 安全约束");
+        note(root, "★ 前台服务常驻，切到导航也不会被杀");
+        note(root, "★ 不写系统分区（页缓存易失，重启即恢复）");
+        note(root, "★ SELinux 保持 Enforcing");
+        note(root, "★ 请勿在行车过程中调试");
+
+        section(root, "⑩ 故障排查");
+        note(root, "无响应 → 检查 8092 端口和本服务是否在");
+        note(root, "pump 失败 → 通常是 leap_logcat 未启动，先 /api/logserver?op=open");
+        note(root, "服务被杀 → 确认通知栏有「C11 权限底座」常驻通知");
 
         setContentView(scroll);
 

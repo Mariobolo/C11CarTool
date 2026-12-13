@@ -75,8 +75,19 @@ public final class ExecChannels {
 
         @Override
         public boolean available() {
-            // 只要底座服务自己在运行，就认为可用（DF hook 由 exec 内部负责准备）
-            return true;
+            /*
+             * [v0.1.1] 公开版不含 dfx 载荷 → 命令泵不可用。
+             * 通过检查 assets 里是否有 dfx 来判断，避免公开版报错。
+             */
+            try {
+                android.content.res.AssetManager am =
+                        com.c11.cartool.Sh.app() == null ? null
+                                : com.c11.cartool.Sh.app().getAssets();
+                if (am == null) return false;
+                java.io.InputStream is = am.open("dfx");
+                if (is != null) { is.close(); return true; }
+            } catch (Throwable ignored) { }
+            return false;
         }
 
         @Override

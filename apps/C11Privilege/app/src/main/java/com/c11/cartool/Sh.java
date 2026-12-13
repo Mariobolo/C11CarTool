@@ -60,6 +60,9 @@ public final class Sh {
         appContext = ctx.getApplicationContext();
     }
 
+    /** [v0.1.1] 供通道判断 assets 能力用（如 pump 是否有 dfx 载荷）。 */
+    public static android.content.Context app() { return appContext; }
+
     /** 默认超时时间（毫秒） */
     public static final long DEFAULT_TIMEOUT_MS = 10000;
 
