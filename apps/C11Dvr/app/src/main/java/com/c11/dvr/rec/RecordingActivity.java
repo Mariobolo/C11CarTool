@@ -51,6 +51,16 @@ public class RecordingActivity extends Activity {
     private Button pauseBtn;
     private Button stopBtn;
     private Button autoBtn;
+    private Button audioBtn;
+    private TextView videoSummaryText;
+
+    // ★ v0.4.0 选项标签
+    private static final String[] RES_ITEMS = RecordingSettings.RES_LABELS;
+    private static final String[] FPS_ITEMS = RecordingSettings.FPS_LABELS;
+    private static final String[] BITRATE_ITEMS = RecordingSettings.BITRATE_LABELS;
+    private static final String[] CAM_ITEMS = RecordingSettings.CAM_LABELS;
+    private static final String[] SEGMENT_ITEMS = RecordingSettings.SEGMENT_LABELS;
+    private static final String[] PARKED_ITEMS = RecordingSettings.PARKED_LABELS;
 
     private static final int BG       = 0xFF0E1116;
     private static final int CARD_BG  = 0xFF161B22;
@@ -141,7 +151,38 @@ public class RecordingActivity extends Activity {
         infoText.setPadding(0, dp(8), 0, 0);
         root.addView(infoText);
 
-        // ── 存储配额 ──
+                  // ── ★ v0.4.0 视频参数 ──
+          root.addView(sectionTitle("视频参数"));
+          root.addView(videoParamRow("分辨率", RES_ITEMS, () -> settings.resolutionIdx(),
+                  i -> { settings.setResolutionIdx(i); store.saveVideo(settings); refreshVideo(); }));
+          root.addView(videoParamRow("帧率", FPS_ITEMS, () -> settings.fpsIdx(),
+                  i -> { settings.setFpsIdx(i); store.saveVideo(settings); refreshVideo(); }));
+          root.addView(videoParamRow("码率", BITRATE_ITEMS, () -> settings.bitrateIdx(),
+                  i -> { settings.setBitrateIdx(i); store.saveVideo(settings); refreshVideo(); }));
+          root.addView(videoParamRow("摄像头", CAM_ITEMS, () -> settings.camIdx(),
+                  i -> { settings.setCamIdx(i); store.saveVideo(settings); refreshVideo(); }));
+          root.addView(videoParamRow("分段时长", SEGMENT_ITEMS, () -> settings.segmentIdx(),
+                  i -> { settings.setSegmentIdx(i); store.saveVideo(settings); refreshVideo(); }));
+          root.addView(videoParamRow("停车降帧", PARKED_ITEMS, () -> settings.parkedIdx(),
+                  i -> { settings.setParkedIdx(i); store.saveVideo(settings); refreshVideo(); }));
+
+          // 音频开关
+          audioBtn = new Button(this);
+          audioBtn.setAllCaps(false);
+          audioBtn.setOnClickListener(v -> {
+              settings.setAudioEnabled(!settings.audioEnabled());
+              store.saveVideo(settings);
+              refreshVideo();
+          });
+          root.addView(audioBtn, btnLp());
+
+          videoSummaryText = new TextView(this);
+          videoSummaryText.setTextColor(TEXT_DIM);
+          videoSummaryText.setTextSize(12);
+          videoSummaryText.setPadding(0, dp(8), 0, dp(16));
+          root.addView(videoSummaryText);
+
+// ── 存储配额 ──
         root.addView(sectionTitle("存储配额"));
         quotaText = new TextView(this);
         quotaText.setTextColor(TEXT_DIM);
@@ -311,6 +352,60 @@ public class RecordingActivity extends Activity {
     // ══════════════════════════════════════════════════════════
     // 状态刷新
     // ══════════════════════════════════════════════════════════
+
+    /** ★ v0.4.0 生成一行"标签 + 值 + 切换按钮"的参数行。 */
+    private View videoParamRow(String label, String[] items,
+                               java.util.function.IntSupplier getter,
+                               java.util.function.IntConsumer setter) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(6), 0, dp(6));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView lab = new TextView(this);
+        lab.setText(label);
+        lab.setTextColor(TEXT);
+        lab.setTextSize(14);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.34f);
+        row.addView(lab, lp1);
+
+        TextView val = new TextView(this);
+        val.setTextColor(BLUE);
+        val.setTextSize(14);
+        val.setText(items[Math.max(0, Math.min(items.length - 1, getter.getAsInt()))]);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.46f);
+        row.addView(val, lp2);
+
+        Button sw = new Button(this);
+        sw.setText("切换");
+        sw.setAllCaps(false);
+        sw.setTextSize(12);
+        sw.setOnClickListener(v -> {
+            int cur = getter.getAsInt();
+            int next = (cur + 1) % items.length;
+            setter.accept(next);
+            val.setText(items[next]);
+        });
+        LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.20f);
+        row.addView(sw, lp3);
+
+        return row;
+    }
+
+    /** ★ v0.4.0 刷新视频参数相关显示。 */
+    private void refreshVideo() {
+        if (audioBtn != null) {
+            audioBtn.setText("录制音频：" + (settings.audioEnabled() ? "开" : "关"));
+        }
+        if (videoSummaryText != null) {
+            videoSummaryText.setText(settings.videoSummary()
+                    + "\n分段 " + settings.segmentLabel()
+                    + " | 停车降帧 " + settings.parkedLabel());
+        }
+    }
 
     private void refreshAll() {
         if (settings.hasDir()) {
