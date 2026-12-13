@@ -25,6 +25,10 @@
                     <TextView android:textSize="21.0dip" android:textColor="@color/text_main" android:layout_width="0.0dip" android:layout_height="wrap_content" android:text="@string/autostart_label" android:layout_weight="1.0" />
                     <Switch android:id="@id/swAutoStart" android:layout_width="wrap_content" android:layout_height="wrap_content" />
         </LinearLayout>
+            <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="52.0dip">
+                <TextView android:textSize="21.0dip" android:textColor="@color/text_main" android:layout_width="0.0dip" android:layout_height="wrap_content" android:text="方向盘接管" android:layout_weight="1.0" />
+                <Button android:textSize="19.0dip" android:textColor="@color/on_accent" android:id="@+id/btnWheel" android:background="@drawable/bg_btn" android:layout_width="122.0dip" android:layout_height="44.0dip" android:text="配置" android:textAllCaps="false" android:stateListAnimator="@null" />
+            </LinearLayout>
         <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="52.0dip">
             <TextView android:textSize="21.0dip" android:textColor="@color/text_main" android:layout_width="0.0dip" android:layout_height="wrap_content" android:text="@string/perm_secure" android:layout_weight="1.0" />
             <TextView android:textSize="21.0dip" android:textColor="#ffff6b6b" android:gravity="end" android:id="@id/stSecure" android:layout_width="64.0dip" android:layout_height="wrap_content" android:text="@string/perm_no" />

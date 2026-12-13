@@ -24,6 +24,24 @@ public class MainActivity extends Activity {
         super.onCreate(bundle);
         setContentView(R.layout.activity_main);
 
+        // ★ v2.0.0 方向盘接管入口
+        try {
+            Button wheelBtn = (Button) findViewById(R.id.btnWheel);
+            if (wheelBtn != null) {
+                wheelBtn.setOnClickListener(v -> {
+                    try {
+                        startActivity(new android.content.Intent(
+                                MainActivity.this,
+                                com.c11.media.ui.WheelControlActivity.class));
+                    } catch (Throwable t) {
+                        android.widget.Toast.makeText(MainActivity.this,
+                                "无法打开: " + t,
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        } catch (Throwable ignored) { }
+
         // [v0.3.0] 启动即向底座申请权限，用户无需手工操作
         autoGrantViaBase();
 

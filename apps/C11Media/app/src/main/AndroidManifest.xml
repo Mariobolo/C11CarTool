@@ -51,6 +51,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.WheelControlActivity"
+            android:label="方向盘接管"
+            android:exported="false" />
+
         <!-- ★ 通知监听服务（媒体元数据来源） -->
         <service
             android:name=".NLService"
