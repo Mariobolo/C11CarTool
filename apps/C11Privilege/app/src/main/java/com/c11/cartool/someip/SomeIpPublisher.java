@@ -12,7 +12,6 @@ import java.net.InetAddress;
  * <h2>用途</h2>
  * <p>向车机（QNX / someip_route）发送 SOME/IP NOTIFICATION，用于：
  * <ul>
- *   <li>{@code 1004} = "1"  — 三屏/跨屏控制（撤遮罩）</li>
  *   <li>{@code 1005} = "1"  — 仪表盘清空/全屏（车友实测的替代事件）</li>
  *   <li>任意自定义 service + event + payload</li>
  * </ul>
@@ -45,12 +44,11 @@ public final class SomeIpPublisher {
 
     private static final String TAG = "SomeIpPub";
 
-    /** 爱奇艺/三屏服务（1004/1005 都在这个 service 下） */
+    /** 服务 ID 常量（仅作示例，实际由调用方传入） */
     public static final int SVC_THREE_SCREEN = 36913;   // 0x9031
     /** 高德仪表盘服务（1090=渲染完成） */
     public static final int SVC_GAODE = 0x8011;
 
-    public static final int EVT_1004 = 1004;   // 0x03EC  三屏
     public static final int EVT_1005 = 1005;   // 0x03ED  ★ 车友实测：仪表盘清空/全屏
     public static final int EVT_1090 = 1090;   // 0x0442  高德渲染完成
 

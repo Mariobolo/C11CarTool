@@ -94,7 +94,7 @@ public final class MainActivity extends Activity {
         api(root, "/api/someip?service=&event=", "通用 SOME/IP 发送", GREEN);
         note(root, "★ 不预设任何事件。发什么 service/event/value 全由你的程序决定。");
         code(root, "?service=36913&event=1005&value=1");
-        code(root, "?service=36913&event=1004&value=1&count=5");
+        code(root, "?service=X&event=Y&value=1&count=5");
         code(root, "?service=X&event=Y&value=hex:0A0B   二进制负载");
         note(root, "参数: service(必填) event(必填) value count targets");
         note(root, "count 1-50 重复次数；targets 自定义 ip:port 列表");
