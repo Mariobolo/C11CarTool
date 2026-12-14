@@ -64,11 +64,9 @@ public final class SomeIpDaemon {
         Sh.local("rm -f " + OUT_FILE + " " + PID_FILE, 5000);
 
         StringBuilder cmd = new StringBuilder();
-        cmd.append("export LD_LIBRARY_PATH=").append(SomeIpSampler.DIR)
-           .append("/lib:/vendor/lib64:/system/lib64; ");
-        cmd.append("export CLASSPATH=").append(SomeIpSampler.DIR).append("/someip.jar; ");
+        // ★ v0.3.0：改用纯 UDP 的 c11sub（不需 JVM/jar/so）
         // setsid 脱离进程组，避免被命令泵的子进程清理带走
-        cmd.append("setsid app_process /system/bin com.c11.someip.MainSub ");
+        cmd.append("setsid ").append(SomeIpSampler.BIN).append(" ");
         cmd.append(args);
         cmd.append(" -o ").append(OUT_FILE);
         cmd.append(" -t 0");     // 0 = 不限时
@@ -91,7 +89,7 @@ public final class SomeIpDaemon {
 
     /** 停止常驻订阅。 */
     public static String stop() {
-        Sh.local("pkill -f com.c11.someip.MainSub", 8000);
+        Sh.local("pkill -f c11sub", 8000);
         Sh.local("rm -f " + PID_FILE, 3000);
         return isRunning() ? "STILL_RUNNING" : "STOPPED";
     }
@@ -99,7 +97,7 @@ public final class SomeIpDaemon {
     /** 查询状态。 */
     public static boolean isRunning() {
         try {
-            Sh.Result r = Sh.local("ps -A | grep com.c11.someip.MainSub", 5000);
+            Sh.Result r = Sh.local("ps -A | grep c11sub", 5000);
             return r != null && r.out != null && r.out.contains("MainSub");
         } catch (Throwable t) {
             return false;
@@ -156,50 +154,50 @@ public final class SomeIpDaemon {
     private static String buildArgs(String preset, String customArgs) {
         if ("custom".equals(preset)) {
             if (customArgs == null || customArgs.trim().isEmpty()) return null;
-            return "-a c11sub " + customArgs.trim();
+            return customArgs.trim();
         }
         if ("media".equals(preset)) {
-            return "-a c11sub -s " + SomeIpSampler.CAN_SVC + " -i " + SomeIpSampler.CAN_INST
+            return "-s " + SomeIpSampler.CAN_SVC + " -i " + SomeIpSampler.CAN_INST
                     + " -g " + SomeIpSampler.CAN_GROUP + " -e "
                     + join(SomeIpSampler.CAN_MEDIA_EVENTS);
         }
         if ("wheel".equals(preset)) {
-            return "-a c11sub -s " + SomeIpSampler.WHEEL_SVC + " -i " + SomeIpSampler.WHEEL_INST
+            return "-s " + SomeIpSampler.WHEEL_SVC + " -i " + SomeIpSampler.WHEEL_INST
                     + " -g " + SomeIpSampler.WHEEL_GROUP + " -e "
                     + join(SomeIpSampler.WHEEL_EVENTS);
         }
         if ("nap".equals(preset)) {
-            return "-a c11sub -s " + SomeIpSampler.NAP_SVC + " -i " + SomeIpSampler.NAP_INST
+            return "-s " + SomeIpSampler.NAP_SVC + " -i " + SomeIpSampler.NAP_INST
                     + " -g " + SomeIpSampler.NAP_GROUP + " -e "
                     + join(SomeIpSampler.NAP_EVENTS);
         }
         if ("face".equals(preset)) {
-            return "-a c11sub -s " + SomeIpSampler.FACE_SVC + " -i " + SomeIpSampler.FACE_INST
+            return "-s " + SomeIpSampler.FACE_SVC + " -i " + SomeIpSampler.FACE_INST
                     + " -g " + SomeIpSampler.FACE_GROUP + " -e "
                     + join(SomeIpSampler.FACE_EVENTS);
         }
         if ("remote".equals(preset)) {
-            return "-a c11sub -s " + SomeIpSampler.REMOTE_SVC + " -i " + SomeIpSampler.REMOTE_INST
+            return "-s " + SomeIpSampler.REMOTE_SVC + " -i " + SomeIpSampler.REMOTE_INST
                     + " -g " + SomeIpSampler.REMOTE_GROUP + " -e "
                     + join(SomeIpSampler.REMOTE_EVENTS);
         }
         if ("icu".equals(preset)) {
-            return "-a c11sub -s " + SomeIpSampler.ICU_SVC + " -i " + SomeIpSampler.ICU_INST
+            return "-s " + SomeIpSampler.ICU_SVC + " -i " + SomeIpSampler.ICU_INST
                     + " -g " + SomeIpSampler.ICU_GROUP + " -e "
                     + join(SomeIpSampler.ICU_EVENTS);
         }
         if ("gps".equals(preset)) {
-            return "-a c11sub -s " + SomeIpSampler.AG35_SVC + " -i " + SomeIpSampler.AG35_INST
+            return "-s " + SomeIpSampler.AG35_SVC + " -i " + SomeIpSampler.AG35_INST
                     + " -g " + SomeIpSampler.AG35_GROUP + " -e "
                     + join(SomeIpSampler.AG35_EVENTS);
         }
         if ("voice".equals(preset)) {
-            return "-a c11sub -s " + SomeIpSampler.VOICE_SVC + " -i " + SomeIpSampler.VOICE_INST
+            return "-s " + SomeIpSampler.VOICE_SVC + " -i " + SomeIpSampler.VOICE_INST
                     + " -g " + SomeIpSampler.VOICE_GROUP + " -e "
                     + join(SomeIpSampler.VOICE_EVENTS);
         }
         if ("can".equals(preset)) {
-            return "-a c11sub -s " + SomeIpSampler.CAN_SVC + " -i " + SomeIpSampler.CAN_INST
+            return "-s " + SomeIpSampler.CAN_SVC + " -i " + SomeIpSampler.CAN_INST
                     + " -g " + SomeIpSampler.CAN_GROUP + " -e "
                     + join(SomeIpSampler.CORE_EVENTS);
         }

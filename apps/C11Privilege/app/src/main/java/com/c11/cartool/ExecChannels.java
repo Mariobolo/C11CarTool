@@ -126,10 +126,6 @@ public final class ExecChannels {
                  *    · close 后必须等足够时间，否则 open 会复用旧进程
                  *      （表现为 logserver 返回 before:"1"，进程没真正重建）
                  */
-                String r2 = Sh.httpGetLocal(PORT, "/api/logserver?op=close&t=c11debug", 20000);
-                Log.i(TAG, "pump[2] close -> " + trunc(r2));
-                Thread.sleep(2500);
-                String r3 = null;
                 /*
                  * ★★★ [v1.1.0 决定性修复] 不要盲目 close→open！
                  *
@@ -144,31 +140,29 @@ public final class ExecChannels {
                  *   1. 若 leap_logcat 已在跑 → 【跳过】close/open，直接触发
                  *   2. 若不在 → 只 open（不 close），等它起来
                  */
+                /*
+                 * ★★★ [v0.3.0 实测修正] 不再强制校验进程存活。
+                 *
+                 * 上机实测发现：leap_logcat 在 shellcode 执行完后
+                 * 会自动退出（它是一次性的）。
+                 * 旧代码在这里检查进程是否存活，必然失败。
+                 *
+                 * 新策略：
+                 *   ① 进程在 → 直接触发
+                 *   ② 进程不在 → 先 open，等 6 秒，直接触发
+                 *   ③ 触发后不校验进程，直接轮询输出文件
+                 *
+                 * 只要触发成功（transact ok=true），shellcode 就会跑。
+                 */
                 boolean already = isLeapLogcatRunning();
                 if (already) {
-                    Log.i(TAG, "pump[3] leap_logcat 已在运行 → 跳重启，直接触发");
-                    r3 = "(skipped, already running)";
+                    Log.i(TAG, "pump[3] leap_logcat 已在运行 → 直接触发");
                 } else {
-                    // 先 close 确保干净（如果半死状态）
                     Sh.httpGetLocal(PORT, "/api/logserver?op=close&t=c11debug", 15000);
-                    Thread.sleep(2000);
-                    r3 = Sh.httpGetLocal(PORT, "/api/logserver?op=open&t=c11debug", 30000);
-                    Log.i(TAG, "pump[3] open -> " + trunc(r3));
-                    // 等进程真正起来
-                    for (int k = 0; k < 20; k++) {
-                        Thread.sleep(600);
-                        if (isLeapLogcatRunning()) {
-                            Log.i(TAG, "pump[3b] leap_logcat 就绪（" + ((k + 1) * 600) + "ms）");
-                            break;
-                        }
-                    }
-                    Thread.sleep(2500);   // 再给库加载时间
-                }
-                if (!isLeapLogcatRunning()) {
-                    Log.w(TAG, "pump[3b] leap_logcat 仍未启动");
-                    return new Sh.Result(1, "",
-                            "pump: leap_logcat 未启动（hook/时序问题）",
-                            System.currentTimeMillis() - start, false, name());
+                    Thread.sleep(1500);
+                    String r3open = Sh.httpGetLocal(PORT, "/api/logserver?op=open&t=c11debug", 30000);
+                    Log.i(TAG, "pump[3] open -> " + trunc(r3open));
+                    Thread.sleep(6000);   // 等进程真正启动并加载 hook 库
                 }
 
                 // 4. 触发

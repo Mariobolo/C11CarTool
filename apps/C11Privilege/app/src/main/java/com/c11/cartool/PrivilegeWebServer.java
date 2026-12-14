@@ -1152,7 +1152,7 @@ public final class PrivilegeWebServer {
                     if (secS != null) seconds = Integer.parseInt(secS.trim());
                     seconds = clampSec(seconds);
                     result = com.c11.cartool.someip.SomeIpSampler
-                            .sampleAny(appCtx, svc, inst, groups, events, seconds, engine);
+                            .sampleAny(appCtx, svc, inst, groups, events, seconds);
                 } catch (Throwable t) {
                     return "{\"success\":false,\"error\":\"参数错误: " + esc(String.valueOf(t))
                             + "\",\"code\":1604}";
@@ -1191,25 +1191,25 @@ public final class PrivilegeWebServer {
                 seconds = clampSec(seconds);
 
                 if ("media".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleMediaKeys(appCtx, seconds, engine);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleMediaKeys(appCtx, seconds);
                 } else if ("wheel".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleWheel(appCtx, seconds, engine);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleWheel(appCtx, seconds);
                 } else if ("voice".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleVoice(appCtx, seconds, engine);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleVoice(appCtx, seconds);
                 } else if ("mqtt".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleMqtt(appCtx, seconds, engine);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleMqtt(appCtx, seconds);
                 } else if ("icu".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleIcu(appCtx, seconds, engine);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleIcu(appCtx, seconds);
                 } else if ("nap".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleNap(appCtx, seconds, engine);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleNap(appCtx, seconds);
                 } else if ("face".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleFace(appCtx, seconds, engine);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleFace(appCtx, seconds);
                 } else if ("remote".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleRemote(appCtx, seconds, engine);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleRemote(appCtx, seconds);
                 } else if ("gps".equals(mode)) {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleGps(appCtx, seconds, engine);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleGps(appCtx, seconds);
                 } else {
-                    result = com.c11.cartool.someip.SomeIpSampler.sampleCan(appCtx, seconds, engine);
+                    result = com.c11.cartool.someip.SomeIpSampler.sampleCan(appCtx, seconds);
                 }
             }
 
