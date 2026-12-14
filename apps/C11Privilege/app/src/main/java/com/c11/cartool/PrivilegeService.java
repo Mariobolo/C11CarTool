@@ -39,6 +39,9 @@ public final class PrivilegeService extends Service {
 
     private PrivilegeWebServer web;
 
+    /* ★ SD 订阅器实例（常驻，App 层） */
+    private static com.c11.cartool.someip.SdSubscriber sSdSub;
+
     @Override public void onCreate() {
         super.onCreate();
         /*
@@ -76,6 +79,18 @@ public final class PrivilegeService extends Service {
                 } catch (Throwable t) {
                     Log.e(TAG, "权限底座 HTTP 启动失败: " + t);
                 }
+
+                /*
+                 * ★★★ [v0.3.0] SD 订阅器（纯 UDP，不需提权）
+                 *
+                 * 上机实测结论：vsomeip 的 unix socket 需要 system_app 域，
+                 * 普通 App 被 avc 拒绝。
+                 * 但 SD 服务发现是纯 UDP 组播（224.224.244.245:30490），
+                 * 而 untrusted_app 有完整的 UDP 权限（sepolicy 只对特定 ioctl 做 neverallow）。
+                 *
+                 * 所以在 App 常驻 Service 里做 SD 订阅，没有命令泵的 1.5 秒限制。
+                 */
+                startSdSubscriber(app);
             }
         }, "priv-init").start();
         Log.i(TAG, "C11Privilege onCreate 已返回（初始化在后台线程）");
@@ -119,6 +134,38 @@ public final class PrivilegeService extends Service {
     @Override public IBinder onBind(Intent intent) {
         // TODO: Binder 接口（规划中的"权限用 Binder"通道）
         return null;
+    }
+
+
+    /**
+     * 启动 SD 订阅器（纯 UDP，不需提权）。
+     *
+     * <p>订阅的是配置里真实存在的服务 0x8011（32785）。
+     * 如果收到数据，会写进缓存，</p>
+     */
+    private void startSdSubscriber(final android.content.Context app) {
+        try {
+            com.c11.cartool.someip.SdSubscriber.Listener l =
+                    new com.c11.cartool.someip.SdSubscriber.Listener() {
+                @Override public void onEvent(int svc, int evt, int type,
+                                              byte[] payload, byte[] raw) {
+                    com.c11.cartool.someip.SdCache.put(svc, evt, payload);
+                }
+                @Override public void onSd(int type, byte[] raw) {
+                    Log.i(TAG, "SD 报文 type=0x" + Integer.toHexString(type));
+                }
+            };
+            sSdSub = new com.c11.cartool.someip.SdSubscriber(30555, l);
+            boolean ok = sSdSub.start(32785, 32786, 32768);
+            Log.i(TAG, "SD 订阅器启动: " + ok);
+        } catch (Throwable t) {
+            Log.w(TAG, "SD 订阅器启动失败: " + t);
+        }
+    }
+
+    /** 供 API 查询 SD 订阅状态。 */
+    public static com.c11.cartool.someip.SdSubscriber getSdSubscriber() {
+        return sSdSub;
     }
 
     @Override public void onDestroy() {

@@ -192,10 +192,33 @@ public final class DfExecutor {
      * 私有目录（app_data_file 标签，可执行）。</p>
      */
     private static String resolveNativePath(Context ctx) {
-        // 已有解压好的？
+        /*
+         * ★★★ [v0.5.0] 必须做版本校验！
+         *
+         * 旧代码只看文件是否存在，导致更新 APK 后
+         * assets 里的新 dfx 从来不会被解压 —— 跑的还是旧 shellcode。
+         * （上机实测：改了 shellcode 但车上还是旧行为，strings 查不到新字符串）
+         *
+         * 现在改为：比较 assets 里的长度，不一致就重新解压。
+         */
+        long assetLen = -1;
+        try {
+            java.io.InputStream is0 = ctx.getAssets().open("dfx");
+            assetLen = is0.available();
+            is0.close();
+        } catch (Throwable ignored) { }
+
         try {
             File f = new File(ctx.getFilesDir(), "dfx");
-            if (f.exists() && f.canExecute()) return f.getAbsolutePath();
+            if (f.exists() && f.canExecute()) {
+                long diskLen = f.length();
+                if (assetLen <= 0 || diskLen == assetLen) {
+                    return f.getAbsolutePath();     // 长度一致 → 用现有的
+                }
+                Logger.warn(TAG, "dfx 版本不一致（disk=" + diskLen
+                        + " asset=" + assetLen + "），重新解压");
+                f.delete();
+            }
         } catch (Throwable ignored) { }
 
         // 从 assets 解压

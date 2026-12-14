@@ -624,6 +624,56 @@ public final class PrivilegeWebServer {
      */
     private String handleState(String path) {
         try {
+            /*
+             * ★★★ [v0.3.0] 迂回接口：Settings.Global 读取
+             *
+             * 上机实测（报告 2026-12-14）：SOME/IP 需要 system_app/platform_app 域，
+             * 普通 App 连不上 vsomeip（avc denied）。
+             * 但零跑的 system_app 应用会把数据写进 Settings.Global，
+             * 而 Settings.Global 任何 App 都能读 → 不需要提权。
+             *
+             * 实测可读：gear_level / redlight_state / redlight_remaining_second /
+             *   camera_overspeed / C11CarFault / C11AdasCarFault / C11NapTireFault 等 22 个信号。
+             * 局限：转向灯（9106/9107）不在 Settings.Global 里。
+             */
+            String src = param(path, "source");
+
+            /*
+             * ★★★ [v0.3.0] SOME/IP 订阅缓存（App 层 SD 订阅器写入）
+             *
+             * 不需提权、不需命令泵，App 常驻 Service 里做纯 UDP SD 订阅。
+             */
+            if ("someip".equals(src)) {
+                String what = param(path, "what");
+                if (what != null) {
+                    try {
+                        int evt = Integer.parseInt(what.trim());
+                        String v = com.c11.cartool.someip.SdCache.get(0x8011, evt);
+                        if (v == null) v = com.c11.cartool.someip.SdCache.get(0x1062, evt);
+                        return "{\"success\":" + (v != null) + ",\"source\":\"someip\",\"event\":"
+                                + evt + ",\"value\":" + (v == null ? "null" : "\"" + esc(v) + "\"") + "}";
+                    } catch (Throwable ignored) { }
+                }
+                String json = com.c11.cartool.someip.SdCache.toJson();
+                com.c11.cartool.someip.SdSubscriber sub =
+                        com.c11.cartool.PrivilegeService.getSdSubscriber();
+                String status = "{\"running\":" + (sub != null && sub.isRunning())
+                        + ",\"received\":" + (sub == null ? 0 : sub.getEventCount())
+                        + ",\"localIp\":\"" + (sub == null ? "?" : sub.getLocalIp()) + "\"}";
+                return json.substring(0, json.length() - 1) + ",\"sub\":" + status + "}";
+            }
+
+            if ("settings".equals(src) || "all".equals(src)) {
+                String what = param(path, "what");
+                if (what != null) {
+                    String v = com.c11.cartool.vehicle.SettingsVehicleSource
+                            .get(appCtx, what);
+                    return "{\"success\":" + (v != null) + ",\"source\":\"settings\",\"key\":\""
+                            + esc(what) + "\",\"value\":" + (v == null ? "null" : "\"" + esc(v) + "\"") + "}";
+                }
+                return com.c11.cartool.vehicle.SettingsVehicleSource.readAll(appCtx);
+            }
+
             String what = param(path, "what");
             String refresh = param(path, "refresh");
             boolean force = "1".equals(refresh);

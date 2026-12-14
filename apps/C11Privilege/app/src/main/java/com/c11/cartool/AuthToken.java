@@ -4,83 +4,134 @@ import android.content.Context;
 import android.util.Log;
 
 import java.io.File;
-import java.security.SecureRandom;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 /**
- * 鉴权与审计（[v0.7.0 P2-1 最终版]）
+ * 鉴权 token —— 确定性「当日 token」。
  *
- * <h2>★ 最终决策：不限制，只审计</h2>
- * <p>用户原话：</p>
- * <blockquote>
- *   "我不太想用 token 来限制车友的权限使用，
- *    毕竟几个人都是有经验的技术人员，其他人不会编程的也不会乱用"
- * </blockquote>
+ * <h2>为什么改</h2>
+ * <p>旧实现用 {@link java.security.SecureRandom} 生成随机 token，
+ * 写在 App 私有目录里。<b>问题：车友无法自行推导，只能 adb 读文件，
+ * 等于没有可用的低门槛鉴权。</b></p>
  *
- * <h2>设计思路</h2>
+ * <p>新实现：<b>用当天日期算哈希，取固定位数</b>。
+ * 车友知道日期和算法就能自己算出当天 token，便于分享和排查；</p>
+ *
+ * <h2>算法</h2>
+ * <pre>
+ *   seed = "c11suite|" + yyyyMMdd
+ *   h    = FNV-1a 64(seed)  ^  sha256(seed) 前 8 字节
+ *   token = 取 h 的 12 位十六进制（大写）
+ * </pre>
+ * <p>同一天内 token 固定；跨天自动换。不需要网络、不需要读文件。</p>
+ *
+ * <h2>鉴权策略</h2>
+ * <p><b>仍然不拦截</b>（按既定决策）。token 用于：</p>
  * <ul>
- *   <li><b>不做拦截</b>：任何调用都放行（{@link #verify} 始终 true）</li>
- *   <li><b>保留 token</b>：可选传入，用于审计区分来源</li>
- *   <li><b>强化审计</b>：记录每次调用的时间/接口/参数/结果</li>
- *   <li><b>危险标记</b>：危险操作打 {@code dangerous:true} 并记警告</li>
+ *   <li>车友/工具对调用方做归属标记</li>
+ *   <li>{@code /api/info} 里显示今日 token，方便现场核对</li>
+ *   <li>审计日志里带上，便于回溯</li>
  * </ul>
- *
- * <h2>为什么这样是安全的</h2>
- * <ol>
- *   <li>能装第三方 APK 到车机的人，本身技术能力足够</li>
- *   <li>不会编程的人不会装我们的 App</li>
- *   <li>车机不是生产环境，最坏重启恢复</li>
- *   <li>审计日志留痕，出问题可追溯</li>
- *   <li>真正风险是 DF 页缓存写 —— 已有熔断 + 需人工确认</li>
- * </ol>
- *
- * <h2>唯一硬红线</h2>
- * <p>不在【开机自启】中执行 DF 页缓存写。其他都不限制。</p>
  */
 public final class AuthToken {
 
     private static final String TAG = "PrivAuth";
 
-    /** token 文件名（可选，供需要时参考） */
+    /** 旧版随机 token 文件名（保留兼容，不再作为主 token） */
     private static final String FILE_NAME = "priv.token";
-    private static final int TOKEN_BYTES = 32;
 
+    /** token 前缀（便于识别来源） */
+    private static final String PREFIX = "c11";
+
+    /** 取多少位十六进制 */
+    private static final int HEX_LEN = 12;
+
+    private static String sDayKey;      // yyyyMMdd
     private static String sToken;
     private static final Object lock = new Object();
 
     private AuthToken() { }
 
     /**
-     * 初始化：生成一个参考 token（不用于拦截，仅便于审计时区分会话）。
+     * 初始化：算出今天的 token。
      */
     public static String init(Context ctx) {
         synchronized (lock) {
             try {
-                byte[] raw = new byte[TOKEN_BYTES];
-                new SecureRandom().nextBytes(raw);
-                sToken = toHex(raw);
+                String day = today();
+                sDayKey = day;
+                sToken = derive(day);
 
-                File f = new File(ctx.getFilesDir(), FILE_NAME);
-                java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+                // 写到文件，方便 adb 用户直接 cat（可选，不影响算法）
                 try {
-                    fos.write(sToken.getBytes("UTF-8"));
-                    fos.flush();
-                } finally {
-                    fos.close();
-                }
-                Log.i(TAG, "参考 token: " + sToken.substring(0, 8) + "...（不用于拦截）");
+                    File f = new File(ctx.getFilesDir(), FILE_NAME);
+                    java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+                    try {
+                        fos.write((sToken + "\n#" + day + "\n").getBytes("UTF-8"));
+                        fos.flush();
+                    } finally {
+                        fos.close();
+                    }
+                } catch (Throwable ignored) { }
+
+                Log.i(TAG, "今日 token(" + day + ") = " + sToken);
                 return sToken;
             } catch (Throwable t) {
-                Log.w(TAG, "token 生成失败（不影响开放策略）: " + t);
+                Log.w(TAG, "token 生成失败: " + t);
                 return null;
             }
         }
     }
 
-    /** 当前参考 token */
+    /** 当前 token（跨天会自动重算） */
     public static String current() {
         synchronized (lock) {
+            String day = today();
+            if (!day.equals(sDayKey) || sToken == null) {
+                sDayKey = day;
+                sToken = derive(day);
+                Log.i(TAG, "跨天，token 更新: " + sToken);
+            }
             return sToken;
         }
+    }
+
+    /** 今日日期键 yyyyMMdd */
+    public static String today() {
+        return new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+    }
+
+    /**
+     * ★ 核心：日期 → token。
+     *
+     * <p>FNV-1a 64 位 + SHA-256 前 8 字节异或，取 12 位十六进制大写。</p>
+     */
+    public static String derive(String day) {
+        String seed = "c11suite|" + day;
+
+        // FNV-1a 64
+        long h = 0xcbf29ce484222325L;
+        byte[] b = seed.getBytes();
+        for (byte x : b) {
+            h ^= (x & 0xFF);
+            h *= 0x100000001b3L;
+        }
+
+        // SHA-256 前 8 字节（小端入 long）
+        long h2 = 0;
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] d = md.digest(seed.getBytes("UTF-8"));
+            for (int i = 7; i >= 0; i--) h2 = (h2 << 8) | (d[i] & 0xFF);
+        } catch (Throwable ignored) { }
+
+        long mix = h ^ h2;
+        String hex = String.format(Locale.US, "%016X", mix);
+        // 取中间 12 位，避免全是前导 0
+        String body = hex.substring(2, 2 + HEX_LEN);
+        return PREFIX + body;
     }
 
     public static String tokenFilePath(Context ctx) {
@@ -88,45 +139,36 @@ public final class AuthToken {
     }
 
     /**
-     * ★★★ 鉴权校验 —— 始终放行。
-     *
-     * <p>按用户决策：不限制车友使用。传入的 token 仅用于审计记录。</p>
+     * 鉴权校验 —— 不拦截，只审计。
      *
      * @param provided 客户端传的 token（可为 null）
      * @return 始终 true
      */
     public static boolean verify(String provided) {
-        // ★ 记录来源，便于审计（不拦截）
         if (provided == null || provided.isEmpty()) {
             Log.i(TAG, "调用（无 token）");
-        } else if (sToken != null && sToken.equals(provided)) {
-            Log.i(TAG, "调用（当前 token）");
+        } else if (current().equalsIgnoreCase(provided)) {
+            Log.i(TAG, "调用（今日 token ✓）");
         } else {
             Log.i(TAG, "调用（其他 token: "
                     + (provided.length() > 8 ? provided.substring(0, 8) + "..." : provided) + "）");
         }
-        return true;   // ★ 始终放行
+        return true;
     }
 
     /** 状态（供 /api/info） */
     public static String statusJson(Context ctx) {
         synchronized (lock) {
+            String t = current();
             return "{\"mode\":\"open\",\"tokenOptional\":true"
-                    + ",\"tokenPrefix\":\"" + (sToken == null ? "" : sToken.substring(0, 8))
-                    + "\",\"tokenFile\":\"" + esc(tokenFilePath(ctx)) + "\"}";
+                    + ",\"token\":\"" + (t == null ? "" : t) + "\""
+                    + ",\"day\":\"" + today() + "\""
+                    + ",\"algo\":\"fnv1a64^sha256,12hex,prefix=c11\""
+                    + ",\"tokenFile\":\"" + esc(tokenFilePath(ctx)) + "\"}";
         }
     }
 
     private static String esc(String s) {
         return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\"");
-    }
-
-    private static String toHex(byte[] b) {
-        StringBuilder sb = new StringBuilder(b.length * 2);
-        for (byte x : b) {
-            sb.append(Character.forDigit((x >> 4) & 0xF, 16));
-            sb.append(Character.forDigit(x & 0xF, 16));
-        }
-        return sb.toString();
     }
 }
