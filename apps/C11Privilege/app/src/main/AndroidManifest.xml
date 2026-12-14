@@ -15,6 +15,7 @@
         android:allowBackup="false"
         android:label="C11 Privilege"
         android:supportsRtl="false"
+        android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <!-- 入口 Activity（仅用于启动底座服务） -->

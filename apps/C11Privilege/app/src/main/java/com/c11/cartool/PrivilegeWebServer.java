@@ -1078,8 +1078,14 @@ public final class PrivilegeWebServer {
                         + "rm -f /sdcard/.c/pubinit.log ; "
                         + "LD_LIBRARY_PATH=/dev/leaplibs:/system/lib64:/vendor/lib64 "
                         + "/dev/pubinit " + a + " " + nSvc + " " + i2 + " " + g + " "
-                        + nEvt + " " + v.replace("'", "").replace(" ", "_");
+                        + nEvt + " " + v.replace("'", "").replace(" ", "_")
+                        + " ; cat /sdcard/.c/pubinit.log";
 
+                /*
+                 * ★ [v0.9.0] 先把旧日志删掉，避免读到上一次的旧日志造成 success 误报
+                 *   （曾出现：pump 实际失败，但读到 18:35 的旧 pubinit.log → success:true）
+                 */
+                new java.io.File("/sdcard/.c/pubinit.log").delete();
                 Sh.Result r = Sh.run(cmd, 120000);
                 /* ★ pubinit 自己写 /sdcard/.c/pubinit.log（不是 stdout） */
                 String log = Sh.readTextFile("/sdcard/.c/pubinit.log");
@@ -1106,6 +1112,52 @@ public final class PrivilegeWebServer {
                 sb.append(",\"log\":\"").append(esc(log == null ? "" : (log.length() > 800 ? log.substring(log.length() - 800) : log))).append("\"");
                 sb.append("}");
                 return sb.toString();
+            }
+
+            /*
+             * ★★★★★ [v0.9.0 上机验证成功] 1005 撤仪表遮罩（冥想 App 的 exact 参数）
+             *
+             * 从冥想 App（/system/app/Meditation/Meditation.apk）反编译得出：
+             *   SomeIpPubManager.java:
+             *     SERVICE_ID=36935, INSTANCE_ID=36936, GROUP_ID=37168,
+             *     METER_SCREEN_EVENT_ID=1005, appName="meditation_pub", reliability=1(UDP)
+             *   时机：ThirdRenderDialog.onStateChange(PLAYING) → publish(1005,"1")
+             *   退出：SceneManager/App → publish(1005,"0")
+             *
+             * 上机实测（2026-12-14 18:46）：
+             *   REGISTER EVENT(012b): [9047.9048.03ed:is_provider=1]
+             *   OFFER(012b): [9047.9048:0.0] (true)
+             *   pid 561 lp_habGw ON_AVAILABLE(9044): [9047.9048:0.0]
+             *   SUBSCRIBE(9044): [9047.9048.9130:ffff:0]
+             *   SUBSCRIBE ACK(012b): [9047.9048.9130.ffff]
+             *   → 副屏全屏画面出现（撤遮罩成功）
+             *
+             * 用法：
+             *   /api/someip?meditation=1   → 撤遮罩（1005="1"）
+             *   /api/someip?meditation=0   → 恢复遮罩（1005="0"）
+             *
+             * 注意：必须先 force-stop 冥想 App，避免它抢占 meditation_pub 的 offer。
+             */
+            String medS = param(path, "meditation");
+            if (medS != null) {
+                String mv = "0".equals(medS) ? "0" : "1";
+                String mcmd = "am force-stop com.leapmotor.meditation ; "
+                        + "mkdir -p /dev/leaplibs ; "
+                        + "ln -sf /system/lib64/libc++.so /dev/leaplibs/libc++_shared.so ; "
+                        + "cp -f /sdcard/.c/pubinit /dev/pubinit ; "
+                        + "chmod 755 /dev/pubinit ; "
+                        + "rm -f /sdcard/.c/pubinit.log ; "
+                        + "LD_LIBRARY_PATH=/dev/leaplibs:/system/lib64:/vendor/lib64 "
+                        + "/dev/pubinit meditation_pub 36935 36936 37168 1005 " + mv;
+                new java.io.File("/sdcard/.c/pubinit.log").delete();
+                Sh.Result mr = Sh.run(mcmd, 120000);
+                String mlog = Sh.readTextFile("/sdcard/.c/pubinit.log");
+                boolean mok = mlog != null && mlog.contains("notify returned");
+                return "{\"success\":" + mok
+                        + ",\"mode\":\"meditation_pub\",\"event\":1005,\"value\":\"" + mv + "\""
+                        + ",\"service\":36935,\"instance\":36936,\"group\":37168"
+                        + ",\"mask\":" + ("1".equals(mv) ? "false" : "true")
+                        + ",\"log\":\"" + esc(mlog == null ? "" : (mlog.length() > 500 ? mlog.substring(mlog.length() - 500) : mlog)) + "\"}";
             }
 
             // ---- 发布（publish）—— 完全通用的 SOME/IP 发送 ----
