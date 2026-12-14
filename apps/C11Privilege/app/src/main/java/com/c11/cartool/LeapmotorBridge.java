@@ -338,7 +338,17 @@ public final class LeapmotorBridge {
                 try { status = reply.readInt(); } catch (Throwable ignored) { }
             }
             /* 实测：成功返回 115（报告 261 写的 112 是旧版本） */
-            boolean success = ok && ex == null && (status == 115 || status == 112);
+            /*
+             * ★ 成功判定：transact 成功 + 无异常 就算成功。
+             *
+             * 实测 status 会变：设红色时 115，关闭时 118，其他情况 112。
+             * 这个值更像是【服务端状态回读】而不是错误码 ——
+             * 真正判断成功要看 logcat：leap_light_api: write_msg ret 0
+             *
+             * 所以这里只要 transact ok 且没抛异常，就认为指令已被接受，
+             * 同时把 status 原样返回给调用方参考。
+             */
+            boolean success = ok && ex == null;
             return "{\"success\":" + success
                     + ",\"ok\":" + ok
                     + ",\"status\":" + status
