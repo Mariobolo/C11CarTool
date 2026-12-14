@@ -144,6 +144,29 @@ public final class PrivilegeService extends Service {
      * 如果收到数据，会写进缓存，</p>
      */
     private void startSdSubscriber(final android.content.Context app) {
+        /* ★先把 pubinit 解压到 /sdcard/.c/（供 native 发布用） */
+        try {
+            java.io.File out = new java.io.File("/sdcard/.c/pubinit");
+            long assetLen = -1;
+            try {
+                java.io.InputStream is0 = app.getAssets().open("pubinit");
+                assetLen = is0.available();
+                is0.close();
+            } catch (Throwable ignored) { }
+            if (!out.exists() || out.length() != assetLen) {
+                java.io.InputStream is = app.getAssets().open("pubinit");
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
+                fos.close();
+                is.close();
+                Log.i(TAG, "pubinit 已解压到 /sdcard/.c/ (" + out.length() + " B)");
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "pubinit 解压失败: " + t);
+        }
+
         try {
             com.c11.cartool.someip.SdSubscriber.Listener l =
                     new com.c11.cartool.someip.SdSubscriber.Listener() {

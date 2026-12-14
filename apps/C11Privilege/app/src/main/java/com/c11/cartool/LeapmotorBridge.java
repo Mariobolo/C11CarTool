@@ -285,6 +285,74 @@ public final class LeapmotorBridge {
         }
     }
 
+    /**
+     * ★★★ [v0.6.0] 氛围灯控制（leap_light_service）。
+     *
+     * <h3>接口（报告 261 上机逆向并验证）</h3>
+     * <pre>
+     *   服务:    leap_light_service
+     *   描述符:  com.leapmotor.light.ILeapLight
+     *   code=1:    setRgb(int length, int[] data)
+     *
+     *   Parcel 布局：
+     *     writeInterfaceToken("com.leapmotor.light.ILeapLight")
+     *     writeInt(16)          ← 长度，必须恰好 16
+     *     writeInt × 16        ← RGB 数据（4 个灯区 × RGBA）
+     *     transact(1)
+     *
+     *   成功返回：reply 里的 int = 112
+     * </pre>
+     *
+     * <h3>实测</h3>
+     * <pre>
+     *   设红色: setRgb(16, 255,0,0,0, 255,0,0,0, 255,0,0,0, 255,0,0,0) → 112
+     *   关闭:   setRgb(16, 0×16)                                          → 112
+     * </pre>
+     *
+     * @param r 0-255
+     * @param g 0-255
+     * @param b 0-255
+     * @param a 亮度 0-255（0 = 默认）
+     * @return 结果描述
+     */
+    public static String setAmbientLight(int r, int g, int b, int a) {
+        IBinder bd = getService("leap_light_service");
+        if (bd == null) return "{\"success\":false,\"error\":\"leap_light_service \u4e0d\u5b58在\"}";
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken("com.leapmotor.light.ILeapLight");
+            data.writeInt(16);                    /* 长度必须 16 */
+            for (int i = 0; i < 4; i++) {         /* 4 个灯区 */
+                data.writeInt(r);
+                data.writeInt(g);
+                data.writeInt(b);
+                data.writeInt(a);
+            }
+            boolean ok = bd.transact(1, data, reply, 0);
+            String ex = null;
+            try { reply.readException(); } catch (Throwable t) { ex = String.valueOf(t); }
+
+            int status = -1;
+            if (ex == null && reply.dataSize() >= 4) {
+                try { status = reply.readInt(); } catch (Throwable ignored) { }
+            }
+            /* 实测：成功返回 115（报告 261 写的 112 是旧版本） */
+            boolean success = ok && ex == null && (status == 115 || status == 112);
+            return "{\"success\":" + success
+                    + ",\"ok\":" + ok
+                    + ",\"status\":" + status
+                    + ",\"rgb\":\"" + r + "," + g + "," + b + "," + a + "\""
+                    + (ex == null ? "" : ",\"ex\":\"" + ex + "\"")
+                    + "}";
+        } catch (Throwable t) {
+            return "{\"success\":false,\"error\":\"" + t + "\"}";
+        } finally {
+            try { data.recycle(); } catch (Throwable ignored) { }
+            try { reply.recycle(); } catch (Throwable ignored) { }
+        }
+    }
+
     /** 列出所有 binder 服务里含 leap/log/motor 关键字的（辅助诊断） */
     public static String[] listRelatedServices() {
         java.util.List<String> out = new java.util.ArrayList<String>();

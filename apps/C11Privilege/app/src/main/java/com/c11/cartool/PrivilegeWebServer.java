@@ -636,6 +636,34 @@ public final class PrivilegeWebServer {
              *   camera_overspeed / C11CarFault / C11AdasCarFault / C11NapTireFault 等 22 个信号。
              * 局限：转向灯（9106/9107）不在 Settings.Global 里。
              */
+            /*
+             * ★★★ [v0.6.0] 氛围灯控制（远程可验证的动作）
+             *
+             * 用法：
+             *   /api/state?light=255,0,0     → 红色
+             *   /api/state?light=0,255,0     → 绿色
+             *   /api/state?light=0,0,255     → 蓝色
+             *   /api/state?light=0,0,0       → 关闭
+             *   /api/state?light=255,0,0,100 → 带亮度
+             *
+             * 成功返回 status=112（服务端成功码）
+             */
+            String lightStr = param(path, "light");
+            if (lightStr != null && !lightStr.isEmpty()) {
+                try {
+                    String[] p = lightStr.split(",");
+                    int r = Integer.parseInt(p[0].trim());
+                    int g = p.length > 1 ? Integer.parseInt(p[1].trim()) : 0;
+                    int b = p.length > 2 ? Integer.parseInt(p[2].trim()) : 0;
+                    int a = p.length > 3 ? Integer.parseInt(p[3].trim()) : 0;
+                    String res = com.c11.cartool.LeapmotorBridge.setAmbientLight(r, g, b, a);
+                    Logger.info(TAG, "氛围灯 setRgb(" + r + "," + g + "," + b + "," + a + ") = " + res);
+                    return res;
+                } catch (Throwable t) {
+                    return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t)) + "\"}";
+                }
+            }
+
             String src = param(path, "source");
 
             /*
@@ -1007,6 +1035,78 @@ public final class PrivilegeWebServer {
             String raw = param(path, "raw");
             String collectS = param(path, "collect");
             String wheelS = param(path, "wheel");
+
+            /*
+             * ★★★ [v0.7.0] 原生发布（已上机验证）
+             *
+             * 用 leap_someip_pub（零跑封装）真正注册到 vsomeip 并 notify。
+             * 必须在 leapmotor 域执行（命令泵）。
+             *
+             * 上机实测日志（logcat）：
+             *   Initializing vsomeip application "car_main_pub"
+             *   Client [9004] is connecting to [0] at /mnt/vsomeip/vsomeip-0
+             *   SomeipPub: someip is registered          ← 关键成功标志
+             *
+             * 参数：
+             *   ?native=1&event=1004&service=32785&instance=32786&group=32768&app=car_main_pub&value=1
+             */
+            String nativeS = param(path, "native");
+            if ("1".equals(nativeS)) {
+                String nApp  = param(path, "app");
+                String nSvc  = param(path, "service");
+                String nInst = param(path, "instance");
+                String nGrp  = param(path, "group");
+                String nEvt  = param(path, "event");
+                String nVal  = paramDecoded(path, "value");
+                if (nEvt == null || nSvc == null) {
+                    return "{\"success\":false,\"error\":\"native 模式需要 service 和 event\",\"code\":1710}";
+                }
+                String a = (nApp == null || nApp.isEmpty()) ? "car_main_pub" : nApp;
+                String i2 = (nInst == null || nInst.isEmpty()) ? "32786" : nInst;
+                String g = (nGrp == null || nGrp.isEmpty()) ? "32768" : nGrp;
+                String v = (nVal == null || nVal.isEmpty()) ? "1" : nVal;
+
+                /*
+                 * ★ 避免 [ ] / if / 引号——shellcode 的 sh -c 对复杂语法支持不稳定
+                 *   （上机实测：含 if [ ! -x ] 的命令 exit=1 且无任何输出）。
+                 *   全部改成最简单的顺序命令，用 ; 分隔。
+                 */
+                String cmd = "mkdir -p /dev/leaplibs ; "
+                        + "ln -sf /system/lib64/libc++.so /dev/leaplibs/libc++_shared.so ; "
+                        + "cp -f /sdcard/.c/pubinit /dev/pubinit ; "
+                        + "chmod 755 /dev/pubinit ; "
+                        + "rm -f /sdcard/.c/pubinit.log ; "
+                        + "LD_LIBRARY_PATH=/dev/leaplibs:/system/lib64:/vendor/lib64 "
+                        + "/dev/pubinit " + a + " " + nSvc + " " + i2 + " " + g + " "
+                        + nEvt + " " + v.replace("'", "").replace(" ", "_");
+
+                Sh.Result r = Sh.run(cmd, 120000);
+                /* ★ pubinit 自己写 /sdcard/.c/pubinit.log（不是 stdout） */
+                String log = Sh.readTextFile("/sdcard/.c/pubinit.log");
+                /*
+                 * ★ 判定成功：
+                 *   notified = 走到 notify returned（说明 init/addGroup/addEvent/start 全部通过）
+                 *   注册状态由 vsomeip 内部判定，pubinit 不打印 "registered"，
+                 *   所以用 notified 作为主判据。
+                 */
+                boolean notified = log != null && log.contains("notify returned");
+                boolean registered = notified;   // 能走到 notify 就说明已注册
+                boolean failed = log != null && (log.contains("dlopen FAIL")
+                        || log.contains("dlsym FAIL") || log.contains("init FAILED"));
+                StringBuilder sb = new StringBuilder();
+                sb.append("{\"success\":").append(notified && !failed);
+                sb.append(",\"mode\":\"native\",\"app\":\"").append(esc(a)).append("\"");
+                sb.append(",\"service\":").append(nSvc);
+                sb.append(",\"instance\":").append(i2);
+                sb.append(",\"group\":").append(g);
+                sb.append(",\"event\":").append(nEvt);
+                sb.append(",\"value\":\"").append(esc(v)).append("\"");
+                sb.append(",\"registered\":").append(registered);
+                sb.append(",\"notified\":").append(notified);
+                sb.append(",\"log\":\"").append(esc(log == null ? "" : (log.length() > 800 ? log.substring(log.length() - 800) : log))).append("\"");
+                sb.append("}");
+                return sb.toString();
+            }
 
             // ---- 发布（publish）—— 完全通用的 SOME/IP 发送 ----
             String evtS = param(path, "event");        // eventId（必填）

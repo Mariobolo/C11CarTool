@@ -154,16 +154,24 @@ public final class ExecChannels {
                  *
                  * 只要触发成功（transact ok=true），shellcode 就会跑。
                  */
-                boolean already = isLeapLogcatRunning();
-                if (already) {
-                    Log.i(TAG, "pump[3] leap_logcat 已在运行 → 直接触发");
-                } else {
-                    Sh.httpGetLocal(PORT, "/api/logserver?op=close&t=c11debug", 15000);
-                    Thread.sleep(1500);
-                    String r3open = Sh.httpGetLocal(PORT, "/api/logserver?op=open&t=c11debug", 30000);
-                    Log.i(TAG, "pump[3] open -> " + trunc(r3open));
-                    Thread.sleep(6000);   // 等进程真正启动并加载 hook 库
-                }
+                /*
+                 * ★★★ [v0.8.0 上机实测修正] 总是 close → open → trigger
+                 *
+                 * 之前的优化（已运行就直接触发）导致了 exit=1：
+                 *   leap_logcat 只会在【首次加载 hook 后的库】时执行 shellcode。
+                 *   如果进程已经在跑（上次触发后的残留），再调 syncLog 不会
+                 *   重新走 shellcode 路径（实测 pump exit=1，无任何输出）。
+                 *
+                 * 手动验证 100% 成功的流程是：
+                 *   close → 等 1.5s → open → 等 9s → trigger
+                 *
+                 * 所以改成无条件重建进程。多花约 10 秒，但可靠。
+                 */
+                Sh.httpGetLocal(PORT, "/api/logserver?op=close&t=c11debug", 15000);
+                Thread.sleep(1800);
+                String r3open = Sh.httpGetLocal(PORT, "/api/logserver?op=open&t=c11debug", 30000);
+                Log.i(TAG, "pump[3] close+open -> " + trunc(r3open));
+                Thread.sleep(9000);   // 等进程真正启动并加载 hook 后的库
 
                 // 4. 触发
                 String r4 = Sh.httpGetLocal(PORT,
@@ -189,7 +197,7 @@ public final class ExecChannels {
                  * 现在：从【触发完成之后】开始计轮询窗口，至少 15 秒。
                  */
                 long triggerDone = System.currentTimeMillis();
-                long deadline = triggerDone + 15000;   // 触发后再给 15 秒读结果
+                long deadline = triggerDone + 20000;   // 触发后再给 20 秒读结果
                 String out = null;
                 while (System.currentTimeMillis() < deadline) {
                     out = Sh.readTextFile(outFile);      // ★ 读唯一输出文件
