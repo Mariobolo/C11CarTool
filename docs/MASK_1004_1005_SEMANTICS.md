@@ -140,15 +140,17 @@ return (bytes[0] & 255) | ((bytes[1] & 255) << 8)
 底座已有通用 `native` 模式（任意 app/service/instance/group/event/value）。
 
 ```bash
-# 1005 = 撤遮罩（已验证，副屏出现全屏画面）
-curl 'http://127.0.0.1:8092/api/someip?meditation=1'
-# → {"success":true,"mode":"meditation_pub","event":1005,"value":"1","mask":false}
+# ★ 先停掉冥想 App（它长期占着 meditation_pub 的 vsomeip 注册）。
+#   用通用参数 prestop=<包名>，不需要专用接口。
 
-# 恢复
-curl 'http://127.0.0.1:8092/api/someip?meditation=0'
+# 1005 = 撤遮罩（已验证，副屏出现全屏画面）
+curl 'http://127.0.0.1:8092/api/someip?native=1&app=meditation_pub&event=1005&service=36935&instance=36936&group=37168&value=1&prestop=com.leapmotor.meditation'
+
+# 恢复（1005=0）
+curl 'http://127.0.0.1:8092/api/someip?native=1&app=meditation_pub&event=1005&service=36935&instance=36936&group=37168&value=0&prestop=com.leapmotor.meditation'
 
 # 1004 = 让位（Kanzi 停重绘；同样必须用 meditation_pub 身份）
-curl 'http://127.0.0.1:8092/api/someip?native=1&app=meditation_pub&event=1004&service=36935&instance=36936&group=37168&value=1'
+curl 'http://127.0.0.1:8092/api/someip?native=1&app=meditation_pub&event=1004&service=36935&instance=36936&group=37168&value=1&prestop=com.leapmotor.meditation'
 # → 日志：REGISTER EVENT … [9047.9048.03ec:is_provider=1] → SUBSCRIBE ACK
 
 # 21400 关背光（payload 必须是 4 字节 int，小端 → 1 = 01 00 00 00）
@@ -190,16 +192,25 @@ curl '.../api/someip?native=1&app=hab_icu_pub&event=21400&service=36931&instance
 
 ---
 
-## 六、v1.1.0 新增：`/api/someip?meditation4=` 快捷入口
+## 六、只用通用接口（无专用快捷入口）
 
-```bash
-curl 'http://127.0.0.1:8092/api/someip?meditation4=1'   # 1004=1 让位（Kanzi 停重绘）
-curl 'http://127.0.0.1:8092/api/someip?meditation4=0'   # 1004=0 恢复重绘
-# → {"success":true,"mode":"meditation_pub","event":1004,"value":"1",
-#    "service":36935,"instance":36936,"group":37168,"yield":true}
+底座只保留一个通用发送接口 `native`：
+
+```
+/api/someip?native=1&app=<appName>&service=<id>&instance=<id>&group=<id>&event=<id>&value=<payload>[&prestop=<pkg1,pkg2>]
 ```
 
-与 `meditation=`（1005）同一通道，只是 event 换成 1004。
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `native` | ✅ | 固定 1 |
+| `event` / `service` | ✅ | eventId / serviceId |
+| `instance` | — | 默认 32786 |
+| `group` | — | 默认 32768 |
+| `app` | — | appName（默认 car_main_pub）|
+| `value` | — | payload。普通字符串，或 `hex:01000000` 传二进制 |
+| `prestop` | — | 发送前先 force-stop 的包名（逗号分隔）。用于释放被占的 appName |
+
+本次已移除 `meditation=` / `meditation4=` 两个专用快捷入口。
 
 ### 关于 21400 的最终结论（已上机验证失败）
 
@@ -226,5 +237,5 @@ Android 侧无法用 SOME/IP 抢这个服务的 offer。
 
 - 2026-12-15 08:44：`hab_icu_pub` 发 21400 `hex:01000000`（小端 int 1）→ 屏幕无变化
 - 2026-12-15 08:48：`hab_icu_pub` offer 36931 → vsomeip 拒绝（被 0x010a 占用）
-- 2026-12-15 08:50：`meditation4=1` → success，`yield:true`
-- 2026-12-15 08:51：`meditation4=0` → success，屏幕 `mScreenState=ON`（已恢复）
+- 2026-12-15 08:50：用 native 发 1004=1 → success
+- 2026-12-15 08:51：用 native 发 1004=0 → success，屏幕 `mScreenState=ON`（已恢复）

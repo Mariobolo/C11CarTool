@@ -1058,6 +1058,14 @@ public final class PrivilegeWebServer {
                 String nGrp  = param(path, "group");
                 String nEvt  = param(path, "event");
                 String nVal  = paramDecoded(path, "value");
+                /*
+                 * ★ [v1.1.0] 可选：发送前先 force-stop 这些包（逗号分隔）。
+                 *   有些 app 会长期占着某个 appName 的 vsomeip 注册（例如冥想 App
+                 *   占着 meditation_pub），不先停掉的话，我们 offer 会被 vsomeip
+                 *   或对端拒绝。这是通用预处理，不绑定任何具体服务。
+                 *   例：&prestop=com.leapmotor.meditation
+                 */
+                String nPre  = param(path, "prestop");
                 if (nEvt == null || nSvc == null) {
                     return "{\"success\":false,\"error\":\"native 模式需要 service 和 event\",\"code\":1710}";
                 }
@@ -1071,7 +1079,20 @@ public final class PrivilegeWebServer {
                  *   （上机实测：含 if [ ! -x ] 的命令 exit=1 且无任何输出）。
                  *   全部改成最简单的顺序命令，用 ; 分隔。
                  */
-                String cmd = "mkdir -p /dev/leaplibs ; "
+                String preCmd = "";
+                if (nPre != null && !nPre.isEmpty()) {
+                    StringBuilder pb = new StringBuilder();
+                    for (String pkg : nPre.split(",")) {
+                        String p1 = pkg.trim();
+                        if (p1.matches("[A-Za-z0-9_.]+")) {
+                            pb.append("am force-stop ").append(p1).append(" ; ");
+                        }
+                    }
+                    preCmd = pb.toString();
+                }
+
+                String cmd = preCmd
+                        + "mkdir -p /dev/leaplibs ; "
                         + "ln -sf /system/lib64/libc++.so /dev/leaplibs/libc++_shared.so ; "
                         + "cp -f /sdcard/.c/pubinit /dev/pubinit ; "
                         + "chmod 755 /dev/pubinit ; "
@@ -1112,90 +1133,6 @@ public final class PrivilegeWebServer {
                 sb.append(",\"log\":\"").append(esc(log == null ? "" : (log.length() > 800 ? log.substring(log.length() - 800) : log))).append("\"");
                 sb.append("}");
                 return sb.toString();
-            }
-
-            /*
-             * ★★★★★ [v0.9.0 上机验证成功] 1005 撤仪表遮罩（冥想 App 的 exact 参数）
-             *
-             * 从冥想 App（/system/app/Meditation/Meditation.apk）反编译得出：
-             *   SomeIpPubManager.java:
-             *     SERVICE_ID=36935, INSTANCE_ID=36936, GROUP_ID=37168,
-             *     METER_SCREEN_EVENT_ID=1005, appName="meditation_pub", reliability=1(UDP)
-             *   时机：ThirdRenderDialog.onStateChange(PLAYING) → publish(1005,"1")
-             *   退出：SceneManager/App → publish(1005,"0")
-             *
-             * 上机实测（2026-12-14 18:46）：
-             *   REGISTER EVENT(012b): [9047.9048.03ed:is_provider=1]
-             *   OFFER(012b): [9047.9048:0.0] (true)
-             *   pid 561 lp_habGw ON_AVAILABLE(9044): [9047.9048:0.0]
-             *   SUBSCRIBE(9044): [9047.9048.9130:ffff:0]
-             *   SUBSCRIBE ACK(012b): [9047.9048.9130.ffff]
-             *   → 副屏全屏画面出现（撤遮罩成功）
-             *
-             * 用法：
-             *   /api/someip?meditation=1   → 撤遮罩（1005="1"）
-             *   /api/someip?meditation=0   → 恢复遮罩（1005="0"）
-             *
-             * 注意：必须先 force-stop 冥想 App，避免它抢占 meditation_pub 的 offer。
-             */
-            String medS = param(path, "meditation");
-            if (medS != null) {
-                String mv = "0".equals(medS) ? "0" : "1";
-                String mcmd = "am force-stop com.leapmotor.meditation ; "
-                        + "mkdir -p /dev/leaplibs ; "
-                        + "ln -sf /system/lib64/libc++.so /dev/leaplibs/libc++_shared.so ; "
-                        + "cp -f /sdcard/.c/pubinit /dev/pubinit ; "
-                        + "chmod 755 /dev/pubinit ; "
-                        + "rm -f /sdcard/.c/pubinit.log ; "
-                        + "LD_LIBRARY_PATH=/dev/leaplibs:/system/lib64:/vendor/lib64 "
-                        + "/dev/pubinit meditation_pub 36935 36936 37168 1005 " + mv;
-                new java.io.File("/sdcard/.c/pubinit.log").delete();
-                Sh.Result mr = Sh.run(mcmd, 120000);
-                String mlog = Sh.readTextFile("/sdcard/.c/pubinit.log");
-                boolean mok = mlog != null && mlog.contains("notify returned");
-                return "{\"success\":" + mok
-                        + ",\"mode\":\"meditation_pub\",\"event\":1005,\"value\":\"" + mv + "\""
-                        + ",\"service\":36935,\"instance\":36936,\"group\":37168"
-                        + ",\"mask\":" + ("1".equals(mv) ? "false" : "true")
-                        + ",\"log\":\"" + esc(mlog == null ? "" : (mlog.length() > 500 ? mlog.substring(mlog.length() - 500) : mlog)) + "\"}";
-            }
-
-            /*
-             * ★★★★★ [v1.1.0] 1004 = 「让位」（QNX handleSwitchPpsMsg 置 [base+0xb00]=1，
-             *   checkLcdShow() 直接 return → Kanzi 停重绘 → 仪表冻帧）。
-             *
-             * QNX 反汇编（2026-12-15 确认）：
-             *   handleSwitchPpsMsg(svc, evt, data, len) @ 0x39940
-             *     svc == 0x9047 或 0x9031；evt - 0x3ec ≤ 1（即 1004/1005 都行）
-             *     data[0]=='0'/'1' → [base+0xb00] = 1 → 让位；= 0 → 恢复
-             *
-             * 与 1005 一样必须用 meditation_pub 身份 offer 36935/36936（lp_habGw 订阅）。
-             * 1005(meditation=) 和 1004(meditation4=) 是同一条 channel 的两个 event。
-             *
-             * 用法：
-             *   /api/someip?meditation4=1   → 让位（Kanzi 停重绘）
-             *   /api/someip?meditation4=0   → 恢复重绘
-             */
-            String med4S = param(path, "meditation4");
-            if (med4S != null) {
-                String mv4 = "0".equals(med4S) ? "0" : "1";
-                String mcmd4 = "am force-stop com.leapmotor.meditation ; "
-                        + "mkdir -p /dev/leaplibs ; "
-                        + "ln -sf /system/lib64/libc++.so /dev/leaplibs/libc++_shared.so ; "
-                        + "cp -f /sdcard/.c/pubinit /dev/pubinit ; "
-                        + "chmod 755 /dev/pubinit ; "
-                        + "rm -f /sdcard/.c/pubinit.log ; "
-                        + "LD_LIBRARY_PATH=/dev/leaplibs:/system/lib64:/vendor/lib64 "
-                        + "/dev/pubinit meditation_pub 36935 36936 37168 1004 " + mv4;
-                new java.io.File("/sdcard/.c/pubinit.log").delete();
-                Sh.Result mr4 = Sh.run(mcmd4, 120000);
-                String mlog4 = Sh.readTextFile("/sdcard/.c/pubinit.log");
-                boolean mok4 = mlog4 != null && mlog4.contains("notify returned");
-                return "{\"success\":" + mok4
-                        + ",\"mode\":\"meditation_pub\",\"event\":1004,\"value\":\"" + mv4 + "\""
-                        + ",\"service\":36935,\"instance\":36936,\"group\":37168"
-                        + ",\"yield\":" + ("1".equals(mv4) ? "true" : "false")
-                        + ",\"log\":\"" + esc(mlog4 == null ? "" : (mlog4.length() > 500 ? mlog4.substring(mlog4.length() - 500) : mlog4)) + "\"}";
             }
 
             // ---- 发布（publish）—— 完全通用的 SOME/IP 发送 ----
