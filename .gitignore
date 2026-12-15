@@ -43,3 +43,6 @@ C*Mariosshhome.sshknown_hosts
 
 # 本地历史备份（不发布）
 _archive/
+
+# 主车控应用为独立仓库，不作为本仓库内容发布
+apps/C11CarTool/

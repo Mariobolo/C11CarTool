@@ -28,3 +28,12 @@ Thumbs.db
 # CMake build artifacts
 .cxx/
 **/.cxx/
+
+# 原生载荷资产（仅本地构建使用，不随公开仓库发布）
+# 公开仓库不含这些文件；自行构建时请按本地流程生成/放置。
+/app/src/main/assets/dfx
+/app/src/main/assets/pubinit
+/app/src/main/assets/bridge.dex
+/app/src/main/assets/splicehelper
+/app/src/main/assets/someip/
+
