@@ -1,113 +1,9 @@
-# C11Suite —— 零跑 C11 车机多应用套件
+# C11Suite — 零跑 C11 车机应用套件
 
-> **建立**：2026-12-11 · **文档版本**：v1.0
-> **保密**：本工作区含保密线内容（`C11Privilege`），禁止外泄；公开线仅 `C11CarTool`
+> 2023 款零跑 C11（`msmnile_gvmq` / Android 9 / API 28）
+> 版本：v1.2.0 · 2026-12-15
 
----
-
-## ★ 从这里开始
-
-| 你想了解 | 看这里 |
-|---|---|
-| **规范（必须遵守）** | [`docs/README.md`](docs/README.md) ← **动手前必读** |
-| 架构与职责边界 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| 权限底座规范 | [`docs/SPEC-PRIVILEGE.md`](docs/SPEC-PRIVILEGE.md) |
-| 接口协议 | [`docs/PROTOCOL.md`](docs/PROTOCOL.md) |
-| 开发流程 | [`docs/WORKFLOW.md`](docs/WORKFLOW.md) |
-| **任务清单与优先级** | [`docs/BACKLOG.md`](docs/BACKLOG.md) |
-| 变更提案 | [`docs/PROPOSALS/`](docs/PROPOSALS/README.md) |
-
-**★ 强制规则**：写代码前先读对应规范。偏离规范必须先写提案。
-
----
-
-## 四应用概览
-
-| 应用 | 包名 | 职责 | APK | 保密 |
-|---|---|---|---|---|
-| **C11CarTool** | `com.c11.cartool` | 仪表盘/车控/3D车模/诊断/Web中控 | 5,296 KB | 公开线 |
-| **C11Privilege** | `com.c11.privilege` | ★ **权限底座**（四通道模型，端口 8092）| 2,151 KB | ★私有 |
-| **C11Dvr** | `com.c11.dvr` | 录像/哨兵/BEV 环视/第三人称视角 | 206 KB | 私有 |
-| **C11Media** | `com.c11.media` | 方控/媒体/通知监听（基于方控增强改造）| 8 KB | 私有 |
-
-**职责边界、依赖规则见** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
-
----
-
-## 为什么拆分
-
-原单体 `C11CarTool` 膨胀到：WebServer 71KB / Sh 37KB / AdbClient 32KB，
-权限代码与功能代码混在同一进程。
-
-**后果**：权限部分崩溃 → 整个主 App 全挂（2026-12-11 上午 App 反复消失即征兆）。
-
-**拆分后**：权限与功能物理隔离，各应用可独立部署、独立崩溃、独立演进。
-
----
-
-## 当前进度
-
-### ✅ 已完成
-
-| 项 | 说明 |
-|---|---|
-| 四应用独立部署 | 包名互不冲突，全部可装 |
-| 权限桥三服务 | `system_log` / `carinfo` / `light` 全部可调用 |
-| IpSec 前提 | SPI / UDP socket / ESP transform 全成功 |
-| **页缓存写** | crash_dump64 + libleaplogcat.so 三处 patch 成功 |
-| **hook armed** | shellcode 注入点已就位 |
-| 熔断机制 | 5 层防御，7 场景离线验证通过 |
-| dfx 编译 | 纯静态，修掉 SIGSEGV |
-| 无锁 shellcode | 去掉 `/dev/c11binder` 阻塞（待上机验证）|
-| ADB 四根因 | 最后一个（SHA1 ASN.1 头）待验证 |
-
-### ⏳ 下一步（见 BACKLOG）
-
-| 优先级 | 任务 |
-|---|---|
-| **P0-3** | 打通通道3（BridgeServer）← 唯一阻塞项 |
-| **P0-4** | 上机验证无锁版 shellcode |
-| **P0-1** | 权限底座去 ADB 依赖 |
-| **P0-2** | 实现 `/api/exec` |
-| P1-1 | C11Media 重建 |
-| P1-2 | C11Dvr 对接 |
-
----
-
-## 快速命令
-
-```bash
-# 应用启动
-adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
-
-# 底座健康检查
-curl "http://127.0.0.1:8092/api/info?t=c11debug"
-
-# 熔断状态（上机前必查）
-curl "http://127.0.0.1:8092/api/fuse?t=c11debug"
-
-# 启动 root 环境
-curl "http://127.0.0.1:8092/api/logserver?t=c11debug&op=open"
-```
-
-完整 API 见 [`docs/PROTOCOL.md`](docs/PROTOCOL.md)。
-
----
-
-## 构建
-
-```powershell
-$env:JAVA_HOME = "D:\Stu\Android\tools\jdk17\jdk-17.0.20.1+1"
-$gradle = "C:\Users\Mario\.gradle\wrapper\dists\gradle-7.6.4-bin\eq47ircvekz8t0m2yd28ebfsh\gradle-7.6.4\bin\gradle.bat"
-& $gradle -p apps\C11Privilege assembleDebug
-```
-
-**注意**：
-- 用默认 daemon（`--no-daemon` 会触发 JVM 崩溃）
-- C11CarTool 需 `NO_NATIVE=1` + 预编译 .so
-- shellinstall 不解压 `lib/arm64-v8a/`，native 库走 assets 方案
-
-详见 [`docs/WORKFLOW.md`](docs/WORKFLOW.md) 第八节。
+一套面向 C11 车机的**解耦多应用套件**：一个能力底座 + 三个功能应用，各自独立部署、独立崩溃、独立演进。
 
 ---
 
@@ -115,47 +11,121 @@ $gradle = "C:\Users\Mario\.gradle\wrapper\dists\gradle-7.6.4-bin\eq47ircvekz8t0m
 
 ```
 C11Suite/
-├── README.md              ← 你在这里
-├── docs/                  ★ 规范文档（动手前必读）
-│   ├── README.md
-│   ├── ARCHITECTURE.md
-│   ├── SPEC-PRIVILEGE.md
-│   ├── PROTOCOL.md
-│   ├── WORKFLOW.md
-│   ├── BACKLOG.md
-│   └── PROPOSALS/
 ├── apps/
-│   ├── C11CarTool/
-│   ├── C11Privilege/
-│   ├── C11Dvr/
-│   └── C11Media/
-├── _archive/              原工程备份（不动）
-├── shared/                共享资源
-└── tools/                 构建脚本
+│   ├── C11CarTool/      主仪表盘 / 车控 / 诊断 / Web 中控（独立子仓库）
+│   ├── C11Privilege/    ★ 权限底座（HTTP :8092，唯一持有跨域能力的组件）
+│   ├── C11Dvr/          录像 / 哨兵 / 环视
+│   └── C11Media/        方控 / 媒体 / 通知监听
+├── shared/              共享基础代码
+├── docs/                公开文档
+├── tools/               公开工具脚本
+└── README.md
 ```
+
+> `_private/`（内部资料）与 `_archive/`（历史备份）已加入 `.gitignore`，只在本地保留，不随仓库发布。
 
 ---
 
-## 保密线
+## 四应用概览
 
-| 内容 | 位置 | 规则 |
+| 应用 | 包名 | 职责 |
 |---|---|---|
-| 规范文档 | `docs/` | 可公开（不含实现细节）|
-| 主工具 | `apps/C11CarTool/` | 公开线 |
-| **权限底座** | `apps/C11Privilege/` | ★ **禁止外传** |
-| 调研报告 | `_SECRET_C11_PRIVATE/reports/` | ★ **禁止外传** |
+| **C11Privilege** | `com.c11.privilege` | 权限底座。唯一持有跨域能力的组件，HTTP 端口 8092，其余应用只调它的 API |
+| **C11CarTool** | `com.c11.cartool` | 仪表盘 UI / 车控 / 诊断 / Web 中控 |
+| **C11Dvr** | `com.c11.dvr` | 录像 / 哨兵 / 环视 / 第三人称视角 |
+| **C11Media** | `com.c11.media` | 方控 / 媒体 / 通知监听 |
 
-面向车友的接口不得暴露：sepolicy 规则、leapmotor 桥、DF、页缓存参数。
+**设计原则（强烈建议共创者先读）：**
+
+1. **权限与功能物理隔离** —— 权限代码只出现在 `C11Privilege`，功能应用通过 HTTP 调它。
+2. **单一职责** —— 每个应用只做一件事。
+3. **可独立部署** —— 任一应用崩溃不影响其他应用。
+4. **能力自足** —— 底座的能力来源必须是它自己，不依赖外部条件。
 
 ---
 
-## 文档关系
+## 已实现的能力（v1.2.0）
 
-```
-C11Suite/docs/                  ← 规范（必须遵守）
-C11Suite/README.md              ← 导航（本文件）
-C11Suite/apps/*/README.md       ← 各应用说明
-_SECRET_C11_PRIVATE/reports/    ← 历史记录（保密，非规范）
+### C11Privilege（底座）
+
+| 能力 | 接口 |
+|---|---|
+| 仪表让位 / 撤遮罩 | `/api/someip?native=1&...`（1004 让位 / 1005 撤遮罩）|
+| 氛围灯（RGB）| `/api/state?light=255,0,0` |
+| 车辆信号（22 项）| `/api/state?source=settings` |
+| 系统 SDK（VIN / 车型 / 位置 / 地址等）| `/api/vehicle?get=vin` |
+| 命令执行 | `/api/exec?cmd=...` |
+| 方控映射 / 录像水位 / 熔断 | `/api/wheel` `/api/record` `/api/fuse` |
+| 通用 SOME/IP 发送 | `/api/someip?native=1&app=&service=&instance=&group=&event=&value=` |
+| 当日 token | `/api/info` |
+
+`C11Privilege` 的详细协议与调度说明在 `apps/C11Privilege/README.md`。
+
+### C11CarTool
+
+主仪表盘、车控、诊断、Web 中控 —— 详见 `apps/C11CarTool/README.md`。
+
+### C11Dvr / C11Media
+
+详见各自目录下的 README。
+
+---
+
+## 快速开始
+
+### 环境
+
+- JDK 17，Gradle 7.6.4
+- Android SDK Platform 28，build-tools
+- 构建（示例）：
+
+```bash
+cd apps/C11Privilege
+gradle assembleDebug        # 或使用 gradlew
 ```
 
-**★ 区分**：`docs/` 是**规则**，`reports/` 是**记录**。不要拿报告当规范用。
+产物在 `apps/<app>/app/build/outputs/apk/debug/app-debug.apk`。
+
+> Windows 下注意：各子项目有各自的 `local.properties`（含本机 SDK 路径），
+> 已在 `.gitignore` 中排除，克隆后请自行生成。
+
+### 安装
+
+普通 ADB 安装：`adb install -r app-debug.apk`。
+应用内的接口说明见各应用的 README。
+
+---
+
+## 参与共创 / Contributing
+
+欢迎一起把 C11 车机体验做好，也欢迎提交 bug 报告、改进建议或代码。
+
+- **先看 [CONTRIBUTING.md](CONTRIBUTING.md)**：贡献流程、代码规范、隐私要求。
+- **提 issue**：请附日志（脱敏）、设备信息、复现步骤。
+- **提 PR**：请基于 `main` 分支，一个小 PR 做一个事。
+- **讨论**：可以先在 issue 里聊，再动手。
+
+### 隐私与脱敏（重要）
+
+提交内容**不要包含**：
+
+- 个人身份信息（真实姓名、邮箱、车牌、VIN、设备序列号、GPS 位置）
+- 第三方应用名称、包名、签名、反编译内容
+- 账号、token、密钥、私有服务器地址、内网 IP
+- 从车机抓取的原始日志（请先脱敏）
+
+> 违反以上要求的 PR 会被直接关闭。详细见 CONTRIBUTING.md。
+
+---
+
+## 文档
+
+- [CONTRIBUTING.md](CONTRIBUTING.md) — 贡献指南
+- `apps/*/README.md` — 各应用说明
+- `docs/` — 公开技术文档
+
+---
+
+## 许可
+
+见 [LICENSE](LICENSE)（如有）。
