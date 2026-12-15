@@ -21,11 +21,10 @@ import android.util.Log;
 import android.view.KeyEvent;
 import com.c11.media.NLService;
 import java.util.ArrayList;
-/* loaded from: C:\Users\Mario\AppData\Local\Temp\jadx-1359269748651475135.dex */
 public class BridgeService extends Service {
     /** [v1.1.0] ★ 主通道：车机多媒体真正的方控广播（报告 308） */
     public static final String ACTION_MUSIC = "car.hmi.music.BROADCAST";
-    /** 备用通道：KTV / 爱奇艺场景的方控广播 */
+    /** 备用通道：KTV / 视频场景的方控广播 */
     public static final String ACTION_METER = "com.leapmotor.action.METER.CTRL";
     /** 兼容旧字段 */
     public static final String ACTION = ACTION_MUSIC;
@@ -124,7 +123,7 @@ public class BridgeService extends Service {
          *
          * 通道 B（备）：com.leapmotor.action.METER.CTRL
          *   extra "value" = String "1"(上一曲) / "2"(下一曲) / "3"(播放暂停)
-         *   仅 KTV / 爱奇艺场景使用（MediaEnableUtils 的过滤条件）
+         *   仅 KTV / 视频场景使用（MediaEnableUtils 的过滤条件）
          */
         if (intent == null) return;
         String action = intent.getAction();
@@ -153,7 +152,7 @@ public class BridgeService extends Service {
                 return;
             }
         } else if (ACTION_METER.equals(action)) {
-            // ---- 通道 B：com.leapmotor.action.METER.CTRL（KTV/爱奇艺）----
+            // ---- 通道 B：com.leapmotor.action.METER.CTRL（KTV/视频）----
             if (extras == null) return;
             int intOf = intOf(extras.get("value"));
             String evtType = String.valueOf(extras.get("keyEventType"));

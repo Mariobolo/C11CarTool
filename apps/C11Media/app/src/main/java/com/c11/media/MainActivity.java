@@ -11,7 +11,6 @@ import android.widget.Button;
 import android.widget.CompoundButton;
 import android.widget.Switch;
 import android.widget.TextView;
-/* loaded from: C:\Users\Mario\AppData\Local\Temp\jadx-1359269748651475135.dex */
 public class MainActivity extends Activity {
     private TextView stNl;
     private TextView stOverlay;

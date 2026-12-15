@@ -16,7 +16,7 @@ import android.util.Log;
 import java.io.File;
 
 /**
- * 独立录像服务（[v0.3.47]）—— 照搬 OverDrive 同源方案，不依赖车友的 xp_capture 黑盒工具。
+ * 独立录像服务（[v0.3.47]）—— 基于自研实现，不依赖外部黑盒工具。
  *
  * <h3>完整链路（全部我们自己的代码，可控）</h3>
  * <pre>

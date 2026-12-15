@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <ol>
  *   <li>端口固定 <b>8092</b>（规划文档第四节：主 8082 / Dvr 8090 / Media 8091 / Privilege 8092）</li>
  *   <li>与 C11CarTool 完全解耦：功能应用通过 HTTP 调用本底座，不直接嵌权限代码</li>
- *   <li>内部接口（全权限）vs 车友公开接口（只读）用 UID 白名单区分 —— 待实现</li>
+ *   <li>内部接口（全权限）vs 公开接口（只读）用 UID 白名单区分 —— 待实现</li>
  *   <li>★ 不写开机自启（用户红线）</li>
  * </ol>
  */
@@ -89,7 +89,7 @@ public final class PrivilegeWebServer {
             if (parts.length < 2) return;
             String path = parts[1];
 
-            // ★ [v0.7.0] 不拦截，只记录（用户决策：信任车友，不限制）
+            // ★ [v0.7.0] 不拦截，只记录（开放模式：仅记录不拦截）
             String tk = param(path, "t");
             AuthToken.verify(tk);   // 内部只记日志，始终放行
             long reqStart = System.currentTimeMillis();
@@ -417,9 +417,9 @@ public final class PrivilegeWebServer {
      *   GET /api/exec?t=&lt;token&gt;&amp;cmd=&lt;urlencoded命令&gt;[&amp;timeout=10000][&amp;adb=1]
      * </pre>
      *
-     * <p>★ 设计取舍（用户决定：对车友开放完整权限）：</p>
+     * <p>★ 设计取舍（设计取舍：开放完整权限）：</p>
      * <ul>
-     *   <li><b>不做命令白名单</b>（易误伤，且车友是技术用户）</li>
+     *   <li><b>不做命令白名单</b>（易误伤，且调用方是技术用户）</li>
      *   <li>记录审计日志（谁调了什么、耗时、结果）</li>
      *   <li>危险命令（reboot/rm -rf/格式化）标记 {@code dangerous:true} 并记警告</li>
      *   <li>返回 {@code channel} 字段，让调用方知道实际用的哪条通道</li>
@@ -472,7 +472,7 @@ public final class PrivilegeWebServer {
     /**
      * 危险命令检测（只标记，不拦截）。
      *
-     * <p>用户决定对车友开放完整权限，所以不拦截，但要让调用方和日志知道。</p>
+     * <p>用户决定开放完整权限，所以不拦截，但要让调用方和日志知道。</p>
      */
     private static boolean isDangerous(String cmd) {
         String l = cmd.toLowerCase();
@@ -559,7 +559,7 @@ public final class PrivilegeWebServer {
     }
 
     /**
-     * [v0.1.2] 车辆信息 API —— 把 SystemSdkBridge 已封装的方法暴露给车友。
+     * [v0.1.2] 车辆信息 API —— 把 SystemSdkBridge 已封装的方法通过 HTTP 暴露。
      *
      * 用法：
      *   /api/vehicle                  → 列出所有可用方法
@@ -1060,7 +1060,7 @@ public final class PrivilegeWebServer {
                 String nVal  = paramDecoded(path, "value");
                 /*
                  * ★ [v1.1.0] 可选：发送前先 force-stop 这些包（逗号分隔）。
-                 *   有些 app 会长期占着某个 appName 的 vsomeip 注册（例如冥想 App
+                 *   有些 app 会长期占着某个 appName 的 vsomeip 注册（例如系统场景应用
                  *   占着 meditation_pub），不先停掉的话，我们 offer 会被 vsomeip
                  *   或对端拒绝。这是通用预处理，不绑定任何具体服务。
                  *   例：&prestop=com.leapmotor.meditation

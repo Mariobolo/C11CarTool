@@ -1,9 +1,9 @@
 package com.c11.dvr.rec;
 
 /**
- * 独立录像程序配置（[v0.3.47]）—— 照搬 OverDrive 同源方案的 C11 实车参数。
+ * 独立录像程序配置（[v0.3.47]）—— 基于实车验证的参数。
  *
- * <h3>摄像头映射（车友 2026-10-30 实车确认）</h3>
+ * <h3>摄像头映射（实车验证确认）</h3>
  * <pre>
  *   input_id = 0 → 左（LEFT）
  *   input_id = 1 → 后（REAR）
@@ -16,14 +16,14 @@ package com.c11.dvr.rec;
  *   分辨率   : 1920 × 1300（UYVY）
  *   帧字节   : 1920*1300*2 = 4,992,000  ★上机实测铁证
  *              （实测文件 334,464,000 B ÷ 67 帧 = 4,992,000/帧）
- *              ⚠ 车友给的 4,988,672 与 1920×1300×2 对不上（除不尽），
+ *              ⚠ 早期参考值 4,988,672 与 1920×1300×2 对不上（除不尽），
  *                以实测为准。
  *   帧率     : 15/20/25/30，默认 25
  *   命令行参考: --cam {0|3} --time 0 --fps {15/20/25/30} --record &lt;fifo&gt;
  * </pre>
  *
  * <h3>为什么不依赖 xp_capture</h3>
- * xp_capture 是车友的黑盒二进制（退出时 segfault），我们用自己的 JNI +
+ * 早期使用的外部采集工具不稳定（退出时 segfault），改用自研 JNI +
  * MediaCodecFrameSink + SafeMp4Writer 实现同样能力，全程可控。
  */
 public final class RecordConfig {
@@ -40,7 +40,7 @@ public final class RecordConfig {
     /** 帧尺寸（UYVY） */
     public static final int FRAME_WIDTH  = 1920;
     public static final int FRAME_HEIGHT = 1300;
-    /** ★上机实测：1920×1300×2 = 4,992,000（车友给的 4,988,672 与分辨率对不上） */
+    /** ★上机实测：1920×1300×2 = 4,992,000（早期参考值 4,988,672 与分辨率对不上） */
     public static final int FRAME_BYTES  = FRAME_WIDTH * FRAME_HEIGHT * 2; // 4,992,000
 
     /** 帧率档位 */

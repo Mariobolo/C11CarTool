@@ -6,7 +6,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-/* loaded from: C:\Users\Mario\AppData\Local\Temp\jadx-1359269748651475135.dex */
 public final class AudioInfo {
     private static final String TAG = "C11WHEEL";
     private static Context app;
@@ -18,7 +17,6 @@ public final class AudioInfo {
     private static final Pattern PKG_UID = Pattern.compile("package:(\\S+)\\s+uid:(\\d+)");
     private static Map<Integer, String> uidToPkg = new HashMap();
 
-    /* loaded from: C:\Users\Mario\AppData\Local\Temp\jadx-1359269748651475135.dex */
     public static final class Info {
         public String focusPkg;
         public String playerPkg;

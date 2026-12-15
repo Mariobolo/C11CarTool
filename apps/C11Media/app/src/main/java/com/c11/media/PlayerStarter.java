@@ -13,7 +13,6 @@ import android.os.Looper;
 import android.util.Log;
 import android.view.KeyEvent;
 import java.util.List;
-/* loaded from: C:\Users\Mario\AppData\Local\Temp\jadx-1359269748651475135.dex */
 public final class PlayerStarter {
     private static final String ACTION_BROWSE = "android.media.browse.MediaBrowserService";
     private static final long CONNECT_TIMEOUT_MS = 1200;

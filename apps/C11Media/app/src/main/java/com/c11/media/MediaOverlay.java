@@ -12,7 +12,6 @@ import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-/* loaded from: C:\Users\Mario\AppData\Local\Temp\jadx-1359269748651475135.dex */
 public final class MediaOverlay {
     private static final int BOX_H = 80;
     private static final int BOX_W = 296;

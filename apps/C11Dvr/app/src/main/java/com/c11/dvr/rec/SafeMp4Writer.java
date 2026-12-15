@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 断电安全的 MP4 文件写入器（[v0.3.41] 借鉴 OverDrive 方案）。
+ * 断电安全的 MP4 文件写入器（[v0.3.41] 借鉴成熟方案）。
  *
  * <h3>背景问题</h3>
  * QNX Hypervisor 架构下，熄火会"拔电式"切断 Android 供电，正在写入的
@@ -15,7 +15,7 @@ import java.util.List;
  * 导致整个文件无法播放。{@code moov} 只在 {@code MediaMuxer.stop()} 时
  * 才落盘，所以"写到一半断电"的损坏无法靠事后 fsync 挽救。
  *
- * <h3>方案（与 OverDrive 一致）</h3>
+ * <h3>方案（与参考实现一致）</h3>
  * <ol>
  *   <li>写文件用 {@code <name>.mp4.tmp} 临时名</li>
  *   <li>收尾成功（拿到 moov）后 rename 成 {@code <name>.mp4}</li>

@@ -4,7 +4,7 @@ import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * H264 预录环形缓冲（[v0.3.42] 借鉴比亚迪 OverDrive 设计，见报告 177）。
+ * H264 预录环形缓冲（[v0.3.42] 借鉴成熟环形缓冲设计）。
  *
  * <h3>用途</h3>
  * 哨兵模式核心：**事件触发前 N 秒回看**。编码后的 H264 包持续写进缓冲，

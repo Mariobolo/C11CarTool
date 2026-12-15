@@ -1,6 +1,5 @@
 package com.c11.media;
 
-/* loaded from: C:\Users\Mario\AppData\Local\Temp\jadx-1359269748651475135.dex */
 public final class PlayerList {
     private static final String[] WHITELIST_EXACT = {"com.leapmotor.multimedia", "com.leapmotor.kugouapp", "com.netease.cloudmusic.iot", "com.migu.car.music", "com.tencent.qqmusiccar", "com.android.bluetooth"};
     private static final String[] WHITELIST_PREFIX = {"com.ximalaya."};

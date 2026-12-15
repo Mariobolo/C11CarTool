@@ -12,7 +12,7 @@ import java.net.InetAddress;
  * <h2>用途</h2>
  * <p>向车机（QNX / someip_route）发送 SOME/IP NOTIFICATION，用于：
  * <ul>
- *   <li>{@code 1005} = "1"  — 仪表盘清空/全屏（车友实测的替代事件）</li>
+ *   <li>{@code 1005} = "1"  — 仪表盘清空/全屏（实测验证的替代事件）</li>
  *   <li>任意自定义 service + event + payload</li>
  * </ul>
  *
@@ -46,11 +46,11 @@ public final class SomeIpPublisher {
 
     /** 服务 ID 常量（仅作示例，实际由调用方传入） */
     public static final int SVC_THREE_SCREEN = 36913;   // 0x9031
-    /** 高德仪表盘服务（1090=渲染完成） */
+    /** 导航仪表盘服务（1090=渲染完成） */
     public static final int SVC_GAODE = 0x8011;
 
-    public static final int EVT_1005 = 1005;   // 0x03ED  ★ 车友实测：仪表盘清空/全屏
-    public static final int EVT_1090 = 1090;   // 0x0442  高德渲染完成
+    public static final int EVT_1005 = 1005;   // 0x03ED  ★ 实测：仪表盘清空/全屏
+    public static final int EVT_1090 = 1090;   // 0x0442  导航渲染完成
 
     /** 目标列表（IP, port） */
     private static final String[][] TARGETS = {
@@ -69,7 +69,7 @@ public final class SomeIpPublisher {
      *
      * <p><b>完全由调用方决定</b>：serviceId / eventId / payload 全部自由指定，
      * 底座不预设任何"快捷事件"——因为 SOME/IP 信号我们掌握不全，
-     * 具体发什么由车友程序按自己的需求决定。</p>
+     * 具体发什么由上层应用按自己的需求决定。</p>
      *
      * @param serviceId 服务 ID
      * @param eventId   事件 ID

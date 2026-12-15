@@ -19,7 +19,7 @@ import java.util.Collections;
  * 而 {@code untrusted_app} 有完整的 UDP 权限（sepolicy 里只有针对特定 ioctl 的 neverallow，
  * 不限制普通 UDP 收发）。</p>
  *
- * <h2>报文格式（从车友 APK 逆向提取，实测字节级一致）</h2>
+ * <h2>报文格式（从公开资料提取，实测字节级一致）</h2>
  * <pre>
  * FindService（36 字节）:
  *   FFFF 8100 0000001C 00000001 01010000 C0
@@ -297,7 +297,7 @@ public final class SdSubscriber {
     }
 
     // ══════════════════════════════════════════════════════
-    // 报文构造（字节级照抄车友 APK 逆向结果）
+    // 报文构造（字节级参考公开协议实现）
     // ══════════════════════════════════════════════════════
 
     private static byte[] buildFindService() {

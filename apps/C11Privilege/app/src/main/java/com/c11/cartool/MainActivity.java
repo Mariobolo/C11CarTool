@@ -66,7 +66,7 @@ public final class MainActivity extends Activity {
         root.addView(tokenView);
 
         // ══════════════ 分享版使用说明 ══════════════
-        section(root, "① 快速开始（车友接入）");
+        section(root, "① 快速开始（能力接入）");
         code(root, "底座地址: http://127.0.0.1:8092");
         code(root, "鉴权: 开放模式，token 可省略");
         note(root, "你的 App 通过本地 HTTP 调用能力，不需要自己搞权限、不需要 root。");
@@ -85,7 +85,7 @@ public final class MainActivity extends Activity {
         code(root, "?op=open  启动    ?op=close  停止");
         api(root, "/api/leap-bridge", "跨域 Binder 调用", GREEN);
         code(root, "?sync=system_log_service   触发日志存盘");
-        api(root, "/api/grant", "能力授权（给车友 App）", 0xFFFFC107);
+        api(root, "/api/grant", "能力授权（给上层应用）", 0xFFFFC107);
         code(root, "?pkg=com.xxx&what=nl,overlay");
         api(root, "/api/vehicle", "车辆信息读写（15 方法）", GREEN);
         code(root, "?get=vin / model / location ...");
@@ -130,7 +130,7 @@ public final class MainActivity extends Activity {
         code(root, "?op=logopen / logclose    日志服务");
         note(root, "不带参数调用 /api/vehicle 会列出所有可用方法（自描述）");
 
-        section(root, "⑥ 车友 App 如何申请能力");
+        section(root, "⑥ 上层应用如何申请能力");
         note(root, "1) 先调 /api/info 看哪些通道 available=true");
         note(root, "2) 调 /api/grant?pkg=你的包名&what=nl,overlay 申请授权");
         note(root, "3) 调 /api/exec 执行命令，返回 channel 字段看用的哪条通道");
@@ -210,7 +210,7 @@ public final class MainActivity extends Activity {
             statusView.setText("● 运行中  pid=" + android.os.Process.myPid()
                     + "   端口=8092");
         }
-        // ★ 显示当前鉴权 token（供授权给车友用）
+        // ★ 显示当前鉴权 token（供授权给上层应用用）
         if (tokenView != null) {
             try {
                 String tk = AuthToken.current();

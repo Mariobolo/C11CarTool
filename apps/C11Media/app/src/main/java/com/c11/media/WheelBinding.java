@@ -23,7 +23,7 @@ import java.lang.reflect.Method;
  *
  * <p>零跑官方 SDK 提供了这个接口
  * （com.leapmotor.systemsdk.LeapSystemSDK.regCarStatusCallback），
- * 三个使用它的 APK：高德地图、CarService、零听。</p>
+ * 三个使用它的 APK：导航应用、CarService、语音应用。</p>
  *
  * <h2>优势</h2>
  * <ul>

@@ -218,7 +218,7 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
         closed = true;
         boolean stopOk = false;
         try {
-            // 1) 循环 drain 掏空编码器（最多 5 轮，帧间 sleep 20ms，与 OverDrive 一致）
+            // 1) 循环 drain 掏空编码器（最多 5 轮，帧间 sleep 20ms，与参考实现一致）
             for (int i = 0; i < 5; i++) {
                 drain(true);
                 if (writtenBytes > 0) {

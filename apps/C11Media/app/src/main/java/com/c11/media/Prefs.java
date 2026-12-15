@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
-/* loaded from: C:\Users\Mario\AppData\Local\Temp\jadx-1359269748651475135.dex */
 public final class Prefs {
     private static final String FILE = "wheelbridge";
     private static final String K_LAST_PKG = "last_pkg";

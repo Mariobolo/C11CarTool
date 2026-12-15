@@ -17,7 +17,7 @@ import android.util.Log;
  *         <li>{@code /api/df-probe}    —— DF 页缓存写前提验证</li>
  *       </ul>
  *   </li>
- *   <li><b>★ 车友公开接口（只读）</b>：能力查询 / VIN / 只读信号
+ *   <li><b>★ 公开接口（只读）</b>：能力查询 / VIN / 只读信号
  *       —— 用调用方 UID 白名单区分（待实现）</li>
  * </ol>
  *

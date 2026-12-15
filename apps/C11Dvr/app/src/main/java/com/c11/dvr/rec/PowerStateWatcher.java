@@ -1,7 +1,7 @@
 package com.c11.dvr.rec;
 
 /**
- * 电源状态监听器（[v0.3.41] 借鉴 OverDrive 断电保护设计）。
+ * 电源状态监听器（[v0.3.41] 借鉴成熟断电保护设计）。
  *
  * <h3>背景</h3>
  * QNX Hypervisor 架构下，熄火（ACC OFF）会很快切断 Android 供电。

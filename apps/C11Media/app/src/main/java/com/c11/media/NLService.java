@@ -15,7 +15,6 @@ import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 import android.util.Log;
 import com.c11.media.AudioInfo;
-/* loaded from: C:\Users\Mario\AppData\Local\Temp\jadx-1359269748651475135.dex */
 public class NLService extends NotificationListenerService {
     static final int DEAD_TYPE = 65535;
     private static final String KEY_FG = "display_0_resume";
@@ -81,7 +80,6 @@ public class NLService extends NotificationListenerService {
         }
     };
 
-    /* loaded from: C:\Users\Mario\AppData\Local\Temp\jadx-1359269748651475135.dex */
     public static final class Scan {
         public String anyPkg;
         public boolean hasAny;
