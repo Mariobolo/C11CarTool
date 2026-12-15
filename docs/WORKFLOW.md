@@ -238,7 +238,7 @@ reports/   = 做过什么的记录（保密，供追溯）
 ### 8.1 环境
 
 ```powershell
-$env:JAVA_HOME = "D:\Stu\Android\tools\jdk17\jdk-17.0.20.1+1"
+$env:JAVA_HOME = "D:\Stu\Android\05_工具环境\tools\jdk17\jdk-17.0.20.1+1"
 $gradle = "C:\Users\***\.gradle\wrapper\dists\gradle-7.6.4-bin\eq47ircvekz8t0m2yd28ebfsh\gradle-7.6.4\bin\gradle.bat"
 & $gradle -p <app目录> assembleDebug
 ```
