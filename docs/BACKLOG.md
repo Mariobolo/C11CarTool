@@ -1,0 +1,367 @@
+# C11Suite 任务清单
+
+> 版本 v1.0 · 2026-12-11
+> **这是唯一的任务来源。每次会话前先看这里，结束后更新状态。**
+
+状态：🔴 阻塞 / 🟡 待做 / 🔵 进行中 / ✅ 完成
+
+---
+
+## P0 — 阻塞性（不做就没法继续）
+
+### P0-1 权限底座去 ADB 依赖 ✅
+
+**问题**：`C11Privilege` 的 `Sh.run()` 默认走 ADB shell，形成循环依赖：
+```
+底座要权限 → 要 ADB → 要用户点授权 → 用户嫌烦
+```
+
+**违反**：`ARCHITECTURE.md` 原则 4「能力自足」
+
+**目标**：底座主力通道用 leapmotor 域（通道1/2/3），ADB 仅兜底
+
+**方案**：
+1. 引入 `ExecChannel` 抽象层，按优先级选择通道
+2. 优先级：BridgeServer(通道3) → leapmotor Binder(通道1) → ADB(通道4) → 本地(兜底)
+3. 返回值加 `channel` 字段，让调用方知道用的哪条
+
+**依赖**：P0-3（通道3需先打通）
+
+**验收**：断网/未授权 ADB 时，底座的核心 API 仍可用
+
+---
+
+### P0-2 实现 `/api/exec` 通用命令执行 ✅
+
+**问题**：底座现在没有通用命令执行接口，C11Media 拿不到它需要的 6 条命令能力
+
+**目标**：在 `PROTOCOL.md` 定义的格式实现 `/api/exec`
+
+**要求**：
+- 不做命令白名单（用户决定对第三方开放完整权限）
+- 记录审计日志（谁调了什么、耗时、结果）
+- 危险命令标记 `dangerous: true`
+- 返回 `channel` 字段
+
+**依赖**：P0-1（通道选择逻辑）
+
+---
+
+### P0-3 打通通道3（BridgeServer / leapmotor_service）❌ 已判定不可行
+
+**结论（2026-12-12 sepolicy 实测）**：此方案被 SELinux 硬限制堵死，**不再尝试**。
+
+```
+/system/bin/app_process64 → u:object_r:zygote_exec:s0
+sepolicy 只给 leapmotor 对 system_file 的 execute_no_trans
+⇒ leapmotor 无权限执行 app_process
+⇒ bridge.dex 方案不可行
+```
+
+**已完成的部分**（有独立价值，保留）：
+- ✅ IpSec SPI/socket/transform（含 `setIpv4Encapsulation`）
+- ✅ dfx 页缓存写全套（TLS 修正、无锁、段内落点、hook 目标修正）
+- ✅ **秒级触发 + shellcode 执行**（见 P0-5）
+
+**废弃**：EXEC Binder 通道、BridgeServer 服务注册。
+
+---
+
+### P0-4 上机验证无锁版 shellcode ✅
+
+2026-12-12 已验证通过。详见报告 83-290。
+
+---
+
+### P0-6 完整 root（★ 核心：找一个合适的 syscall）🔴
+
+**目标**：从受限 root（leapmotor 域 uid=0）升级为内核级完整 root。
+
+**★★★ 第三方关键提示（2026-12-12）**：
+> "从始至终，都是差一个合适的 syscall"
+
+**准确含义**（报告 96）：
+```
+DF 页缓存写 → 任意页缓存写原语
+→ 缺一个 syscall，把【页缓存可控数据】放到【内核栈关键位置】
+→ 才能改写 cred / selinux_enforcing → 完整 root
+
+第三方原话（报告 171）："pselect6 等栈覆盖 syscall 在零跑内核失效"
+⇒ GhostLock 的 pselect6 路线卡住，需要找替代 syscall
+```
+
+**已排除**：
+- ❌ insmod：`CONFIG_MODULE_SIG_FORCE=y`（kernel_la_ikconfig.txt）
+- ❌ QEMU 验证：`-M virt` 平台不对，无 QNX/高通环境，验证无意义
+- ❌ 重新扫内核找原语：报告 02 教训（凭空扫 rt_sigreturn 方向错了）
+
+**已有资产（全部验证可靠）**：
+- ✅ kernel.elf（真实车机内核 4.14.156-perf，28MB）
+- ✅ target.h 偏移 51/51 匹配 kernel.elf（报告 04）
+- ✅ 完整 GhostLock PoC + preload_c11_clean.so（C11 适配）
+- ✅ 开源 4.14 参照：ghostlock-aresin（ghostlock_ref/，24 文件）
+- ✅ DF 秒级通道可作执行平台（P0-5）
+
+**真正待做（离线分析）**：
+1. 查 INDEX + 第三方资料，列出【已验证失败】的 syscall 清单
+2. 反汇编 kernel.elf，找能把文件页数据拷到内核栈的 syscall
+3. 候选：recvmsg/sendmsg、rt_sigreturn、keyctl、sendmmsg...
+   （★ 必须先查历史，不能凭空扫——报告202教训）
+4. 判断标准：用户态数据来自文件映射页 + 栈上深度合适 + 4.14.156 未禁用
+5. 找到后再上机验证一次
+
+**详见**：报告 96, 295, 294, 203, 171
+
+---
+
+### P0-5 ★ 秒级 root 能力（已打通，待增强）🔵
+
+**现状（2026-12-12 实测）**：
+
+```
+触发 syncLog → shellcode 执行：< 1 秒（原 15 分钟，提升 900 倍）
+shellcode 在 leapmotor 域（uid=0）执行
+```
+
+**已验证能力**：
+| 能力 | 证据 |
+|---|---|
+| 写任意 exported_system_prop | `device_msg=SHELLCODE_RAN` |
+| 执行 toybox 178 个子命令 | `cp /sdcard/bridge.dex /sdcard/c11dex` 成功 |
+| 读 /sdcard | ✅ |
+| 写 /sdcard | ✅ |
+
+**sepolicy 判定（离线分析）**：
+| 方向 | 可行性 | 原因 |
+|---|---|---|
+| `runcon` 切域 | ❌ | leapmotor 无 `dyntransition` |
+| `chcon` 改标签 | ❌ | 只对 device relabel，sdcardfs 不行 |
+| `mount` | ❌ | 无 filesystem 权限 |
+| **`sh -c`** | ✅ **可执行** | `shell_exec` 有 `execute_no_trans` |
+
+**★ 下次上机第一优先（离线已备好）**：
+```
+测试 sh -c 执行任意命令：
+  用 dfx_sh_sdcard.bin（已备份在 _private/dfx_backup/）
+  脚本：id > /sdcard/c11whoami.txt; setprop persist.sys.vendor.device_msg SH_OK
+  验证：/sdcard/c11whoami.txt 出现且含 uid=0
+```
+之前 `sh -c` 失败的根因是**重定向到 /data/local/tmp 无写权限**，不是 sh 不可执行。
+
+**执行流程（约 10 秒）**：
+```bash
+curl ".../api/df-run"                        # 打 hook
+curl ".../api/logserver?op=close"            # 停旧进程
+curl ".../api/logserver?op=open"             # ★ 新进程才加载 hook 后的库
+curl ".../api/leap-bridge?sync=system_log_service"   # 触发（<1秒）
+```
+
+**成功标志**：`leapmotor_service` 出现
+
+**失败排查**：
+- `exit=139` → dfx 二进制不对（应为 2,238,896 B）
+- `bind failed` → 端口冲突
+- 无输出 → 检查 shellcode 变体
+
+---
+
+## P1 — 核心功能
+
+### P1-1 C11Media 重建 ✅
+
+**来源**：`C11方控增强-v1.8.apk`（`com.c11.wheelbridge`）反编译产物
+
+**实测规模**：55 个 smali，约 270KB
+- `NLService` 48KB（通知监听）
+- `BridgeService` 26KB（方控桥接）
+- `PlayerStarter` 28KB（播放器启动）
+- `MediaOverlay` 13KB（悬浮显示）
+- `Prefs` 27KB、`AdbClient` 26KB、`MainActivity` 18KB、`AudioInfo` 12KB
+
+**关键发现**：Shizuku 只出现在 `Shell`(8处) 和 `MainActivity`(6处)
+
+**分阶段**：
+
+| 阶段 | 内容 | 工作量 |
+|---|---|---|
+| 1 | 搬迁 5 个零依赖类（NLService/BridgeService/PlayerStarter/MediaOverlay/Prefs），改包名 | 0.5 天 |
+| 2 | 重写 `Shell.run()` → 走 `/api/exec` | 0.5 天 |
+| 3 | 重写 `MainActivity`（删 Shizuku UI）| 0.5 天 |
+| 4 | 用我们的 `AdbClient` 替换它的（我们修了 4 个根因）| 0.5 天 |
+| 5 | 删 40 个 Shizuku 类 | 0.2 天 |
+
+**依赖**：P0-2（需要 `/api/exec`）
+
+---
+
+### P1-2 C11Dvr 基础对接 ✅（取帧待上机）
+
+**现状**：28 个 Java 类已复制，包名还是 `com.c11.cartool`
+
+**待做**：
+1. 改包名 → `com.c11.dvr`
+2. 对接 C11Privilege（取帧需要 HAB 权限）
+3. 补 jniLibs（3 个相机 so）
+4. **第三人称视角**（需 lp_around 权限，依赖通道3）
+5. 上机验证
+
+**依赖**：P0-3（第三人称需权限桥）
+
+---
+
+### P1-3 ADB 客户端（可选通道，已修 4 根因）🟡
+
+**现状**：修了四个根因，最后一个（SHA1 ASN.1 头）待上机验证
+
+**四个根因**：
+| # | 根因 | 状态 |
+|---|---|---|
+| 1 | `ClassCastException`（私钥强转）| ✅ |
+| 2 | 认证状态机单步 | ✅ |
+| 3 | 公钥 payload 格式 | ✅ |
+| 4 | 签名缺 SHA1 ASN.1 头 | ✅ 待验证 |
+
+**定位**：不是底座主力通道（见 P0-1），仅作调试/PC 工具用
+
+**若仍未解决**：对比 `DevOculus-Meta-Quest/AdbLib-Google-PlatformTools`
+
+---
+
+### P1-4 修复 C11Media NLService.scanSessions() 🟡
+
+**发现（2026-12-12 上机，报告 98）**：
+```
+C11WHEEL: update fail: java.lang.UnsupportedOperationException:
+Method not decompiled: com.c11.media.NLService.scanSessions(Context):Scan
+```
+
+**原因**：jadx 反编译失败，Java 里是抛异常占位；原 smali 有完整实现：
+`_private/fangkong_ref/decomp/smali/com/c11/wheelbridge/NLService.smali` L693。
+
+**待做**：从 smali 手工还原 `scanSessions()`，返回 `Scan` 对象（hasPlaying/playingPkg/hasAny/anyPkg）。
+
+**已验证的其他部分**：
+- ✅ C11Media 装/启动成功
+- ✅ Shell 对接底座成功（`exec[priv]` 日志证明）
+- ✅ 通知监听绑定成功（用 `cmd notification allow_listener`）
+
+---
+
+### P1-5 C11Dvr native so 路径 🟡
+
+**发现（2026-12-12 上机）**：
+```
+run-as com.c11.dvr ls lib/arm64/ → No such file
+日志只有 CamTest: dumpFrameCount 0，未触发 QCarCamJni probe
+```
+
+**原因**：shellinstall 安装 APK 时不解压 `lib/arm64-v8a/`（已知限制）。
+
+**待做**：把 3 个相机 so 放 assets 运行时释放，或单独 push 到私有目录。
+
+---
+
+## P2 — 重要
+
+### P2-1 鉴权（开放模式，已按用户决策实现）✅
+
+**当前**：`?t=c11debug` 硬编码
+
+**用户决定**：对第三方开放完整权限，重点不是拦截而是审计
+
+**方案候选**：
+- A. Unix Domain Socket + `SO_PEERCRED`
+- B. HTTP + 审计日志
+- C. 强 token（每次启动随机）
+
+**依赖**：P0-1
+
+---
+
+### P2-2 HAB App 内直连（Dvr 取帧优化）🟡
+
+**现状**：`run-as` + 外部进程 `xp_capture`（4路25FPS 已验证）
+
+**目标**：App 内 JNI 直接调 `libais_client.so`
+
+**卡点**：linker namespace
+```
+dlopen 外部 .so → "not accessible for namespace classloader-namespace"
+```
+
+**已做修复**（待验证）：
+- `qcarcam_init_cfg_t cfg = {.v=0x40001, .mm_id=0x406}`（实测 v=0x40001 才成功）
+- `dlopen` 用裸库名（走 classloader-namespace）
+- 三个 so 放 jniLibs
+
+**验证**：调 `/api/qccam-probe` 看 `initializeRet` 是否变 0
+
+**★ 性能说明**：HAB 零拷贝（`habmm_export/import + mmap`），性能几乎无影响。当前开销在"进程间"，不在 HAB 本身。
+
+---
+
+## P3 — 优化 / 长期
+
+### P3-1 主 App 重构 🟡
+
+**用户要求**：重构新程序，复用原代码，架构清晰
+
+**现状**：C11CarTool 是复制粘贴原工程，不是重构
+
+**目标**：按模块拆分
+```
+ui/        仪表盘、页面
+control/   车控
+diagnose/  诊断
+car3d/     3D 车模
+```
+
+**优先级**：后期进行（用户明确）
+
+---
+
+### P3-2 文档体系 ✅
+
+- [x] `docs/README.md`
+- [x] `docs/ARCHITECTURE.md`
+- [x] `docs/SPEC-PRIVILEGE.md`
+- [x] `docs/PROTOCOL.md`
+- [x] `docs/WORKFLOW.md`
+- [x] `docs/BACKLOG.md`
+- [ ] `docs/PROPOSALS/README.md`
+- [ ] 各应用 README 对齐规范
+
+---
+
+## 已完成（近期）
+
+| 日期 | 内容 |
+|---|---|
+| 2026-12-11 | 四应用独立部署 |
+| 2026-12-11 | 权限桥三服务打通 |
+| 2026-12-11 | IpSec SPI/socket/transform 全通 |
+| 2026-12-11 | 页缓存写成功 + hook armed |
+| 2026-12-11 | 熔断机制（5 层防御，7 场景验证）|
+| 2026-12-11 | dfx 纯静态编译（修 SIGSEGV）|
+| 2026-12-11 | 无锁版 shellcode |
+| 2026-12-11 | ADB 第四根因（SHA1 ASN.1 头）|
+| 2026-12-11 | 规范体系建立（docs/）|
+
+---
+
+## 任务统计
+
+| 优先级 | 总数 | 完成 | 进行中 | 阻塞 | 待做 |
+|---|---|---|---|---|---|
+| P0 | 4 | 0 | 0 | 2 | 2 |
+| P1 | 3 | 0 | 0 | 0 | 3 |
+| P2 | 2 | 0 | 0 | 0 | 2 |
+| P3 | 2 | 1 | 0 | 0 | 1 |
+
+---
+
+## 变更历史
+
+| 日期 | 变更 |
+|---|---|
+| 2026-12-11 | 初版：P0-P3 共 11 个任务 |
