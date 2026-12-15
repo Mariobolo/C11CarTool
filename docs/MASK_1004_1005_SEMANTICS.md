@@ -187,3 +187,44 @@ curl '.../api/someip?native=1&app=hab_icu_pub&event=21400&service=36931&instance
 | `someip.json` | /vendor/etc/vsomeip/someip.json（2 个 services: 0x8011/0x8012、0x1062/0x5062） |
 | 让位标志 | QNX `[base+0x0b00]`，由 handleSwitchPpsMsg 写 |
 | 屏幕不显示 | CAN BCM 21400 (0x5398) → setBackLight / setfaceRecognize / 清仪表状态 |
+
+---
+
+## 六、v1.1.0 新增：`/api/someip?meditation4=` 快捷入口
+
+```bash
+curl 'http://127.0.0.1:8092/api/someip?meditation4=1'   # 1004=1 让位（Kanzi 停重绘）
+curl 'http://127.0.0.1:8092/api/someip?meditation4=0'   # 1004=0 恢复重绘
+# → {"success":true,"mode":"meditation_pub","event":1004,"value":"1",
+#    "service":36935,"instance":36936,"group":37168,"yield":true}
+```
+
+与 `meditation=`（1005）同一通道，只是 event 换成 1004。
+
+### 关于 21400 的最终结论（已上机验证失败）
+
+用 `hab_icu_pub` 发 36931/36932/17424 的 21400 → vsomeip **拒绝了 offer**：
+
+```
+OFFER(9043): [9043.9044:0.0] is now pending. Waiting for pong from application: 010a
+OFFER(9043): [9043.9044:0.0] was rejected as application: 010a is still alive
+```
+
+`0x010a` 是 `lp_habGw` 的真实 app id —— **36931 的发布权已被 lp_habGw 占着**。
+Android 侧无法用 SOME/IP 抢这个服务的 offer。
+
+**结论：21400 是 QNX 侧 CAN2 帧（`switch` 进程 `App_Can2Data_Bcm_Handle` 处理），
+不是 Android 能通过 SOME/IP 发的信号。** 它由 CAN BCM 总线送进 ICU。
+`libsocketcan.so` 只存在于 QNX 侧（Android 上没有 can 接口、没有 socketcan 库）。
+`CtrlService` 里对 21400 的订阅是【ICU → Android 的通知方向】（收到后关媒体播放），
+不是 Android → ICU。
+
+**因此「让位 + 关背光」两条通道里，Android 能做的只有 SOME/IP 让位（1004/1005）。
+关背光 21400 需要 CAN 帧通道，目前未打通。**
+
+### 本次操作记录
+
+- 2026-12-15 08:44：`hab_icu_pub` 发 21400 `hex:01000000`（小端 int 1）→ 屏幕无变化
+- 2026-12-15 08:48：`hab_icu_pub` offer 36931 → vsomeip 拒绝（被 0x010a 占用）
+- 2026-12-15 08:50：`meditation4=1` → success，`yield:true`
+- 2026-12-15 08:51：`meditation4=0` → success，屏幕 `mScreenState=ON`（已恢复）

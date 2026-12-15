@@ -1160,6 +1160,44 @@ public final class PrivilegeWebServer {
                         + ",\"log\":\"" + esc(mlog == null ? "" : (mlog.length() > 500 ? mlog.substring(mlog.length() - 500) : mlog)) + "\"}";
             }
 
+            /*
+             * ★★★★★ [v1.1.0] 1004 = 「让位」（QNX handleSwitchPpsMsg 置 [base+0xb00]=1，
+             *   checkLcdShow() 直接 return → Kanzi 停重绘 → 仪表冻帧）。
+             *
+             * QNX 反汇编（2026-12-15 确认）：
+             *   handleSwitchPpsMsg(svc, evt, data, len) @ 0x39940
+             *     svc == 0x9047 或 0x9031；evt - 0x3ec ≤ 1（即 1004/1005 都行）
+             *     data[0]=='0'/'1' → [base+0xb00] = 1 → 让位；= 0 → 恢复
+             *
+             * 与 1005 一样必须用 meditation_pub 身份 offer 36935/36936（lp_habGw 订阅）。
+             * 1005(meditation=) 和 1004(meditation4=) 是同一条 channel 的两个 event。
+             *
+             * 用法：
+             *   /api/someip?meditation4=1   → 让位（Kanzi 停重绘）
+             *   /api/someip?meditation4=0   → 恢复重绘
+             */
+            String med4S = param(path, "meditation4");
+            if (med4S != null) {
+                String mv4 = "0".equals(med4S) ? "0" : "1";
+                String mcmd4 = "am force-stop com.leapmotor.meditation ; "
+                        + "mkdir -p /dev/leaplibs ; "
+                        + "ln -sf /system/lib64/libc++.so /dev/leaplibs/libc++_shared.so ; "
+                        + "cp -f /sdcard/.c/pubinit /dev/pubinit ; "
+                        + "chmod 755 /dev/pubinit ; "
+                        + "rm -f /sdcard/.c/pubinit.log ; "
+                        + "LD_LIBRARY_PATH=/dev/leaplibs:/system/lib64:/vendor/lib64 "
+                        + "/dev/pubinit meditation_pub 36935 36936 37168 1004 " + mv4;
+                new java.io.File("/sdcard/.c/pubinit.log").delete();
+                Sh.Result mr4 = Sh.run(mcmd4, 120000);
+                String mlog4 = Sh.readTextFile("/sdcard/.c/pubinit.log");
+                boolean mok4 = mlog4 != null && mlog4.contains("notify returned");
+                return "{\"success\":" + mok4
+                        + ",\"mode\":\"meditation_pub\",\"event\":1004,\"value\":\"" + mv4 + "\""
+                        + ",\"service\":36935,\"instance\":36936,\"group\":37168"
+                        + ",\"yield\":" + ("1".equals(mv4) ? "true" : "false")
+                        + ",\"log\":\"" + esc(mlog4 == null ? "" : (mlog4.length() > 500 ? mlog4.substring(mlog4.length() - 500) : mlog4)) + "\"}";
+            }
+
             // ---- 发布（publish）—— 完全通用的 SOME/IP 发送 ----
             String evtS = param(path, "event");        // eventId（必填）
             String svcS = param(path, "service");      // serviceId（必填）
