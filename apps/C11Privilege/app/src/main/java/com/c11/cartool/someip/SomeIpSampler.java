@@ -137,15 +137,24 @@ public final class SomeIpSampler {
                 Log.w(TAG, "无法创建 " + DIR);
             }
 
-            // 2. 如果 /dev/c11sub 已存在且大小对，跳过
+            // [2026-12-16] 用 assets 里的实际大小做版本判断（之前只判断"存在"，
+            // 导致更新 assets 后旧 c11sub 不会被替换）。
+            long assetSize = -1;
+            try {
+                InputStream ais = ctx.getAssets().open("someip/c11sub");
+                assetSize = ais.available();
+                ais.close();
+            } catch (Throwable ignored) { }
+
+            // 2. 如果 /dev/c11sub 已存在且大小与资产一致，跳过
             File bin = new File(BIN);
-            if (bin.exists() && bin.length() > 100000) {
+            if (assetSize > 0 && bin.exists() && bin.length() == assetSize) {
                 return true;
             }
 
-            // 3. 先从 assets 解压到 sdcard（Java IO 可靠）
+            // 3. 先从 assets 解压到 sdcard（Java IO 可靠）；大小不一致则重新解压
             File tmp = new File(DIR + "/c11sub.bin");
-            if (!tmp.exists() || tmp.length() < 100000) {
+            if (assetSize <= 0 || !tmp.exists() || tmp.length() != assetSize) {
                 InputStream is = ctx.getAssets().open("someip/c11sub");
                 FileOutputStream fos = new FileOutputStream(tmp);
                 byte[] buf = new byte[65536];
@@ -286,11 +295,14 @@ public final class SomeIpSampler {
         Log.i(TAG, "执行: " + cmd);
         // 走 Sh.run → pump 通道（leapmotor 域）
         Sh.Result r = Sh.run(cmd.toString(), (seconds + 40) * 1000L);
-        Log.i(TAG, "完成: exit=" + r.exit + " channel=" + r.channel);
+        // [2026-12-16] 诊断增强：原来只记 exit/channel，失败时看不到 c11sub 的 stderr
+        Log.i(TAG, "完成: exit=" + r.exit + " channel=" + r.channel
+                + " out=" + textLimit(r.out, 400) + " err=" + textLimit(r.err, 400));
 
         String content = Sh.readTextFile(outFile);
         if (content == null || content.isEmpty()) {
-            Log.w(TAG, "无输出");
+            Log.w(TAG, "无输出 outFile=" + outFile
+                    + " exit=" + r.exit + " err=" + textLimit(r.err, 300));
             return null;
         }
         return parse(content);

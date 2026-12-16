@@ -1,8 +1,26 @@
 # C11Privilege 能力档案（v1.2.0）
 
-> 2026-12-15 · 2023 款零跑 C11（msmnile_gvmq / Android 9 / API 28 / SELinux Enforcing）
+> 2026-12-15 · 2026-12-16 实测更新 · 2023 款零跑 C11（msmnile_gvmq / Android 9 / API 28 / SELinux Enforcing）
 > 本文档回答：**「现在这套权限到底能做到什么、做不到什么、怎么用」**
 > 实现原理另见 `IMPLEMENTATION_PRINCIPLES.md`
+
+---
+
+## ★ 2026-12-16 实测状态更新（最新，以此为准）
+
+| 项 | 2026-12-16 实测结果 |
+|---|---|
+| `/api/exec?cmd=id` | ✅ **成功**：`uid=0(root) … context=u:r:leapmotor:s0`，channel=pump，**约 20 秒/次**（实测 19961ms / 20040ms 两次连续成功；曾出现一次失败，**通但不稳**） |
+| `/api/state?source=settings` | ✅ 22 项可读（gear_level=3、C11_MUSIC=21 等） |
+| `/api/vehicle?get=vin` | ✅ ok |
+| `/api/wheel` | ✅ 12 键 + 3 模式（但 handle() 只有 `?test=` 手动触发，**无真实事件源**） |
+| `/api/state`（无 source，turn/speed/gear/steering） | ❌ 40s 返回空值。根因：`/dev/c11sub` 的 **TLS 段对齐 8，ARM64 bionic 要求 ≥64**，一执行就被拒。**已修**：assets 换成 `p_align=0x40` 的 c11sub_c_fix（APK 09:40 版），**待上机验证** |
+| `/api/state?source=someip` | count=0，SdSubscriber running=true 但 received=0（未收到事件） |
+| `/api/grant` | ❌ 走 adb-forced 通道失败（adb available=false）；与当前无 ADB 授权一致 |
+| 开机自启 | ⚠️ **熔断 `fused=true`**（reason=abnormal_reboot，12-14 10:04 留下）→ BootOnceReceiver 被拦截，底座**开机不自启**。手动 `am start -n com.c11.privilege/com.c11.cartool.MainActivity` 可拉起（8092 恢复） |
+| 主动接口（推送/订阅） | ❌ 仍缺失：无 webhook/SSE/WebSocket/长轮询/事件订阅端点（见 BACKLOG 主动接口章节） |
+
+> 注：2026-12-15 的 /api/exec "一成一败"不稳定 → 12-16 连续两次成功；仍建议调用方按 20-30s 超时设计、失败重试一次。
 
 ---
 
@@ -15,8 +33,8 @@
 | 类别 | 能力 |
 |---|---|
 | ✅ 可用 | 发 SOME/IP（1004/1005 让位/撤遮罩、任意事件）、氛围灯、车辆信号 22 项、日程 token、命令执行、部分车机系统 SDK |
-| ⚠️ 可用但有前提 | 整次调用 ~30 秒（含重建进程）；DF 触发本身 **< 1 秒**；需要保持底座前台存活 |
-| ❌ 不可用 | 关背光（CAN 21400）、常驻进程、SOME/IP 订阅收数据、转向灯等 Settings.Global 之外的信号 |
+| ⚠️ 可用但有前提 | 整次调用 ~30 秒（含重建进程）；DF 触发本身 **< 1 秒**；需要保持底座前台存活；**熔断 fused=true 时开机不自启（需手动 am start）** |
+| ❌ 不可用 | 关背光（CAN 21400）、常驻进程、转向灯等 Settings.Global 之外的信号（**SOME/IP 订阅收数据：c11sub TLS 对齐已修、待上机验证**）|
 
 ---
 
@@ -159,11 +177,12 @@ token = "c11" + hex(h ^ h2)[2:14]
 | 做不到 | 原因 |
 |---|---|
 | **关背光（CAN 21400）** | QNX 侧 CAN2 帧，Android 无 can 接口/socketcan 库；36931 的 offer 被 lp_habGw 占着 |
-| **SOME/IP 订阅收数据** | `leapfinal` 能 init/subscribe，但进程约 1 秒被清掉，来不及收数据 |
+| **SOME/IP 订阅收数据** | 历史：`leapfinal` 能 init/subscribe，但进程约 1 秒被清掉。**2026-12-16：c11sub TLS 对齐已修（APK 09:40），待上机验证 `/api/state?what=`** |
 | **常驻进程** | 命令泵单次 ~30 秒；setsid / 双 fork / ppid=1 / execve 替换曾全试过，1 秒被清 |
-| **转向灯 9106/9107 等** | 不在 Settings.Global 里；要 SOME/IP 订阅才能拿到（同上）|
+| **转向灯 9106/9107 等** | 不在 Settings.Global 里；要 SOME/IP 订阅才能拿到（c11sub 对齐已修，待上机）|
 | **改系统分区 / 关 SELinux** | 红线，不做 |
-| **开机自启执行 DF** | 不做 |
+| **开机自启执行 DF** | 不做（且当前熔断 fused=true，开机不自启） |
+| **主动推送/事件订阅接口** | 未实现（无 SSE/WebSocket/webhook/长轮询；`/api/wheel` 无真实事件源）|
 
 ### 已验证的「看起来能行、实际不行」
 

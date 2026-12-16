@@ -1,7 +1,8 @@
 # C11Suite 接口协议规范
 
-> 版本 v1.0 · 2026-12-11
+> 版本 v1.1 · 2026-12-16（v1.0 初版 2026-12-11）
 > **本文定义所有接口的格式、鉴权、错误码。加/改 API 必读。**
+> 2026-12-16 更新：补全实际路由（state/wheel/record/vehicle/someip/grant/adb-tn）、修正 `/api/exec` 标题、补 16 日实测与熔断/自启状态。
 
 ---
 
@@ -206,31 +207,94 @@ GET /api/fuse?t=<token>[&reset=1]
 }
 ```
 
-### 3.7 `/api/exec` — 通用命令执行（待实现）
+### 3.7 `/api/exec` — 通用命令执行 ✅
 
 ```
 GET /api/exec?t=<token>&cmd=<urlencoded>&timeout=10000[&adb=1]
 ```
 
-**响应**：
+**响应（2026-12-16 实测）**：
 ```json
-{
-  "success": true,
-  "exit": 0,
-  "out": "...",
-  "err": "",
-  "durationMs": 245,
-  "channel": "binder|adb|local"
-}
+{"success":true,"dangerous":false,"exit":0,
+ "out":"uid=0(root) gid=0(root) groups=0(root) context=u:r:leapmotor:s0 ",
+ "err":"","durationMs":19961,"timeout":false,"channel":"pump","ok":true}
 ```
 
-**★ 状态**：✅ 已实现（v0.6.0）。
+**★ 状态**：✅ 已实现，**2026-12-16 实测成功**（连续两次：19961ms / 20040ms，exit=0，uid=0 leapmotor，channel=pump）。
+**⚠️ 注意**：约 20 秒/次（命令泵流程：close→hook→open→trigger→syncLog），**不能当实时短接口用**；
+调用方需按 20–30s 超时设计，失败可重试一次。曾出现一次失败（"pump: 无输出"），**通但不稳**。
 
 **★ 设计要点**：
-- 返回 `channel` 字段，让调用方知道用的是哪条通道
+- 返回 `channel` 字段（pump / local / adb / bridge），让调用方知道用的是哪条通道
 - 不做命令白名单（第三方需要完整权限）
 - 但记录审计日志
 - 危险命令（reboot/格式化/rm -rf）标记 `dangerous: true` 并记警告
+
+### 3.8 `/api/state` — 车辆动态状态 / 氛围灯 / Settings 22 项
+
+```
+GET /api/state?what=turn|speed|gear|steering[&refresh=1]   # 无 source：SOME/IP 采样（4s 采样+2s 缓存）
+GET /api/state?source=settings[&what=<key>]                # Settings.Global 22 项（零权限，实测可用）
+GET /api/state?source=someip[&what=<evt>]                  # 读 SdCache（SOME/IP-SD 订阅缓存）
+GET /api/state?light=r,g,b[,a]                             # 氛围灯
+```
+- `what=turn|speed|gear|steering` 走 `SomeIpSampler.sampleAny`（c11sub）。**2026-12-16：c11sub TLS 对齐已修、待上机验证**；此前 40s 返回空。
+- `source=settings` 返回 `{"success":true,"source":"Settings.Global","count":22,"values":{...}}`（gear_level / redlight_state / C11_MUSIC 等）。
+- `source=someip` 返回 `{"count":0,"values":{},"sub":{"running":true,"received":0,...}}`（实测 count=0，未收到事件）。
+
+### 3.9 `/api/wheel` — 方控按键（12 键 / 三种模式）
+
+```
+GET /api/wheel[?mode=pass|forward|custom][&target=<pkg>]
+GET /api/wheel?key=<evt>&action=<action>     # 注册映射
+GET /api/wheel?test=<evt>                    # 模拟触发（调试）
+GET /api/wheel?clear=1
+```
+**⚠️ 注意**：`handle()` 目前只有 `?test=` 手动触发会调；**无真实事件源订阅回调**（方控真实链路见 `docs` 主题 04）。
+
+### 3.10 `/api/vehicle` — 车辆静态信息（SystemSdkBridge）
+
+```
+GET /api/vehicle?get=vin|model|location|address
+GET /api/vehicle?set=location|address&val=<value>
+```
+（2026-12-16 实测 `get=vin` ok）
+
+### 3.11 `/api/record` — 录像生命周期（水位/清理/标记，配合 C11Dvr）
+
+```
+GET /api/record [&dir=][&high=][&low=][&canrecord=1][&clean=1][&mark=<clip>&keep=1|0][&del=<clip>&force=1][&clips=50]
+```
+
+### 3.12 `/api/someip` — SOME/IP 发布/采样/常驻
+
+```
+GET /api/someip?native=1&app=<appName>&event=<evt>&service=<svc>&instance=<inst>&group=<grp>&value=<v>[&prestop=<pkg>]
+GET /api/someip?what=<采样模式>&seconds=<n>
+```
+- 通用发送（含 1004/1005 让位/撤遮罩）：整次 ~30s，触发本身 <1s。
+- 2026-12-16：`/api/someip` 发送未在本轮上机验证（12-15 已验证）。
+
+### 3.13 `/api/grant` — 能力授权
+
+```
+GET /api/grant?pkg=<pkg>&what=nl,overlay,secure
+```
+**2026-12-16 实测**：走 `adb-forced` 通道失败（`okCount:0/3`，adb 通道 available=false）——与当前无 ADB 授权一致。需 root/ADB 可用时才有意义。
+
+### 3.14 `/api/adb-tn` — 内置 ADB 通道（实验）
+
+```
+GET /api/adb-tn?op=connect|disconnect|exec&...
+```
+非主力通道；2026-12-16 `/api/info` 显示 `adb available=false`。
+
+### 3.15 熔断与自启状态（重要，2026-12-16 实测）
+
+- `GET /api/fuse` → 2026-12-16 实测：`{"success":true,"status":"fused=true reason=abnormal_reboot bootmark=BOOTING fast_reboots=1 executed=true succeeded=false","canRun":false,"reason":"fused(abnormal_reboot)"}`
+- **熔断 fused=true 时 BootOnceReceiver 被拦截 → 底座开机不自启**。
+- 手动拉起：`am start -n com.c11.privilege/com.c11.cartool.MainActivity` → 8092 恢复。
+- `fused` 为 12-14 10:04 留下；reset 需 `/api/fuse?reset=1`（本轮未做）。
 
 ---
 
@@ -319,3 +383,4 @@ curl "http://127.0.0.1:8092/api/df-run?t=c11debug"          # 再实跑
 | 日期 | 版本 | 变更 |
 |---|---|---|
 | 2026-12-11 | v1.0 | 初版：通用约定、鉴权、六个 API、Binder 接口、错误码 |
+| 2026-12-16 | v1.1 | 补全实际路由（state/wheel/record/vehicle/someip/grant/adb-tn）；修正 `/api/exec` "待实现"标题→✅实测成功；补 12-16 实测（exec 20s、settings 22项、fused 熔断、c11sub 对齐已修待验）；补 §3.15 熔断与自启状态 |

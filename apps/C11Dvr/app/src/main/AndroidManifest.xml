@@ -20,6 +20,7 @@
         android:allowBackup="false"
         android:label="C11 行车记录"
         android:supportsRtl="false"
+        android:extractNativeLibs="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
         <!-- ★ 开机自启：自动启动哨兵 -->
