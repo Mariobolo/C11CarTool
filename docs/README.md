@@ -37,6 +37,7 @@
 | [SOMEIP_DATA_FORMAT.md](SOMEIP_DATA_FORMAT.md) | SOME/IP 数据格式 | ✅ |
 | [MASK_1004_1005_SEMANTICS.md](MASK_1004_1005_SEMANTICS.md) | 1004/1005 让位/撤遮罩的反汇编级语义 | ✅ |
 | [CARTTOOL_BASE_MIGRATION_PLAN.md](CARTTOOL_BASE_MIGRATION_PLAN.md) | ★ C11CarTool 走底座改造方案（给执行模型的任务书，2026-12-16） | ✅ |
+| [ROADMAP_20261216.md](ROADMAP_20261216.md) | ★ 综合推进路线：零拷贝分级与收益、DVR/底座/CarTool 里程碑（2026-12-16） | ✅ |
 | PROPOSALS/ | 变更提案目录（尚未创建；需要时在 docs/ 下新建） | ⬜ |
 
 ---
