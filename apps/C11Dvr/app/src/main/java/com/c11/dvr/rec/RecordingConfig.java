@@ -52,6 +52,17 @@ public final class RecordingConfig {
         return f.format(new Date(startMs)) + "_" + String.format(Locale.US, "%03d", index) + ".mp4";
     }
 
+    /**
+     * [2026-12-16 A] 多路/单路统一命名：cam{inputId}_{yyyyMMdd_HHmmss}_{seq}.mp4
+     * <p>带摄像头前缀，多路同时录制时文件名天然区分；seq 递增保证唯一；
+     * 墙上时钟只用于命名，切段计时一律用帧的单调时间戳。</p>
+     */
+    public static String segmentName(int inputId, long startMs, int seq) {
+        SimpleDateFormat f = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US);
+        return "cam" + inputId + "_" + f.format(new Date(startMs))
+                + "_" + String.format(Locale.US, "%03d", seq) + ".mp4";
+    }
+
     /** 按码率估算某时长的大小（字节） */
     public static long estimateBytes(int bitrateBps, long durationMs) {
         return bitrateBps / 8 * durationMs / 1000;
@@ -88,6 +99,9 @@ public final class RecordingConfig {
         String n = segmentName(0L, 1);
         check("命名格式", n.matches("\\d{8}_\\d{6}_\\d{3}\\.mp4"));
         check("序号补零", n.endsWith("_001.mp4"));
+        // [2026-12-16 A] 带摄像头前缀的命名
+        String n2 = segmentName(2, 0L, 7);
+        check("cam前缀命名", n2.matches("cam2_\\d{8}_\\d{6}_007\\.mp4"));
 
         // 大小估算：8Mbps × 180s = 180,000,000 字节 ≈ 180 MB（十进制）≈ 171.7 MiB
         long est = segmentBytesDriving();
@@ -108,7 +122,7 @@ public final class RecordingConfig {
         check("刚满1h降帧", fpsFor(PARKED_AFTER_MS - 1) == FPS_DRIVING);
         check("未满3h仍录", !eventOnly(EVENT_ONLY_AFTER_MS - 1));
 
-        System.out.println("★ RecordingConfig 逻辑自测全部通过（10 项）");
+        System.out.println("★ RecordingConfig 逻辑自测全部通过（11 项）");
     }
 
     private static void check(String name, boolean ok) {

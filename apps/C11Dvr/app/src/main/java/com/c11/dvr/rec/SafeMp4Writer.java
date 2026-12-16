@@ -52,6 +52,10 @@ public final class SafeMp4Writer {
     private FileOutputStream out;
     private long writtenBytes = 0;
     private boolean closed = false;
+    /** [2026-12-16 A] 最近一次收尾真正落盘的文件（成品 .mp4 或隔离后的 .broken） */
+    private File lastFinalFile = null;
+    /** [2026-12-16 A] 最近一次收尾真正落盘的成品大小（字节）；非成品为 0 */
+    private long lastFinalSize = 0;
 
     /**
      * 构造写入器。目标成品为 {@code dir/baseName.mp4}，
@@ -101,6 +105,16 @@ public final class SafeMp4Writer {
         return writtenBytes;
     }
 
+    /** [2026-12-16 A] 最近一次收尾真正落盘的文件（可能是重名规避后的 _1 文件）；未落盘为 null */
+    public File lastFinalFile() {
+        return lastFinalFile;
+    }
+
+    /** [2026-12-16 A] 最近一次收尾真正落盘的成品字节数；失败/隔离为 0 */
+    public long lastFinalSize() {
+        return lastFinalSize;
+    }
+
     /**
      * 收尾：正常结束时调 flush + 关闭流，然后 rename。
      *
@@ -134,6 +148,8 @@ public final class SafeMp4Writer {
         // 1) 空文件/过小 → 直接删（无内容，谈不上损坏）
         if (size < MIN_VALID_BYTES) {
             tmpFile.delete();
+            lastFinalFile = null;
+            lastFinalSize = 0;
             return false;
         }
 
@@ -141,18 +157,24 @@ public final class SafeMp4Writer {
         if (!contentValid) {
             File broken = avoidCollision(new File(dir, baseName + SUFFIX_BROKEN));
             tmpFile.renameTo(broken);
+            lastFinalFile = broken;
+            lastFinalSize = 0;
             return false;
         }
 
         // 3) 正常 rename 成 .mp4
         File target = avoidCollision(targetFile());
         if (tmpFile.renameTo(target)) {
+            lastFinalFile = target;
+            lastFinalSize = target.length();
             return true;
         }
 
         // 4) rename 失败 → 隔离成 .broken（不冒充 mp4）
         File broken = avoidCollision(new File(dir, baseName + SUFFIX_BROKEN));
         tmpFile.renameTo(broken);
+        lastFinalFile = broken;
+        lastFinalSize = 0;
         return false;
     }
 
@@ -173,9 +195,13 @@ public final class SafeMp4Writer {
         if (tmpFile != null && tmpFile.exists()) {
             if (tmpFile.length() < MIN_VALID_BYTES) {
                 tmpFile.delete();
+                lastFinalFile = null;
+                lastFinalSize = 0;
             } else {
                 File broken = avoidCollision(new File(dir, baseName + SUFFIX_BROKEN));
                 tmpFile.renameTo(broken);
+                lastFinalFile = broken;
+                lastFinalSize = 0;
             }
         }
     }

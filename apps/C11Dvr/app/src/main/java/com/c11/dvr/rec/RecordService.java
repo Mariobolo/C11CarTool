@@ -8,23 +8,26 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 
 import java.io.File;
+import java.util.List;
 
 /**
- * 独立录像服务（[v0.3.47]）—— 基于自研实现，不依赖外部黑盒工具。
+ * 独立录像服务 —— 录制链路的唯一入口（[2026-12-16 A]）。
  *
- * <h3>完整链路（全部我们自己的代码，可控）</h3>
+ * <h3>完整链路（全部自己的代码，可控）</h3>
  * <pre>
- *   QCarCam JNI 取帧(4路)
- *     → RecordingController（状态机/分段/配额/运动检测）
- *     → MediaCodecFrameSink（UYVY→NV12 → H265 硬编码 → MP4）
+ *   QCarCam JNI 取帧
+ *     → RecordingController（每路 Channel / 单调时钟分段 / 历史重建）
+ *     → MediaCodecFrameSink（UYVY→NV12 → H265/H264 → IDR 处切段 → MP4）
  *     → SafeMp4Writer（.tmp → rename，断电保护）
- *     → PowerStateWatcher（ACC OFF 立即收尾）
+ *     → StorageJanitor（30s 周期清理 / 90% 唤醒门 / bounded trim / 孤儿清扫）
  * </pre>
  *
  * <h3>安全约束（用户明确）</h3>
@@ -32,15 +35,16 @@ import java.io.File;
  *   <li>★ 只【手动启动】，绝不写 init.rc / 绝不装开机自启（防循环重启）</li>
  *   <li>★ 不写系统分区，只写 app 外部私有目录 recordings/</li>
  *   <li>★ 不改 SELinux</li>
+ *   <li>★ 录像不以 ACC 作为停录条件（ignoreAcc 默认 true）</li>
  * </ul>
  *
  * <h3>用法</h3>
  * <pre>
- *   // 启动（从 UI 或 adb shell am start-service）
- *   ContextCompat.startForegroundService(ctx,
- *       new Intent(ctx, RecordService.class).setAction(ACTION_START));
+ *   // 启动（从 UI 或 adb shell am start-foreground-service）
+ *   am start-foreground-service -n com.c11.dvr/.rec.RecordService -a com.c11.dvr.rec.START
+ *       可选 extras: camera=0..3  fps=15|20|25|30  multiCam=true  segmentMs=毫秒(调试)
  *   // 停止
- *   ctx.stopService(new Intent(ctx, RecordService.class));
+ *   am start-foreground-service -n com.c11.dvr/.rec.RecordService -a com.c11.dvr.rec.STOP
  * </pre>
  */
 public final class RecordService extends Service {
@@ -48,18 +52,41 @@ public final class RecordService extends Service {
     private static final String TAG = "DvrSvc";
     public static final String ACTION_START = "com.c11.dvr.rec.START";
     public static final String ACTION_STOP  = "com.c11.dvr.rec.STOP";
+    /** 停止收尾有界等待预算（毫秒）：与 OverDrive shutdown hook 的 8s 一致 */
+    public static final long SHUTDOWN_BUDGET_MS = 8000L;
+    /** [B 阶段] native 多路句柄数组就绪后置 true；在那之前"四路全景"退回单路 LEFT */
+    private static final boolean NATIVE_MULTI_CAM_READY = false;
+    /** [2026-12-16 A] 供 UI 读取的录制状态快照（服务为唯一录制入口） */
+    public static volatile boolean sRunning = false;
 
     private RecordingController controller;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Handler powerHandler = new Handler(Looper.getMainLooper());
     private PowerStateWatcher powerWatcher;
     private volatile boolean running = false;
     private int currentCamera = RecordConfig.CAM_LEFT;
     private int fps = RecordConfig.FPS_DEFAULT;
-    /** [v0.3.49] 是否 4 路同时录制 */
+    private boolean cameraExplicit = false;
+    private boolean fpsExplicit = false;
     private boolean multiCam = false;
-    /** [2026-12-16 用户定调] 录像不涉及 ACC：默认忽略 AC 信号（camera_acc_sts=0 曾被当 OFF → 1 秒就停；
-     * 哨兵本来就是熄火录）。ignoreAcc 默认 true；保留字段便于以后重新设计。 */
+    private volatile long segmentOverrideMs = 0L;
+    /** [调试] Intent extra quotaLimitMb：指定配额上限(MB)用于上机验证清理路径；0=按设置比例 */
+    private volatile long debugQuotaLimitBytes = 0L;
+    /** [2026-12-16 用户定调] 录像不涉及 ACC：默认忽略 ACC 信号。 */
     private boolean ignoreAcc = true;
+    private volatile int quotaPercent = RecordingQuotaManager.DEFAULT_PERCENT;
+    private volatile File recDir;
+
+    // 存储清理
+    private final StorageJanitor janitor = new StorageJanitor();
+    private HandlerThread janitorThread;
+    private volatile Handler janitorHandler;
+
+    // 停止收尾
+    private final Object stopLock = new Object();
+    private volatile boolean stopping = false;
+    private volatile Thread stopThread = null;
+    private volatile boolean destroyed = false;
 
     private final Runnable powerPoll = new Runnable() {
         @Override public void run() {
@@ -70,21 +97,40 @@ public final class RecordService extends Service {
         }
     };
 
+    /** 周期清理：立即跑一次，若仍在录制则 30s 后再跑 */
+    private final Runnable janitorTick = new Runnable() {
+        @Override public void run() {
+            if (!running) return;
+            runJanitorOnce();
+            Handler h = janitorHandler;
+            if (h != null && running) h.postDelayed(this, StorageJanitor.CLEANUP_INTERVAL_MS);
+        }
+    };
+
+    /** 一次性清理（分段事件触发），不再续排 */
+    private final Runnable janitorOnce = new Runnable() {
+        @Override public void run() {
+            if (running) runJanitorOnce();
+        }
+    };
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_START : intent.getAction();
         if (ACTION_STOP.equals(action)) {
-            stopRecording();
-            stopSelf();
+            stopRecording(false);
             return START_NOT_STICKY;
         }
-        // 解析可选参数
         if (intent != null) {
+            cameraExplicit = intent.hasExtra("camera");
             int cam = intent.getIntExtra("camera", RecordConfig.CAM_LEFT);
-            int f = intent.getIntExtra("fps", RecordConfig.FPS_DEFAULT);
             if (cam >= 0 && cam <= 3) currentCamera = cam;
+            fpsExplicit = intent.hasExtra("fps");
+            int f = intent.getIntExtra("fps", RecordConfig.FPS_DEFAULT);
             if (RecordConfig.validFps(f)) fps = f;
             multiCam = intent.getBooleanExtra("multiCam", false);
-            ignoreAcc = intent.getBooleanExtra("ignoreAcc", true);   /* [2026-12-16] 默认不涉及 ACC */
+            ignoreAcc = intent.getBooleanExtra("ignoreAcc", true);
+            segmentOverrideMs = intent.getLongExtra("segmentMs", 0L);
+            debugQuotaLimitBytes = intent.getLongExtra("quotaLimitMb", 0L) * 1024L * 1024L;
         }
         startForeground(1001, buildNotification());
         startRecording();
@@ -98,6 +144,11 @@ public final class RecordService extends Service {
         controller.setListener(new RecordingController.Listener() {
             @Override public void onState(String state, String reason) {
                 Log.i(TAG, "state=" + state + " reason=" + reason);
+                // 分段开始/切换时顺带做一次配额预检（轻量，目录内文件数很少）
+                if (reason != null && reason.contains("分段") && running) {
+                    Handler h = janitorHandler;
+                    if (h != null) h.post(janitorOnce);
+                }
             }
             @Override public void onSegmentDone(String name, long bytes) {
                 Log.i(TAG, "segment done: " + name + " bytes=" + bytes);
@@ -107,11 +158,10 @@ public final class RecordService extends Service {
             }
         });
 
-        // 电源监听：ACC OFF 立即 stop（SafeMp4Writer finalize）
         powerWatcher = new PowerStateWatcher(new PowerStateWatcher.Listener() {
             @Override public void onAccOff() {
                 Log.w(TAG, "ACC OFF → 立即收尾录制");
-                stopRecording();
+                stopRecording(false);
             }
             @Override public void onAccOn() {
                 Log.i(TAG, "ACC ON");
@@ -120,66 +170,224 @@ public final class RecordService extends Service {
         controller.setPowerWatcher(powerWatcher);
     }
 
+    // ══════════════════════════════════════════════════════════
+    // 启动
+    // ══════════════════════════════════════════════════════════
+
     private void startRecording() {
-        if (running) return;
-        File recDir = new File(getExternalFilesDir(null), "recordings");
+        if (running || stopping) return;
+        sRunning = false;
+        recDir = new File(getExternalFilesDir(null), "recordings");
         if (!recDir.exists()) recDir.mkdirs();
-        // 启动前清理上次断电残留的 .tmp（SafeMp4Writer 断电保护）
-        SafeMp4Writer.sweepOrphans(recDir);
-        controller.refreshStorage(recDir);   // [2026-12-16] 补存储统计（之前 totalBytes=0 → 永远空间不足）
-        // [2026-12-16] 补状态机设置（原来只有 RecordingActivity 设过；RecordService 没设 → NO_DIR "请先选择保存目录"）
+
+        // 启动前：扫描旧成品重建历史 + 清残留孤儿
+        controller.refreshStorage(recDir);
+        controller.rebuildHistoryFromDir(recDir);
+        try { SafeMp4Writer.sweepOrphans(recDir); } catch (Throwable t) { Log.w(TAG, "sweepOrphans 异常: " + t); }
+
+        RecordingSettings rs = null;
         try {
-            RecordingSettings rs = new RecordingStore(this).load();
-            controller.stateMachine().setDirSelected(true);
-            controller.stateMachine().setQuotaPercent(rs.quotaPercent());
+            rs = new RecordingStore(this).load();
         } catch (Throwable t) {
-            controller.stateMachine().setDirSelected(true);
-            android.util.Log.w(TAG, "读取录制设置失败，用默认配额: " + t);
+            Log.w(TAG, "读取录制设置失败，用默认: " + t);
+        }
+        controller.stateMachine().setDirSelected(true);
+        quotaPercent = rs != null ? rs.quotaPercent() : RecordingQuotaManager.DEFAULT_PERCENT;
+        controller.stateMachine().setQuotaPercent(quotaPercent);
+
+        // 运行时参数：分段/帧率/码率 从设置读取（旧实现这些 UI 设置只存不用）
+        long segMs = rs != null ? rs.segmentMs() : RecordingConfig.SEGMENT_MS;
+        if (segmentOverrideMs >= 10_000L) segMs = segmentOverrideMs;
+        int useFps;
+        if (fpsExplicit) {
+            useFps = fps;
+        } else if (rs != null) {
+            useFps = RecordingSettings.FPS_VALUES[idx(rs.fpsIdx(), RecordingSettings.FPS_VALUES.length)];
+        } else {
+            useFps = RecordingConfig.FPS_DRIVING;
+        }
+        int useBitrate = rs != null
+                ? RecordingSettings.BITRATE_VALUES[idx(rs.bitrateIdx(), RecordingSettings.BITRATE_VALUES.length)]
+                : RecordingConfig.BITRATE_DRIVING;
+        controller.setSegmentMs(segMs);
+        controller.setVideoParams(useFps, useBitrate, RecordingConfig.IFRAME_SEC);
+
+        // 摄像头选择：adb extra 优先 > 设置项
+        int[] ids;
+        if (multiCam) {
+            ids = RecordConfig.ALL_CAMERAS;
+        } else if (cameraExplicit) {
+            ids = new int[]{ currentCamera };
+        } else {
+            int camMode = rs != null ? RecordingSettings.CAM_MODES[idx(rs.camIdx(), RecordingSettings.CAM_MODES.length)]
+                    : RecordConfig.CAM_LEFT;
+            if (camMode == -1) {
+                if (NATIVE_MULTI_CAM_READY) {
+                    ids = RecordConfig.ALL_CAMERAS;
+                } else {
+                    Log.w(TAG, "四路同时录制需 native 句柄数组（B 阶段），当前先录 LEFT");
+                    ids = new int[]{ RecordConfig.CAM_LEFT };
+                }
+            } else {
+                ids = new int[]{ camMode };
+            }
         }
 
+        // 周期清理：先建线程并立即跑一次
+        startJanitor();
+        Handler jh = janitorHandler;
+        if (jh != null) jh.post(janitorTick);
+
+        controller.resetFrameSinks();
         String libDir = new File(getFilesDir(), RecordConfig.LIB_SUBDIR).getAbsolutePath();
 
-        /*
-         * [v0.3.49 ★多路录像] 两种模式：
-         *  · 单路（multiCam=false）：原有行为，一个 controller + 一个 sink
-         *  · 多路（multiCam=true） ：每路独立 MediaCodecFrameSink，
-         *    底层序列 open 后统一 start（与 xp_capture --all 4路同机制）
-         */
-        if (multiCam) {
-            int[] ids = RecordConfig.ALL_CAMERAS;
-            for (int id : ids) {
-                controller.setFrameSinkFor(id, new MediaCodecFrameSink(recDir));
-            }
+        if (ids.length > 1) {
+            for (int id : ids) controller.setFrameSinkFor(id, new MediaCodecFrameSink(recDir));
             int n = controller.startMulti(libDir, ids, RecordConfig.BUFFER_COUNT);
             running = n > 0;
+            sRunning = running;
             if (running) {
-                Log.i(TAG, "多路录制启动 OK: " + n + " 路, dir=" + recDir);
+                Log.i(TAG, "多路录制启动 OK: " + n + " 路 fps=" + useFps + " bitrate=" + useBitrate
+                        + " segMs=" + segMs + " dir=" + recDir);
                 powerHandler.post(powerPoll);
             } else {
                 Log.e(TAG, "多路录制启动失败");
+                stopJanitor();
             }
             return;
         }
 
         controller.setFrameSink(new MediaCodecFrameSink(recDir));
-        // 用实车标定的参数（不再是占位值）
-        boolean ok = controller.start(libDir, currentCamera, RecordConfig.BUFFER_COUNT);
+        boolean ok = controller.start(libDir, ids[0], RecordConfig.BUFFER_COUNT);
         running = ok;
+        sRunning = ok;
         if (ok) {
-            Log.i(TAG, "录制启动 OK: cam=" + RecordConfig.camName(currentCamera)
-                    + " fps=" + fps + " dir=" + recDir);
+            Log.i(TAG, "录制启动 OK: cam=" + RecordConfig.camName(ids[0]) + " fps=" + useFps
+                    + " bitrate=" + useBitrate + " segMs=" + segMs + " dir=" + recDir);
             powerHandler.post(powerPoll);
         } else {
             Log.e(TAG, "录制启动失败");
+            stopJanitor();
         }
     }
 
-    private void stopRecording() {
-        if (!running) return;
-        running = false;
-        powerHandler.removeCallbacks(powerPoll);
-        controller.stop();
-        Log.i(TAG, "录制已停止（文件已 finalize）");
+    private static int idx(int i, int len) {
+        return (i < 0 || i >= len) ? 0 : i;
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // 存储清理
+    // ══════════════════════════════════════════════════════════
+
+    private void startJanitor() {
+        stopJanitor();
+        HandlerThread t = new HandlerThread("DvrStorageJanitor");
+        t.start();
+        janitorThread = t;
+        janitorHandler = new Handler(t.getLooper());
+    }
+
+    private void stopJanitor() {
+        Handler h = janitorHandler;
+        janitorHandler = null;
+        if (h != null) {
+            try { h.removeCallbacksAndMessages(null); } catch (Throwable ignored) { }
+        }
+        HandlerThread t = janitorThread;
+        janitorThread = null;
+        if (t != null) {
+            try { t.quitSafely(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private void runJanitorOnce() {
+        try {
+            File dir = recDir;
+            if (dir == null || controller == null) return;
+            android.os.StatFs sf = new android.os.StatFs(dir.getAbsolutePath());
+            long total = sf.getBlockCountLong() * sf.getBlockSizeLong();
+            long avail = sf.getAvailableBlocksLong() * sf.getBlockSizeLong();
+            long now = System.currentTimeMillis();
+            janitor.sweepOrphans(dir, now);
+            List<String> deleted;
+            if (debugQuotaLimitBytes > 0L) {
+                deleted = janitor.tickWithLimit(dir, debugQuotaLimitBytes, avail,
+                        controller.activeSegmentNames(), now);
+            } else {
+                deleted = janitor.tick(dir, total, avail, quotaPercent,
+                        controller.activeSegmentNames(), now);
+            }
+            if (!deleted.isEmpty()) controller.onFilesDeleted(deleted);
+        } catch (Throwable t) {
+            Log.w(TAG, "janitor tick 异常: " + t);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════
+    // 停止（异步收尾 + 有界等待）
+    // ══════════════════════════════════════════════════════════
+
+    /**
+     * @param waitForFinish true=调用线程最多等待 SHUTDOWN_BUDGET_MS（供 onDestroy 用）；
+     *                      false=立即返回，收尾在工作线程完成后自行 stopSelf
+     */
+    private void stopRecording(boolean waitForFinish) {
+        Thread t;
+        synchronized (stopLock) {
+            if (!running && !stopping) {
+                if (!waitForFinish) {
+                    mainHandler.post(new Runnable() {
+                        public void run() { if (!running && !stopping) stopSelf(); }
+                    });
+                }
+                return;
+            }
+            if (stopping) {
+                t = stopThread;
+            } else {
+                running = false;
+                stopping = true;
+                sRunning = false;
+                powerHandler.removeCallbacks(powerPoll);
+                stopJanitor();
+                t = new Thread(new Runnable() {
+                    @Override public void run() { doStopWork(); }
+                }, "DvrStopFinalizer");
+                stopThread = t;
+                t.start();
+            }
+        }
+        if (waitForFinish && t != null) {
+            try {
+                t.join(SHUTDOWN_BUDGET_MS);
+            } catch (InterruptedException ignored) { }
+            if (t.isAlive()) {
+                Log.e(TAG, "收尾超时(" + SHUTDOWN_BUDGET_MS + "ms)，放弃等待（进程退出兜底）");
+            }
+        }
+    }
+
+    /** 工作线程：native safeStop(join) → 每路 drain/muxer.stop/rename */
+    private void doStopWork() {
+        long t0 = SystemClock.elapsedRealtime();
+        try {
+            controller.stop();
+        } catch (Throwable t) {
+            Log.w(TAG, "controller.stop 异常: " + t);
+        }
+        long cost = SystemClock.elapsedRealtime() - t0;
+        Log.i(TAG, "录制已停止（文件已 finalize）耗时 " + cost + "ms");
+        synchronized (stopLock) {
+            stopping = false;
+            stopThread = null;
+        }
+        if (!destroyed) {
+            mainHandler.post(new Runnable() {
+                public void run() {
+                    if (!running && !stopping) stopSelf();
+                }
+            });
+        }
     }
 
     /** 读取 ACC 电源信号（settings global camera_acc_sts） */
@@ -216,7 +424,10 @@ public final class RecordService extends Service {
     }
 
     @Override public void onDestroy() {
-        stopRecording();
+        destroyed = true;
+        // 有界收尾：正常 ACTION_STOP 已在工作线程完成/进行中；系统销毁时在这里等最多 8s
+        stopRecording(true);
+        powerHandler.removeCallbacks(powerPoll);
         super.onDestroy();
     }
 

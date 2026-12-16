@@ -41,7 +41,6 @@ public class RecordingActivity extends Activity {
 
     private RecordingStore store;
     private RecordingSettings settings;
-    private RecordingController controller;
 
     private TextView dirText;
     private TextView statusText;
@@ -78,20 +77,13 @@ public class RecordingActivity extends Activity {
         super.onCreate(savedInstanceState);
         store = new RecordingStore(this);
         settings = store.load();
-        controller = new RecordingController();
-        controller.setListener(new RecordingController.Listener() {
-            public void onState(String state, String reason) {
-                main.post(() -> updateStatus(state, reason));
-            }
-            public void onSegmentDone(String name, long bytes) {
-                main.post(() -> updateInfo("片段: " + name
-                        + (bytes > 0 ? "  " + (bytes / 1024 / 1024) + "MB" : "")));
-            }
-            public void onError(String msg) {
-                main.post(() -> updateStatus("错误", msg));
-            }
-        });
         buildUi();
+        refreshAll();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
         refreshAll();
     }
 
@@ -344,42 +336,30 @@ public class RecordingActivity extends Activity {
             updateStatus("无法开始", "请先选择保存目录");
             return;
         }
-        // 同步目录状态到状态机
-        controller.stateMachine().setDirSelected(true);
-        controller.stateMachine().setAutoStartOnBoot(settings.autoStartOnBoot());
-        controller.stateMachine().setQuotaPercent(settings.quotaPercent());
-
-        // [v0.3.42] 注入 MediaCodec+MediaMuxer 帧写入器（录像链路后端）
-        // 写入位置：app 外部私有目录（MediaMuxer 需要真实文件路径，SAF treeUri 无直接路径）。
-        // ⚠ 后续增强：close() 后复制到用户 SAF 目录。
-        File recDir = new File(getExternalFilesDir(null), "recordings");
-        if (!recDir.exists()) recDir.mkdirs();
-        controller.setFrameSink(new MediaCodecFrameSink(recDir));
-        controller.refreshStorage(recDir);   // [2026-12-16] 补存储统计（之前 totalBytes=0 → 永远空间不足）
-
-        // ⚠ QCarCam 参数待实机标定，此处用占位值
-        String libDir = new java.io.File(getFilesDir(), "qccam/lib").getAbsolutePath();
-        boolean ok = controller.start(libDir, 0 /* ⚠ inputId 待标定 */,
-                4 /* ⚠ buffer 数待标定 */);
-        if (!ok) {
-            updateStatus("启动失败", "QCarCam 未就绪（参数待实机标定）");
+        // [2026-12-16 A] 统一入口：Activity 只发 Intent，录制由前台服务 RecordService 负责
+        // （旧实现 Activity 自己 new RecordingController 录制，不走前台服务、退后台易被杀）。
+        try {
+            Intent i = new Intent(this, RecordService.class).setAction(RecordService.ACTION_START);
+            startForegroundService(i);
+            updateStatus("启动中", "已交给前台录制服务（读取已保存的视频参数）");
+        } catch (Throwable t) {
+            updateStatus("启动失败", String.valueOf(t));
         }
     }
 
     private void doPause() {
-        if (controller.stateMachine().isRecording()) {
-            controller.stateMachine().pause();
-            updateStatus("已暂停", "点击开始可继续");
-        } else if (controller.stateMachine().getState()
-                == RecordingStateMachine.State.PAUSED) {
-            controller.stateMachine().resume();
-            updateStatus("录制中", "已恢复");
-        }
+        // 暂停/恢复属于后续（服务需支持 ACTION_PAUSE）；当前不提供，避免假功能
+        updateStatus("暂未开放", "暂停功能待后续版本支持");
     }
 
     private void doStop() {
-        controller.stop();
-        updateStatus("已停止", "");
+        try {
+            Intent i = new Intent(this, RecordService.class).setAction(RecordService.ACTION_STOP);
+            startService(i);
+            updateStatus("停止中", "服务正在收尾（写入 moov 并落盘）");
+        } catch (Throwable t) {
+            updateStatus("错误", "停止失败: " + t);
+        }
     }
 
     // ══════════════════════════════════════════════════════════
@@ -460,9 +440,16 @@ public class RecordingActivity extends Activity {
         startBtn.setEnabled(canRecord);
         startBtn.setTextColor(canRecord ? BLUE : TEXT_DIM);
 
-        RecordingStateMachine st = controller.stateMachine();
-        pauseBtn.setEnabled(st.isActive());
-        stopBtn.setEnabled(st.isActive());
+        // [2026-12-16 A] 状态以服务为准（静态快照）；暂停暂未开放
+        boolean active = RecordService.sRunning;
+        startBtn.setEnabled(canRecord && !active);
+        pauseBtn.setEnabled(false);
+        pauseBtn.setTextColor(TEXT_DIM);
+        stopBtn.setEnabled(active);
+        if (active) {
+            statusText.setText("录制中  —  前台服务运行中");
+            statusText.setTextColor(GREEN);
+        }
     }
 
     /** ★ v0.4.0 开关转向弹窗。 */
@@ -518,7 +505,7 @@ public class RecordingActivity extends Activity {
     protected void onDestroy() {
                 if (turnPopup != null) { turnPopup.stop(); turnPopup = null; }
         super.onDestroy();
-        try { controller.stop(); } catch (Throwable ignored) { }
+        // 注意：不再随 Activity 销毁而停录——录制归前台服务管理
     }
 
     private int dp(int v) {

@@ -252,15 +252,6 @@ static void* capture_loop(void* arg) {
     const int FRAME_W = 1280;
     const int FRAME_H = 960;
     const int STRIDE  = 3840;   /* 1920*2：行 stride 仍是 3840（不是 FRAME_W*2） */
-    size_t bufSize = (size_t) STRIDE * FRAME_H;
-    unsigned char* frameBuf = (unsigned char*) malloc(bufSize);
-
-    if (!frameBuf) {
-        LOGE("malloc frame buffer failed");
-        call_dispatch_error(env, QC_ERR_CALL_FAIL, "帧缓冲分配失败");
-        (*g_vm)->DetachCurrentThread(g_vm);
-        return NULL;
-    }
 
     /* [2026-12-16] get_frame 真签名: (handle, out_struct*, a2, timeout_ms)
      * 反汇编 ais_get_frame: 输出结构 48 字节（3 个 qword×2），第一个字段是帧数据指针。
@@ -290,16 +281,6 @@ static void* capture_loop(void* arg) {
                     if (g_ais.release_frame && idx < 16) g_ais.release_frame(g_handle, idx);
                     continue;
                 }
-                /* [2026-12-16 debug] 首帧 dump 原始 UYVY，分析实际分辨率/stride 布局 */
-                {
-                    static int s_dumped = 0;
-                    if (!s_dumped) {
-                        s_dumped = 1;
-                        FILE* df = fopen("/storage/emulated/0/Android/data/com.c11.dvr/files/recordings/raw_0.uyvy", "wb");
-                        if (df) { fwrite(data, 1, QC_FRAME_SIZE, df); fclose(df); LOGI("raw dump written (%zu B)", (size_t) QC_FRAME_SIZE); }
-                        else LOGE("raw dump fopen failed: %s", strerror(errno));
-                    }
-                }
                 struct timespec ts;
                 clock_gettime(CLOCK_MONOTONIC, &ts);
                 long long nanos = (long long) ts.tv_sec * 1000000000LL + ts.tv_nsec;
@@ -320,7 +301,6 @@ static void* capture_loop(void* arg) {
         }
     }
 
-    free(frameBuf);
     LOGI("capture_loop exit, frames=%lld", seq);
     (*g_vm)->DetachCurrentThread(g_vm);
     return NULL;
