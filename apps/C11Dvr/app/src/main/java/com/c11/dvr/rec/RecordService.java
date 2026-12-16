@@ -54,8 +54,8 @@ public final class RecordService extends Service {
     public static final String ACTION_STOP  = "com.c11.dvr.rec.STOP";
     /** 停止收尾有界等待预算（毫秒）：与 OverDrive shutdown hook 的 8s 一致 */
     public static final long SHUTDOWN_BUDGET_MS = 8000L;
-    /** [B 阶段] native 多路句柄数组就绪后置 true；在那之前"四路全景"退回单路 LEFT */
-    private static final boolean NATIVE_MULTI_CAM_READY = false;
+    /** [2026-12-16 B] native 每路独立句柄/ION/采集线程已就绪，"四路全景"走 4 路同时录制 */
+    private static final boolean NATIVE_MULTI_CAM_READY = true;
     /** [2026-12-16 A] 供 UI 读取的录制状态快照（服务为唯一录制入口） */
     public static volatile boolean sRunning = false;
 
@@ -72,6 +72,8 @@ public final class RecordService extends Service {
     private volatile long segmentOverrideMs = 0L;
     /** [调试] Intent extra quotaLimitMb：指定配额上限(MB)用于上机验证清理路径；0=按设置比例 */
     private volatile long debugQuotaLimitBytes = 0L;
+    /** [调试/B 阶梯验证] Intent extra camList，如 "0,2"；非空时优先于设置/其它摄像头参数 */
+    private volatile int[] camListOverride = null;
     /** [2026-12-16 用户定调] 录像不涉及 ACC：默认忽略 ACC 信号。 */
     private boolean ignoreAcc = true;
     private volatile int quotaPercent = RecordingQuotaManager.DEFAULT_PERCENT;
@@ -131,6 +133,7 @@ public final class RecordService extends Service {
             ignoreAcc = intent.getBooleanExtra("ignoreAcc", true);
             segmentOverrideMs = intent.getLongExtra("segmentMs", 0L);
             debugQuotaLimitBytes = intent.getLongExtra("quotaLimitMb", 0L) * 1024L * 1024L;
+            camListOverride = parseCamList(intent.getStringExtra("camList"));
         }
         startForeground(1001, buildNotification());
         startRecording();
@@ -214,7 +217,9 @@ public final class RecordService extends Service {
 
         // 摄像头选择：adb extra 优先 > 设置项
         int[] ids;
-        if (multiCam) {
+        if (camListOverride != null && camListOverride.length > 0) {
+            ids = camListOverride;
+        } else if (multiCam) {
             ids = RecordConfig.ALL_CAMERAS;
         } else if (cameraExplicit) {
             ids = new int[]{ currentCamera };
@@ -273,6 +278,24 @@ public final class RecordService extends Service {
 
     private static int idx(int i, int len) {
         return (i < 0 || i >= len) ? 0 : i;
+    }
+
+    /** 解析调试用 camList（"0,2" → {0,2}）；无效返回 null */
+    private static int[] parseCamList(String s) {
+        if (s == null || s.trim().isEmpty()) return null;
+        String[] parts = s.split(",");
+        java.util.LinkedHashSet<Integer> set = new java.util.LinkedHashSet<Integer>();
+        for (String p : parts) {
+            try {
+                int id = Integer.parseInt(p.trim());
+                if (id >= 0 && id <= 3) set.add(id);
+            } catch (Throwable ignored) { }
+        }
+        if (set.isEmpty()) return null;
+        int[] out = new int[set.size()];
+        int i = 0;
+        for (Integer v : set) out[i++] = v;
+        return out;
     }
 
     // ══════════════════════════════════════════════════════════

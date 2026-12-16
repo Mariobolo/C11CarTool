@@ -1,17 +1,16 @@
 /*
- * QCarCam JNI 实现骨架 [v0.3.38]
+ * QCarCam JNI 实现 [v0.3.38 → 2026-12-16 B 四路同时]
  *
  * 设计要点：
  *  1. 全部通过 dlopen/dlsym 动态加载 libais_client.so，不产生编译期依赖
- *     → 即使车机没有该库也能正常编译与安装（运行时降级）
  *  2. 所有 AIS 调用做空指针检查，任何一步失败返回负错误码
  *  3. 帧回调通过 JNI 调用 Java 层 dispatchFrame
- *
- * ⚠ 待实机标定项（已在代码中标注 TODO-CALIBRATE）：
- *   - AIS 结构体字段布局（ais_s_param / ais_s_buffers）
- *   - input 表返回格式与语义
- *   - 帧格式（UYVY / NV12）与 stride 计算
- *   - buffer 数量与内存类型
+ *  4. [2026-12-16 B] 从全局单句柄改为每路独立槽位 QcCamStream g_cam[QC_MAX_STREAMS]：
+ *     - 每路独立 qcarcam_open 句柄、独立 ION fd/VA/buffers、独立采集线程
+ *     - 回调 dispatchFrame 传【真实 inputId】（旧实现写死 0）
+ *     - 保持原 Java 无参签名（open(id)/setBuffers(n)/start()/stop()/close()）不变，
+ *       这样 Java safeStart/safeStartMulti 无需改调用方式
+ *     - 新增 lastFrameAgeMs(inputId) 供 Java 看门狗使用
  */
 
 #include <jni.h>
@@ -44,41 +43,20 @@
 #define QC_ERR_STATE       -5
 
 /* ══════════════════════════════════════════════════════════
- * AIS 函数指针类型（⚠ 签名待实机标定，此处按 qcarcam_* 通用约定声明）
+ * AIS 函数指针类型（签名已实机标定）
  * ══════════════════════════════════════════════════════════ */
-/*
- * [v0.3.43 ★实机标定] qcarcam_initialize 必须传配置结构体，不能无参调用。
- *
- * 实测（2026-12-09 上机，cam_probe 探测结果）：
- *   initialize(v=0x40001) -> 0   ★ 成功
- *   initialize(v=0x40000) -> 4   失败
- *   initialize(v=0x30001) -> 4   失败
- *   initialize(无参)      -> 4   失败（旧实现）
- *
- * 结构体布局（反汇编 libais_client.so:0x46ec 得出）：
- *   +0x00 : int   v（首字段，实测 0x40001 可用）
- *   +0x04 : int   mm_id 高字节（ais_initialize 读此字段，
- *                 默认 0x406，用于 habmm_socket_open 构造 mm_id）
- *   +0x08 : void* 附加指针（默认 NULL）
- */
+/* qcarcam_initialize 必须传配置结构体：v=0x40001, mm_id=0x406, extra=NULL */
 typedef struct {
-    int   v;        /* 0x40001 = 可用值（实机验证） */
-    int   mm_id;    /* 默认 0x406 */
-    void* extra;    /* NULL */
+    int   v;
+    int   mm_id;
+    void* extra;
 } qcarcam_init_cfg_t;
 
-/* 实测可用的初始化参数 */
 #define QCARCAM_INIT_V      0x40001
 #define QCARCAM_INIT_MMID   0x406
 
-/* [2026-12-16 关键修复] 反汇编 cam_probe 确认：
- *   qcarcam_open(int input_id) 返回 **64 位 handle 指针**（不是 int 错误码）。
- *   例：xp_capture 成功日志 "Camera 0 started OK! (Handle: 0xa1500b4b)"。
- *   之前把 open 声明成 int，低 32 位被截断成负数（如 -1588589749 = 0xA1500B4B），
- *   于是永远误判为"open 失败"。
- *   并且 start/stop/close/s_buffers/get_frame/release_frame 全部以 handle 为第一参数。
- * 依据：libais_client.so 反汇编 ais_start(x0=handle)、ais_get_frame(x0=handle,x1=out,...)、
- *       cam_probe: open→(handle)→start(handle)/close(handle)/get_dqbuffer(handle,&buf)。 */
+/* qcarcam_open(int input_id) 返回 64 位 handle 指针（NULL=失败）；
+ * start/stop/close/s_buffers/get_frame/release_frame 均以 handle 为第一参数。 */
 typedef int  (*fn_qcarcam_initialize)(qcarcam_init_cfg_t* cfg);
 typedef int  (*fn_qcarcam_uninitialize)(void);
 typedef void* (*fn_qcarcam_open)(int input_id);
@@ -86,18 +64,12 @@ typedef int  (*fn_qcarcam_close)(void* handle);
 typedef int  (*fn_qcarcam_start)(void* handle);
 typedef int  (*fn_qcarcam_stop)(void* handle);
 typedef int  (*fn_qcarcam_s_buffers)(void* handle, void* buffers, int count);
-/* [2026-12-16] qcarcam_get_frame(hndl, p_frame_info, timeout_ns(u64), flags(u32))
- * 之前把第3参传了 NULL（timeout=0 非阻塞）→ 没新帧立刻返 47，再 sleep20ms 重试。
- * 正确用法：第3参是 timeout（纳秒），第4参是 flags。 */
+/* qcarcam_get_frame(handle, out_struct*, timeout_ns, flags) */
 typedef int  (*fn_qcarcam_get_frame)(void* handle, void* out_frame,
                                      unsigned long long timeout_ns, unsigned int flags);
 typedef int  (*fn_qcarcam_release_frame)(void* handle, unsigned int idx);
 
-/* [2026-12-16] qcarcam 4.7 结构（公开 qcarcam_types.h，与 libais_client.so 反汇编吻合）：
- *   qcarcam_plane_t   {uint width,height,stride,size; void* p_buf;}       24 B
- *   qcarcam_buffer_t  {qcarcam_plane_t planes[3]; uint n_planes;}        80 B
- *   qcarcam_buffers_t {uint color_fmt; qcarcam_buffer_t* buffers; uint n_buffers; uint flags;}
- * 反汇编 ais_s_buffers 校验：读 [arg+0x10] 作为 n_buffers(≤12)，按 n_buffers*80 拷贝描述符数组。 */
+/* qcarcam 4.7 结构 */
 typedef struct {
     unsigned int width;
     unsigned int height;
@@ -124,6 +96,7 @@ typedef struct {
 #define QC_FRAME_SIZE ((size_t) QC_STRIDE * QC_FRAME_H)
 #define QC_COLOR_FMT_UYVY 0x07080102u   /* xp_capture 实测用的 color_fmt */
 #define QC_MAX_BUFS 12
+#define QC_MAX_STREAMS 4
 
 static struct {
     void* handle;
@@ -147,22 +120,36 @@ static jmethodID    g_dispatch_frame = NULL;
 static jmethodID    g_dispatch_error = NULL;
 
 static volatile int g_initialized = 0;
-static volatile int g_opened = 0;
-static volatile int g_running = 0;
 static volatile int g_last_error = 0;
-/* [2026-12-16] qcarcam_open 返回的 64 位 handle（之前被 int 截断误判失败） */
-static void* g_handle = NULL;
-/* [2026-12-16] s_buffers 用的缓冲区（0 字节初始化；must 保持有效直到 close）
- * ★ 关键发现（xp_capture 反汇编）：描述符 +0x10（planes[0].p_buf 位置）放的是
- *   **ION 申请的 fd**（不是 VA）。ais_conn_export_hv 会拿它去 mmap(fd,...) 再 habmm_export。
- *   之前填 malloc 指针 → mmap(fd=低32位指针) 失败 → habmm_export EINVAL(-22)。
- *   xp_capture 的 ION：open("/dev/ion", O_RDONLY|O_CLOEXEC) → ioctl(0xc0184900)
- *   struct { u64 len; u32 heap_id_mask(1<<25); u32 flags(1); int handle/fd; } */
-static qcarcam_buffer_t  g_buf_desc[QC_MAX_BUFS];
-static int               g_buf_fd[QC_MAX_BUFS];   /* ION fd（每个缓冲区一个） */
-static unsigned char*    g_buf_va[QC_MAX_BUFS];   /* 我们自己 mmap 的 VA（读帧用） */
-static unsigned int      g_buf_count = 0;
-static qcarcam_buffers_t g_bufs;
+
+/* ══════════════════════════════════════════════════════════
+ * 每路独立状态（B: 4 路同时）
+ *
+ * s_buffers 用的缓冲区（must 保持有效直到 close）：
+ *  描述符 planes[0].p_buf 放的是 **ION fd**（不是 VA）；ais_conn_export_hv 会拿它
+ *  mmap 再 habmm_export。我们自己 mmap 一份 va 读帧（同一块物理内存）。
+ * 每路各有一套 fd/va/desc/bufs，互不共享。
+ * ══════════════════════════════════════════════════════════ */
+typedef struct {
+    void* handle;               /* qcarcam_open 返回句柄；NULL=槽位空闲 */
+    int   inputId;              /* 槽位 = input id (0..3) */
+    int   opened;
+    qcarcam_buffer_t  desc[QC_MAX_BUFS];
+    int               fd[QC_MAX_BUFS];    /* ION fd */
+    unsigned char*    va[QC_MAX_BUFS];    /* 本进程 mmap 的读帧地址 */
+    unsigned int      bufCount;
+    qcarcam_buffers_t bufs;
+    pthread_t         thread;
+    int               threadStarted;
+    int               started;            /* qcarcam_start 已成功 */
+    volatile int      running;            /* 采集线程循环条件 */
+    long long         seq;                /* 已 dispatch 帧数 */
+    volatile long long lastFrameNs;       /* 最近一次成功取帧的 CLOCK_MONOTONIC ns */
+    volatile int      lastErr;
+} QcCamStream;
+
+static QcCamStream g_cam[QC_MAX_STREAMS];
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
 #define QC_ION_IOC_ALLOC 0xc0184900UL
 #define QC_ION_HEAP_MASK (1u << 25)   /* xp_capture 实测值 */
@@ -194,9 +181,6 @@ static int qc_ion_alloc_fd(unsigned int len) {
     LOGI("ION alloc OK: len=%u fd=%d", len, req.handle);
     return req.handle;
 }
-
-static pthread_t    g_capture_thread;
-static int          g_thread_started = 0;
 
 /* ══════════════════════════════════════════════════════════
  * 工具
@@ -231,77 +215,94 @@ static void call_dispatch_frame(JNIEnv* env, int inputId, const void* data,
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
 }
 
+static long long qc_now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long) ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+static void qc_free_stream_buffers(QcCamStream* s) {
+    if (!s) return;
+    for (unsigned int i = 0; i < s->bufCount; i++) {
+        if (s->va[i]) { munmap(s->va[i], QC_FRAME_SIZE); s->va[i] = NULL; }
+        if (s->fd[i] >= 0) { close(s->fd[i]); s->fd[i] = -1; }
+    }
+    s->bufCount = 0;
+}
+
 /* ══════════════════════════════════════════════════════════
- * 采集线程
+ * 采集线程：每个槽位一个线程，只操作自己的 handle / ION 缓冲
  * ══════════════════════════════════════════════════════════ */
 static void* capture_loop(void* arg) {
+    int slotIdx = (int) (long) arg;
+    if (slotIdx < 0 || slotIdx >= QC_MAX_STREAMS) return NULL;
+    QcCamStream* s = &g_cam[slotIdx];
+    const int camId = s->inputId;
+
     JNIEnv* env = NULL;
     if ((*g_vm)->AttachCurrentThread(g_vm, &env, NULL) != JNI_OK) {
-        LOGE("AttachCurrentThread failed");
+        LOGE("cam%d AttachCurrentThread failed", camId);
+        s->running = 0;
         return NULL;
     }
 
-    LOGI("capture_loop started");
-    long long seq = 0;
-
-    /* [2026-12-16 实测修正] 缓冲区 1920×1300(4,992,000B) 但实际有效画面只有
-     * **1280×960**：raw dump 显示每行 0..2559 字节有数据（=1280 px UYVY），
-     * 行 stride 仍是 3840（1920*2），rows 960..1299 和 cols 1280..1919 全 0（纯绿）。
-     * 之前按 1920×1300 送编码器 → 画面左上角 1280×960、右下纯绿。
-     * 现在：传给 Java 的宽高用有效值 1280×960，stride 保持 3840。 */
+    /* 缓冲 1920×1300(4,992,000B) 但有效画面只有 1280×960：
+     * raw dump 显示每行 0..2559 字节有数据（1280 px UYVY），行 stride 仍是 3840；
+     * rows 960..1299 和 cols 1280..1919 全 0。传给 Java 的宽高用有效值，
+     * stride 保持 3840。 */
     const int FRAME_W = 1280;
     const int FRAME_H = 960;
-    const int STRIDE  = 3840;   /* 1920*2：行 stride 仍是 3840（不是 FRAME_W*2） */
+    const int STRIDE  = 3840;
 
-    /* [2026-12-16] get_frame 真签名: (handle, out_struct*, a2, timeout_ms)
-     * 反汇编 ais_get_frame: 输出结构 48 字节（3 个 qword×2），第一个字段是帧数据指针。
-     * 结构其余字段（宽/高/stride/时间戳）待上机标定 → 先按 qword 打印一次。 */
+    LOGI("capture_loop started cam%d handle=%p", camId, s->handle);
+    long long seq = 0;
+
     unsigned long long frame_struct[8];
     int logged_struct = 0;
-    while (g_running) {
-        if (g_ais.get_frame && g_handle) {
+    while (s->running) {
+        if (g_ais.get_frame && s->handle) {
             memset(frame_struct, 0, sizeof(frame_struct));
-            /* [2026-12-16] 第3参=timeout(纳秒)，第4参=flags。之前误把 timeout 传 NULL→0 非阻塞→每帧一次 47 */
-            int r = g_ais.get_frame(g_handle, frame_struct, 100000000ULL /*100ms*/, 0);
+            /* 第3参=timeout(纳秒)，第4参=flags。用阻塞 100ms 避免空转。 */
+            int r = g_ais.get_frame(s->handle, frame_struct, 100000000ULL, 0);
             if (r == 0) {
                 if (!logged_struct) {
                     logged_struct = 1;
-                    LOGI("frame struct: [0]=0x%llx [1]=0x%llx [2]=0x%llx [3]=0x%llx [4]=0x%llx [5]=0x%llx",
-                         frame_struct[0], frame_struct[1], frame_struct[2],
+                    LOGI("cam%d frame struct: [0]=0x%llx [1]=0x%llx [2]=0x%llx [3]=0x%llx [4]=0x%llx [5]=0x%llx",
+                         camId, frame_struct[0], frame_struct[1], frame_struct[2],
                          frame_struct[3], frame_struct[4], frame_struct[5]);
                 }
-                /* [2026-12-16] frame_info = qcarcam_frame_info_t (48B):
+                /* frame_info = qcarcam_frame_info_t (48B):
                  *   [0] low32=idx, high32=flags; [1] low32=seq_no;
                  *   [2] timestamp; [3] timestamp_system; [4] sof_qtimestamp; [5] field_type
-                 * 数据在 qcarcam_buffers_t.buffers[idx] 的 ION 内存里 → 用我们 mmap 的 g_buf_va[idx] */
+                 * 数据在 ION 内存里 → 用本槽位自己的 mmap VA[idx] */
                 unsigned int idx = (unsigned int) (frame_struct[0] & 0xffffffffULL);
-                unsigned char* data = (idx < g_buf_count) ? g_buf_va[idx] : NULL;
+                unsigned char* data = (idx < s->bufCount) ? s->va[idx] : NULL;
                 if (!data) {
-                    g_last_error = -100;
-                    if (g_ais.release_frame && idx < 16) g_ais.release_frame(g_handle, idx);
+                    s->lastErr = -100;
+                    LOGW("cam%d frame idx=%u out of range (bufCount=%u)", camId, idx, s->bufCount);
+                    if (g_ais.release_frame && idx < 16) g_ais.release_frame(s->handle, idx);
                     continue;
                 }
-                struct timespec ts;
-                clock_gettime(CLOCK_MONOTONIC, &ts);
-                long long nanos = (long long) ts.tv_sec * 1000000000LL + ts.tv_nsec;
-                call_dispatch_frame(env, 0, data, FRAME_W, FRAME_H,
+                long long nanos = qc_now_ns();
+                s->lastFrameNs = nanos;
+                s->lastErr = 0;
+                call_dispatch_frame(env, camId, data, FRAME_W, FRAME_H,
                                     STRIDE, nanos, seq++);
-                if (g_ais.release_frame) g_ais.release_frame(g_handle, idx);
+                if (g_ais.release_frame) g_ais.release_frame(s->handle, idx);
             } else {
-                /* 超时/无帧，继续等待；[2026-12-16] 加 20ms 退避防止错误刷屏 */
-                g_last_error = r;
+                /* 超时/无帧；加 20ms 退避防止错误刷屏 */
+                s->lastErr = r;
                 usleep(20000);
             }
         } else {
-            /* 没有 get_frame 符号：说明该库不支持拉模式
-             * ⚠ TODO-CALIBRATE: 可能需要改用回调模式（ais_s_buffers 注册回调） */
             call_dispatch_error(env, QC_ERR_NO_SYMBOL,
                                 "libais_client.so 缺少 qcarcam_get_frame，需改用回调模式");
             break;
         }
     }
+    s->seq = seq;
 
-    LOGI("capture_loop exit, frames=%lld", seq);
+    LOGI("capture_loop exit cam%d, frames=%lld", camId, seq);
     (*g_vm)->DetachCurrentThread(g_vm);
     return NULL;
 }
@@ -323,19 +324,11 @@ static int load_lib(const char* libDir) {
     int loaded = 0;
 
     /*
-     * [v0.3.43 ★关键修复] 必须优先用【裸库名】加载！
-     *
-     * 上机实测（2026-12-09）：
-     *   dlopen("/storage/.../libais_client.so") 失败：
-     *     "is not accessible for the namespace classloader-namespace"
-     *   ⇒ Android 7+ 的 linker namespace 禁止 App 从外部路径 dlopen .so
-     *
-     * 正确做法：把库放到 app/src/main/jniLibs/arm64-v8a/，
-     * 随 APK 安装进 /data/app/<pkg>/lib/arm64/，
-     * 该目录在 classloader-namespace 内，可用【裸库名】dlopen。
+     * 必须优先用【裸库名】加载：Android 7+ linker namespace 禁止 App 从外部路径
+     * dlopen .so；jniLibs 随 APK 安装后在 classloader-namespace 内可裸名加载。
      */
     const char* bareNames[] = {
-        "libais_client.so",          /* ★ jniLibs 安装后的裸名加载 */
+        "libais_client.so",
         "libqcarcam_client.so",
         NULL
     };
@@ -364,7 +357,6 @@ static int load_lib(const char* libDir) {
     }
     if (!loaded) return QC_ERR_NOT_LOADED;
 
-    /* 解析符号（缺失不算致命，运行时判断） */
     g_ais.initialize    = (fn_qcarcam_initialize)    dlsym(g_ais.handle, "qcarcam_initialize");
     g_ais.uninitialize  = (fn_qcarcam_uninitialize)  dlsym(g_ais.handle, "qcarcam_uninitialize");
     g_ais.open          = (fn_qcarcam_open)          dlsym(g_ais.handle, "qcarcam_open");
@@ -384,23 +376,27 @@ static int load_lib(const char* libDir) {
 JNIEXPORT jint JNICALL
 Java_com_c11_dvr_rec_QCarCamJni_initialize(JNIEnv* env, jclass clazz, jstring libDir) {
     if (!libDir) { throw_java(env, "libDir is null"); return QC_ERR_CALL_FAIL; }
+    pthread_mutex_lock(&g_lock);
+    if (g_initialized) { pthread_mutex_unlock(&g_lock); return QC_OK; }
 
     const char* dir = (*env)->GetStringUTFChars(env, libDir, NULL);
-    if (!dir) return QC_ERR_CALL_FAIL;
+    if (!dir) { pthread_mutex_unlock(&g_lock); return QC_ERR_CALL_FAIL; }
 
     int r = load_lib(dir);
     (*env)->ReleaseStringUTFChars(env, libDir, dir);
 
     if (r != QC_OK) {
         g_last_error = r;
+        pthread_mutex_unlock(&g_lock);
         return r;
     }
     if (!g_ais.initialize) {
         g_last_error = QC_ERR_NO_SYMBOL;
+        pthread_mutex_unlock(&g_lock);
         return QC_ERR_NO_SYMBOL;
     }
 
-    /* [v0.3.43] 传配置结构体（实测 v=0x40001 才成功，无参调用必失败） */
+    /* 传配置结构体（实测 v=0x40001 才成功） */
     qcarcam_init_cfg_t cfg;
     cfg.v = QCARCAM_INIT_V;
     cfg.mm_id = QCARCAM_INIT_MMID;
@@ -409,128 +405,151 @@ Java_com_c11_dvr_rec_QCarCamJni_initialize(JNIEnv* env, jclass clazz, jstring li
     if (r != 0) {
         LOGE("qcarcam_initialize(v=0x%x) returned %d", QCARCAM_INIT_V, r);
         g_last_error = r;
+        pthread_mutex_unlock(&g_lock);
         return QC_ERR_CALL_FAIL;
     }
 
     g_initialized = 1;
     g_last_error = 0;
+    pthread_mutex_unlock(&g_lock);
     LOGI("initialize OK");
     return QC_OK;
 }
 
 JNIEXPORT jintArray JNICALL
 Java_com_c11_dvr_rec_QCarCamJni_queryInputs(JNIEnv* env, jclass clazz) {
-    /* ⚠ TODO-CALIBRATE: 需要 qcarcam_query_inputs，返回结构未知。
-     * 当前返回空数组，实机标定后补全。 */
     jintArray arr = (*env)->NewIntArray(env, 0);
     LOGW("queryInputs: not calibrated yet, returning empty");
     return arr;
 }
 
+/* ── open(inputId)：把句柄存入该 inputId 对应的槽位（不覆盖其它路） ── */
 JNIEXPORT jint JNICALL
 Java_com_c11_dvr_rec_QCarCamJni_open(JNIEnv* env, jclass clazz, jint inputId) {
     if (!g_initialized) return QC_ERR_NOT_INIT;
     if (!g_ais.open) { g_last_error = QC_ERR_NO_SYMBOL; return QC_ERR_NO_SYMBOL; }
+    int slot = (int) inputId;
+    if (slot < 0 || slot >= QC_MAX_STREAMS) {
+        LOGE("open: invalid inputId %d", slot);
+        g_last_error = QC_ERR_STATE;
+        return QC_ERR_STATE;
+    }
 
-    /* [2026-12-16] open 返回 64 位 handle（NULL=失败） */
-    void* h = g_ais.open((int) inputId);
+    pthread_mutex_lock(&g_lock);
+    QcCamStream* s = &g_cam[slot];
+    if (s->handle != NULL) {
+        LOGW("open(%d): slot already open (handle=%p), reject duplicate", slot, s->handle);
+        g_last_error = QC_ERR_STATE;
+        pthread_mutex_unlock(&g_lock);
+        return QC_ERR_STATE;
+    }
+    memset(s, 0, sizeof(*s));
+    s->inputId = slot;
+
+    void* h = g_ais.open(slot);
     if (h == NULL) {
-        LOGE("qcarcam_open(%d) returned NULL", inputId);
+        LOGE("qcarcam_open(%d) returned NULL", slot);
         g_last_error = QC_ERR_CALL_FAIL;
+        pthread_mutex_unlock(&g_lock);
         return QC_ERR_CALL_FAIL;
     }
-    g_handle = h;
-    g_opened = 1;
-    LOGI("open(%d) OK, handle=%p", inputId, h);
+    s->handle = h;
+    s->opened = 1;
+    g_last_error = 0;
+    LOGI("open(%d) OK, handle=%p", slot, h);
+    pthread_mutex_unlock(&g_lock);
     return QC_OK;
 }
 
+/* ── setBuffers(count)：为每个已打开槽位各自分配 ION 缓冲并注册 ── */
 JNIEXPORT jint JNICALL
 Java_com_c11_dvr_rec_QCarCamJni_setBuffers(JNIEnv* env, jclass clazz, jint count) {
     if (!g_initialized) return QC_ERR_NOT_INIT;
-    if (!g_ais.s_buffers) {
-        /* ⚠ 部分实现不需要显式设置 buffer，缺失不视为致命 */
-        LOGW("qcarcam_s_buffers not found, skip");
-        return QC_OK;
-    }
-    /* [2026-12-16] 按 qcarcam_buffers_t 真实结构实现：
-     *   color_fmt + buffers* + n_buffers + flags
-     *   qcarcam_buffer_t = 3×plane + n_planes（80B）
-     *   plane = {width,height,stride,size,p_buf}
-     * count 由 Java 侧传入（实际 4）。 */
-    int n = count;
+    int n = (int) count;
     if (n < 1) n = 1;
     if (n > QC_MAX_BUFS) n = QC_MAX_BUFS;
 
-    for (unsigned int i = 0; i < g_buf_count; i++) {
-        if (g_buf_fd[i] >= 0) { close(g_buf_fd[i]); g_buf_fd[i] = -1; }
-    }
-    g_buf_count = 0;
-
-    for (int i = 0; i < n; i++) {
-        int fd = qc_ion_alloc_fd((unsigned int) QC_FRAME_SIZE);
-        if (fd < 0) {
-            LOGE("setBuffers: ION alloc failed at %d", i);
-            for (int k = 0; k < i; k++) { close(g_buf_fd[k]); g_buf_fd[k] = -1; }
-            return QC_ERR_CALL_FAIL;
+    pthread_mutex_lock(&g_lock);
+    int any = 0;
+    int ret = QC_OK;
+    for (int slot = 0; slot < QC_MAX_STREAMS; slot++) {
+        QcCamStream* s = &g_cam[slot];
+        if (!s->handle) continue;
+        any = 1;
+        if (!g_ais.s_buffers) {
+            LOGW("qcarcam_s_buffers not found, skip cam%d", slot);
+            continue;
         }
-        g_buf_fd[i] = fd;
-        /* 自己 mmap 一份读帧（与库 export 的同一块物理内存） */
-        void* va = mmap(NULL, QC_FRAME_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        if (va == MAP_FAILED) {
-            LOGE("setBuffers: mmap(fd=%d) failed: %s", fd, strerror(errno));
-            close(fd); g_buf_fd[i] = -1;
-            for (int k = 0; k < i; k++) { close(g_buf_fd[k]); g_buf_fd[k] = -1; }
-            return QC_ERR_CALL_FAIL;
-        }
-        madvise(va, QC_FRAME_SIZE, MADV_SEQUENTIAL);
-        g_buf_va[i] = (unsigned char*) va;
-        qcarcam_buffer_t* b = &g_buf_desc[i];
-        memset(b, 0, sizeof(*b));
-        b->n_planes = 1;
-        b->planes[0].width  = QC_FRAME_W;
-        b->planes[0].height = QC_FRAME_H;
-        b->planes[0].stride = QC_STRIDE;
-        b->planes[0].size   = (unsigned int) QC_FRAME_SIZE;
-        b->planes[0].p_buf  = (void*) (unsigned long) fd;   /* ★ ION fd，不是 VA */
-    }
-    memset(&g_bufs, 0, sizeof(g_bufs));
-    g_bufs.color_fmt = QC_COLOR_FMT_UYVY;
-    g_bufs.buffers   = g_buf_desc;
-    g_bufs.n_buffers = (unsigned int) n;
-    g_bufs.flags     = 0;
+        /* 先释放本槽位旧缓冲（重复调用 setBuffers 场景） */
+        qc_free_stream_buffers(s);
 
-    int r = g_ais.s_buffers(g_handle, &g_bufs, 0);
-    LOGI("qcarcam_s_buffers(handle=%p, n=%d, color_fmt=0x%x, fd0=%d) returned %d",
-         g_handle, n, g_bufs.color_fmt, g_buf_fd[0], r);
-    if (r != 0) {
-        g_last_error = r;
-        return QC_ERR_CALL_FAIL;
+        int allocOk = 1;
+        for (int i = 0; i < n; i++) {
+            int fd = qc_ion_alloc_fd((unsigned int) QC_FRAME_SIZE);
+            if (fd < 0) {
+                LOGE("cam%d setBuffers: ION alloc failed at %d", slot, i);
+                allocOk = 0;
+                break;
+            }
+            void* va = mmap(NULL, QC_FRAME_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            if (va == MAP_FAILED) {
+                LOGE("cam%d setBuffers: mmap(fd=%d) failed: %s", slot, fd, strerror(errno));
+                close(fd);
+                allocOk = 0;
+                break;
+            }
+            madvise(va, QC_FRAME_SIZE, MADV_SEQUENTIAL);
+            s->fd[i] = fd;
+            s->va[i] = (unsigned char*) va;
+            qcarcam_buffer_t* b = &s->desc[i];
+            memset(b, 0, sizeof(*b));
+            b->n_planes = 1;
+            b->planes[0].width  = QC_FRAME_W;
+            b->planes[0].height = QC_FRAME_H;
+            b->planes[0].stride = QC_STRIDE;
+            b->planes[0].size   = (unsigned int) QC_FRAME_SIZE;
+            b->planes[0].p_buf  = (void*) (unsigned long) fd;   /* ★ ION fd，不是 VA */
+            s->bufCount = (unsigned int) (i + 1);
+        }
+        if (!allocOk) {
+            qc_free_stream_buffers(s);
+            s->lastErr = QC_ERR_CALL_FAIL;
+            g_last_error = QC_ERR_CALL_FAIL;
+            ret = QC_ERR_CALL_FAIL;
+            continue;
+        }
+        memset(&s->bufs, 0, sizeof(s->bufs));
+        s->bufs.color_fmt = QC_COLOR_FMT_UYVY;
+        s->bufs.buffers   = s->desc;
+        s->bufs.n_buffers = s->bufCount;
+        s->bufs.flags     = 0;
+
+        int r = g_ais.s_buffers(s->handle, &s->bufs, 0);
+        LOGI("qcarcam_s_buffers(cam%d handle=%p, n=%u, color_fmt=0x%x, fd0=%d) returned %d",
+             slot, s->handle, s->bufCount, s->bufs.color_fmt, s->fd[0], r);
+        if (r != 0) {
+            s->lastErr = r;
+            g_last_error = r;
+            ret = QC_ERR_CALL_FAIL;
+            /* 保留已分配缓冲，close 时统一释放 */
+        }
     }
-    g_buf_count = (unsigned int) n;
-    return QC_OK;
+    pthread_mutex_unlock(&g_lock);
+    if (!any) return QC_ERR_STATE;
+    return ret;
 }
 
+/* ── start()：为每个已打开槽位 qcarcam_start 并起各自的采集线程 ── */
 JNIEXPORT jint JNICALL
 Java_com_c11_dvr_rec_QCarCamJni_start(JNIEnv* env, jclass clazz) {
-    if (!g_opened) return QC_ERR_STATE;
+    if (!g_initialized) return QC_ERR_NOT_INIT;
     if (!g_ais.start) { g_last_error = QC_ERR_NO_SYMBOL; return QC_ERR_NO_SYMBOL; }
 
-    /* [2026-12-16] start 需要传 handle */
-    int r = g_ais.start(g_handle);
-    if (r != 0) {
-        LOGE("qcarcam_start(handle=%p) returned %d", g_handle, r);
-        g_last_error = r;
-        return QC_ERR_CALL_FAIL;
-    }
-
-    /* 建立回调全局引用 */
+    /* 建立回调全局引用（只建一次） */
     if (!g_callback_obj) {
         jclass c = (*env)->FindClass(env, "com/c11/dvr/rec/QCarCamJni");
         if (c) {
             g_callback_obj = (jobject) (*env)->NewGlobalRef(env, c);
-            /* [2026-12-16] 修正签名：Java 的是 dispatchFrame(int,byte[],int,int,int,long,long)
-             * = (I[BIIIJJ)V；旧代码多写了一个 I → NoSuchMethodError → JNI abort 崩溃 */
             g_dispatch_frame = (*env)->GetStaticMethodID(env, c, "dispatchFrame",
                 "(I[BIIIJJ)V");
             g_dispatch_error = (*env)->GetStaticMethodID(env, c, "dispatchError",
@@ -542,59 +561,100 @@ Java_com_c11_dvr_rec_QCarCamJni_start(JNIEnv* env, jclass clazz) {
         }
     }
 
-    g_running = 1;
-    if (!g_thread_started) {
-        if (pthread_create(&g_capture_thread, NULL, capture_loop, NULL) == 0) {
-            g_thread_started = 1;
+    pthread_mutex_lock(&g_lock);
+    int any = 0;
+    int ret = QC_OK;
+    for (int slot = 0; slot < QC_MAX_STREAMS; slot++) {
+        QcCamStream* s = &g_cam[slot];
+        if (!s->handle || s->started) continue;
+        any = 1;
+        if (s->bufCount == 0) LOGW("start: cam%d has no ION buffers (setBuffers failed?)", slot);
+
+        int r = g_ais.start(s->handle);
+        if (r != 0) {
+            LOGE("qcarcam_start(cam%d handle=%p) returned %d", slot, s->handle, r);
+            s->lastErr = r;
+            g_last_error = r;
+            ret = QC_ERR_CALL_FAIL;
+            continue;
+        }
+        s->started = 1;
+        s->running = 1;
+        if (pthread_create(&s->thread, NULL, capture_loop, (void*) (long) slot) == 0) {
+            s->threadStarted = 1;
+            LOGI("cam%d start OK, capture thread created (handle=%p)", slot, s->handle);
         } else {
-            g_running = 0;
-            LOGE("pthread_create failed");
-            return QC_ERR_CALL_FAIL;
+            s->running = 0;
+            s->started = 0;
+            s->lastErr = QC_ERR_CALL_FAIL;
+            LOGE("cam%d pthread_create failed", slot);
+            ret = QC_ERR_CALL_FAIL;
+            continue;
         }
     }
-
-    LOGI("start OK");
-    return QC_OK;
+    pthread_mutex_unlock(&g_lock);
+    if (!any) return QC_ERR_STATE;
+    g_last_error = (ret == QC_OK) ? 0 : g_last_error;
+    return ret;
 }
 
+/* ── stop()：通知所有采集线程退出并 join，再逐路 qcarcam_stop ── */
 JNIEXPORT jint JNICALL
 Java_com_c11_dvr_rec_QCarCamJni_stop(JNIEnv* env, jclass clazz) {
-    g_running = 0;
-    if (g_thread_started) {
-        pthread_join(g_capture_thread, NULL);
-        g_thread_started = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int slot = 0; slot < QC_MAX_STREAMS; slot++) {
+        g_cam[slot].running = 0;
     }
-    if (g_ais.stop && g_handle) {
-        int r = g_ais.stop(g_handle);
-        if (r != 0) LOGW("qcarcam_stop(handle=%p) returned %d", g_handle, r);
+    pthread_mutex_unlock(&g_lock);
+
+    for (int slot = 0; slot < QC_MAX_STREAMS; slot++) {
+        QcCamStream* s = &g_cam[slot];
+        if (s->threadStarted) {
+            pthread_join(s->thread, NULL);
+            s->threadStarted = 0;
+            LOGI("cam%d capture thread joined (frames=%lld)", slot, s->seq);
+        }
+        if (s->started && g_ais.stop && s->handle) {
+            int r = g_ais.stop(s->handle);
+            if (r != 0) LOGW("qcarcam_stop(cam%d handle=%p) returned %d", slot, s->handle, r);
+            s->started = 0;
+        }
     }
     LOGI("stop OK");
     return QC_OK;
 }
 
+/* ── close()：逐路关闭句柄 + 释放该路 ION 缓冲 ── */
 JNIEXPORT jint JNICALL
 Java_com_c11_dvr_rec_QCarCamJni_close(JNIEnv* env, jclass clazz) {
-    if (g_ais.close && g_opened && g_handle) {
-        int r = g_ais.close(g_handle);
-        if (r != 0) LOGW("qcarcam_close(handle=%p) returned %d", g_handle, r);
+    pthread_mutex_lock(&g_lock);
+    for (int slot = 0; slot < QC_MAX_STREAMS; slot++) {
+        QcCamStream* s = &g_cam[slot];
+        if (s->handle == NULL && s->bufCount == 0) continue;
+        if (g_ais.close && s->opened && s->handle) {
+            int r = g_ais.close(s->handle);
+            if (r != 0) LOGW("qcarcam_close(cam%d handle=%p) returned %d", slot, s->handle, r);
+        }
+        qc_free_stream_buffers(s);
+        s->handle = NULL;
+        s->opened = 0;
+        s->started = 0;
+        s->running = 0;
+        LOGI("close cam%d done", slot);
     }
-    for (unsigned int i = 0; i < g_buf_count; i++) {
-        if (g_buf_va[i]) { munmap(g_buf_va[i], QC_FRAME_SIZE); g_buf_va[i] = NULL; }
-        if (g_buf_fd[i] >= 0) { close(g_buf_fd[i]); g_buf_fd[i] = -1; }
-    }
-    g_buf_count = 0;
-    g_handle = NULL;
-    g_opened = 0;
+    pthread_mutex_unlock(&g_lock);
     return QC_OK;
 }
 
 JNIEXPORT jint JNICALL
 Java_com_c11_dvr_rec_QCarCamJni_uninitialize(JNIEnv* env, jclass clazz) {
+    pthread_mutex_lock(&g_lock);
     if (g_ais.uninitialize && g_initialized) {
         int r = g_ais.uninitialize();
         if (r != 0) LOGW("qcarcam_uninitialize returned %d", r);
     }
     g_initialized = 0;
+    pthread_mutex_unlock(&g_lock);
 
     if (g_callback_obj) {
         (*env)->DeleteGlobalRef(env, g_callback_obj);
@@ -608,4 +668,16 @@ Java_com_c11_dvr_rec_QCarCamJni_uninitialize(JNIEnv* env, jclass clazz) {
 JNIEXPORT jint JNICALL
 Java_com_c11_dvr_rec_QCarCamJni_lastError(JNIEnv* env, jclass clazz) {
     return (jint) g_last_error;
+}
+
+/* ── 新增：某路距最近一次成功取帧的毫秒数；从未取到返回 -1（供 Java 看门狗） ── */
+JNIEXPORT jlong JNICALL
+Java_com_c11_dvr_rec_QCarCamJni_lastFrameAgeMs(JNIEnv* env, jclass clazz, jint inputId) {
+    int slot = (int) inputId;
+    if (slot < 0 || slot >= QC_MAX_STREAMS) return -1L;
+    long long last = g_cam[slot].lastFrameNs;
+    if (last <= 0) return -1L;
+    long long ageNs = qc_now_ns() - last;
+    if (ageNs < 0) ageNs = 0;
+    return (jlong) (ageNs / 1000000LL);
 }

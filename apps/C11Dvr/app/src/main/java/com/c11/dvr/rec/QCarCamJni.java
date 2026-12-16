@@ -164,6 +164,12 @@ public final class QCarCamJni {
     /** 获取最近一次错误码 */
     public static native int lastError();
 
+    /**
+     * [2026-12-16 B] 某路距最近一次成功取帧的毫秒数（native CLOCK_MONOTONIC 计算）；
+     * 该路尚未取到过帧返回 -1。供 Java 帧停滞看门狗使用。
+     */
+    public static native long lastFrameAgeMs(int inputId);
+
     // ══════════════════════════════════════════════════════════
     // 高层封装：安全调用（自动处理未加载/异常）
     // ══════════════════════════════════════════════════════════
