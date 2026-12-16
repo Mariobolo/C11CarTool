@@ -81,6 +81,8 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
     private long totalBytes = 0;
     /** 当前已用（字节），由上层注入 */
     private long usedBytes = 0;
+    /** [2026-12-16] 录制目录，配额决策命中时真正删除磁盘上的最早片段 */
+    private java.io.File recordDir = null;
 
     public RecordingController() {
         sm.setListener(new RecordingStateMachine.Listener() {
@@ -108,6 +110,7 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
      */
     public void refreshStorage(java.io.File dir) {
         try {
+            this.recordDir = dir;
             android.os.StatFs sf = new android.os.StatFs(dir.getAbsolutePath());
             long total = sf.getBlockCountLong() * sf.getBlockSizeLong();
             long avail = sf.getAvailableBlocksLong() * sf.getBlockSizeLong();
@@ -345,6 +348,23 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
 
         // 执行删除决策（由上层实际删文件；这里只更新统计）
         for (RecordingQuotaManager.Segment s : d.toDelete) {
+            // [2026-12-16 修复] 之前只从内存 history 移除、从不删磁盘文件 →
+            // 配额形同虚设，磁盘会一直涨满。这里真正删掉最早片段（含残留 .tmp/.broken）。
+            boolean deleted = true;
+            if (recordDir != null) {
+                java.io.File f = new java.io.File(recordDir, s.name);
+                if (f.exists()) deleted = f.delete();
+                // 顺带清可能存在的半成品/隔离文件
+                String stem = s.name.endsWith(".mp4")
+                        ? s.name.substring(0, s.name.length() - 4) : s.name;
+                new java.io.File(recordDir, stem + SafeMp4Writer.SUFFIX_TMP).delete();
+                new java.io.File(recordDir, stem + SafeMp4Writer.SUFFIX_BROKEN).delete();
+            }
+            if (!deleted) {
+                android.util.Log.w(TAG, "配额删除失败: " + s.name);
+                // 删不掉就别从统计里抹掉，避免下次重复计数丢失
+                continue;
+            }
             history.remove(s);
             usedBytes -= s.sizeBytes;
         }
