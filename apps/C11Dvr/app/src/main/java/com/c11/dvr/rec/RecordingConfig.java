@@ -30,9 +30,13 @@ public final class RecordingConfig {
     /** 关键帧间隔（秒）：便于快速定位 */
     public static final int IFRAME_SEC = 1;
 
-    /** 分辨率 */
-    public static final int WIDTH = 1920;
-    public static final int HEIGHT = 1080;
+    /** 分辨率
+     * [2026-12-16 实测修正] 缓冲区 1920×1300（4,992,000B）但**有效画面是 1280×960**
+     * （raw dump：每行 1280 px 有数据，行 stride 3840，其余全 0）。
+     * 之前按 1920×1300 编码 → 画面只占左上 1280×960、右下纯绿。
+     * 现在编码器按有效尺寸 1280×960 开。 */
+    public static final int WIDTH = 1280;
+    public static final int HEIGHT = 960;
 
     /** 停车多久后降帧率（毫秒）：1 小时 */
     public static final long PARKED_AFTER_MS = 60 * 60 * 1000L;

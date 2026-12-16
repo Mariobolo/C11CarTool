@@ -17,8 +17,14 @@
 #include <jni.h>
 #include <android/log.h>
 #include <dlfcn.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <pthread.h>
 #include <time.h>
 
@@ -80,8 +86,44 @@ typedef int  (*fn_qcarcam_close)(void* handle);
 typedef int  (*fn_qcarcam_start)(void* handle);
 typedef int  (*fn_qcarcam_stop)(void* handle);
 typedef int  (*fn_qcarcam_s_buffers)(void* handle, void* buffers, int count);
-typedef int  (*fn_qcarcam_get_frame)(void* handle, void* out_frame, void* a2, int a3);
-typedef int  (*fn_qcarcam_release_frame)(void* handle, void* frame);
+/* [2026-12-16] qcarcam_get_frame(hndl, p_frame_info, timeout_ns(u64), flags(u32))
+ * 之前把第3参传了 NULL（timeout=0 非阻塞）→ 没新帧立刻返 47，再 sleep20ms 重试。
+ * 正确用法：第3参是 timeout（纳秒），第4参是 flags。 */
+typedef int  (*fn_qcarcam_get_frame)(void* handle, void* out_frame,
+                                     unsigned long long timeout_ns, unsigned int flags);
+typedef int  (*fn_qcarcam_release_frame)(void* handle, unsigned int idx);
+
+/* [2026-12-16] qcarcam 4.7 结构（公开 qcarcam_types.h，与 libais_client.so 反汇编吻合）：
+ *   qcarcam_plane_t   {uint width,height,stride,size; void* p_buf;}       24 B
+ *   qcarcam_buffer_t  {qcarcam_plane_t planes[3]; uint n_planes;}        80 B
+ *   qcarcam_buffers_t {uint color_fmt; qcarcam_buffer_t* buffers; uint n_buffers; uint flags;}
+ * 反汇编 ais_s_buffers 校验：读 [arg+0x10] 作为 n_buffers(≤12)，按 n_buffers*80 拷贝描述符数组。 */
+typedef struct {
+    unsigned int width;
+    unsigned int height;
+    unsigned int stride;
+    unsigned int size;
+    void*        p_buf;
+} qcarcam_plane_t;
+
+typedef struct {
+    qcarcam_plane_t planes[3];
+    unsigned int    n_planes;
+} qcarcam_buffer_t;
+
+typedef struct {
+    unsigned int      color_fmt;
+    qcarcam_buffer_t* buffers;
+    unsigned int      n_buffers;
+    unsigned int      flags;
+} qcarcam_buffers_t;
+
+#define QC_FRAME_W 1920
+#define QC_FRAME_H 1300
+#define QC_STRIDE  (QC_FRAME_W * 2)
+#define QC_FRAME_SIZE ((size_t) QC_STRIDE * QC_FRAME_H)
+#define QC_COLOR_FMT_UYVY 0x07080102u   /* xp_capture 实测用的 color_fmt */
+#define QC_MAX_BUFS 12
 
 static struct {
     void* handle;
@@ -110,6 +152,48 @@ static volatile int g_running = 0;
 static volatile int g_last_error = 0;
 /* [2026-12-16] qcarcam_open 返回的 64 位 handle（之前被 int 截断误判失败） */
 static void* g_handle = NULL;
+/* [2026-12-16] s_buffers 用的缓冲区（0 字节初始化；must 保持有效直到 close）
+ * ★ 关键发现（xp_capture 反汇编）：描述符 +0x10（planes[0].p_buf 位置）放的是
+ *   **ION 申请的 fd**（不是 VA）。ais_conn_export_hv 会拿它去 mmap(fd,...) 再 habmm_export。
+ *   之前填 malloc 指针 → mmap(fd=低32位指针) 失败 → habmm_export EINVAL(-22)。
+ *   xp_capture 的 ION：open("/dev/ion", O_RDONLY|O_CLOEXEC) → ioctl(0xc0184900)
+ *   struct { u64 len; u32 heap_id_mask(1<<25); u32 flags(1); int handle/fd; } */
+static qcarcam_buffer_t  g_buf_desc[QC_MAX_BUFS];
+static int               g_buf_fd[QC_MAX_BUFS];   /* ION fd（每个缓冲区一个） */
+static unsigned char*    g_buf_va[QC_MAX_BUFS];   /* 我们自己 mmap 的 VA（读帧用） */
+static unsigned int      g_buf_count = 0;
+static qcarcam_buffers_t g_bufs;
+
+#define QC_ION_IOC_ALLOC 0xc0184900UL
+#define QC_ION_HEAP_MASK (1u << 25)   /* xp_capture 实测值 */
+
+static int qc_ion_alloc_fd(unsigned int len) {
+    int ionfd = open("/dev/ion", O_RDONLY | O_CLOEXEC);
+    if (ionfd < 0) {
+        LOGE("open /dev/ion failed: %s", strerror(errno));
+        return -1;
+    }
+    struct {
+        unsigned long long len;
+        unsigned int heap_id_mask;
+        unsigned int flags;
+        int handle;
+        int pad;
+    } req;
+    memset(&req, 0, sizeof(req));
+    req.len = len;
+    req.heap_id_mask = QC_ION_HEAP_MASK;
+    req.flags = 1;
+    int r = ioctl(ionfd, QC_ION_IOC_ALLOC, &req);
+    int e = errno;
+    close(ionfd);
+    if (r < 0) {
+        LOGE("ION_IOC_ALLOC(len=%u) failed: %s (errno=%d)", len, strerror(e), e);
+        return -1;
+    }
+    LOGI("ION alloc OK: len=%u fd=%d", len, req.handle);
+    return req.handle;
+}
 
 static pthread_t    g_capture_thread;
 static int          g_thread_started = 0;
@@ -160,12 +244,14 @@ static void* capture_loop(void* arg) {
     LOGI("capture_loop started");
     long long seq = 0;
 
-    /* [2026-12-15 离线修正] 帧尺寸采用实机实测值（报告 240）：
-     * 1920×1300×2 = 4,992,000 B/帧（334,464,000 B ÷ 67 帧实测，
-     * 推翻车友口述的 4,988,672）。RecordConfig 已用同一实测值。 */
-    const int FRAME_W = 1920;
-    const int FRAME_H = 1300;
-    const int STRIDE  = FRAME_W * 2;   /* UYVY: 2 字节/像素 */
+    /* [2026-12-16 实测修正] 缓冲区 1920×1300(4,992,000B) 但实际有效画面只有
+     * **1280×960**：raw dump 显示每行 0..2559 字节有数据（=1280 px UYVY），
+     * 行 stride 仍是 3840（1920*2），rows 960..1299 和 cols 1280..1919 全 0（纯绿）。
+     * 之前按 1920×1300 送编码器 → 画面左上角 1280×960、右下纯绿。
+     * 现在：传给 Java 的宽高用有效值 1280×960，stride 保持 3840。 */
+    const int FRAME_W = 1280;
+    const int FRAME_H = 960;
+    const int STRIDE  = 3840;   /* 1920*2：行 stride 仍是 3840（不是 FRAME_W*2） */
     size_t bufSize = (size_t) STRIDE * FRAME_H;
     unsigned char* frameBuf = (unsigned char*) malloc(bufSize);
 
@@ -184,25 +270,46 @@ static void* capture_loop(void* arg) {
     while (g_running) {
         if (g_ais.get_frame && g_handle) {
             memset(frame_struct, 0, sizeof(frame_struct));
-            int r = g_ais.get_frame(g_handle, frame_struct, NULL, 500 /*ms 超时*/);
+            /* [2026-12-16] 第3参=timeout(纳秒)，第4参=flags。之前误把 timeout 传 NULL→0 非阻塞→每帧一次 47 */
+            int r = g_ais.get_frame(g_handle, frame_struct, 100000000ULL /*100ms*/, 0);
             if (r == 0) {
                 if (!logged_struct) {
                     logged_struct = 1;
-                    LOGI("frame struct: [0]=%p [1]=%p [2]=%p [3]=%p [4]=%p [5]=%p",
-                         (void*) frame_struct[0], (void*) frame_struct[1],
-                         (void*) frame_struct[2], (void*) frame_struct[3],
-                         (void*) frame_struct[4], (void*) frame_struct[5]);
+                    LOGI("frame struct: [0]=0x%llx [1]=0x%llx [2]=0x%llx [3]=0x%llx [4]=0x%llx [5]=0x%llx",
+                         frame_struct[0], frame_struct[1], frame_struct[2],
+                         frame_struct[3], frame_struct[4], frame_struct[5]);
                 }
-                unsigned char* data = (unsigned char*) frame_struct[0];
-                if (!data) { g_last_error = -100; continue; }
+                /* [2026-12-16] frame_info = qcarcam_frame_info_t (48B):
+                 *   [0] low32=idx, high32=flags; [1] low32=seq_no;
+                 *   [2] timestamp; [3] timestamp_system; [4] sof_qtimestamp; [5] field_type
+                 * 数据在 qcarcam_buffers_t.buffers[idx] 的 ION 内存里 → 用我们 mmap 的 g_buf_va[idx] */
+                unsigned int idx = (unsigned int) (frame_struct[0] & 0xffffffffULL);
+                unsigned char* data = (idx < g_buf_count) ? g_buf_va[idx] : NULL;
+                if (!data) {
+                    g_last_error = -100;
+                    if (g_ais.release_frame && idx < 16) g_ais.release_frame(g_handle, idx);
+                    continue;
+                }
+                /* [2026-12-16 debug] 首帧 dump 原始 UYVY，分析实际分辨率/stride 布局 */
+                {
+                    static int s_dumped = 0;
+                    if (!s_dumped) {
+                        s_dumped = 1;
+                        FILE* df = fopen("/storage/emulated/0/Android/data/com.c11.dvr/files/recordings/raw_0.uyvy", "wb");
+                        if (df) { fwrite(data, 1, QC_FRAME_SIZE, df); fclose(df); LOGI("raw dump written (%zu B)", (size_t) QC_FRAME_SIZE); }
+                        else LOGE("raw dump fopen failed: %s", strerror(errno));
+                    }
+                }
                 struct timespec ts;
                 clock_gettime(CLOCK_MONOTONIC, &ts);
                 long long nanos = (long long) ts.tv_sec * 1000000000LL + ts.tv_nsec;
                 call_dispatch_frame(env, 0, data, FRAME_W, FRAME_H,
                                     STRIDE, nanos, seq++);
+                if (g_ais.release_frame) g_ais.release_frame(g_handle, idx);
             } else {
-                /* 超时/无帧，继续等待 */
+                /* 超时/无帧，继续等待；[2026-12-16] 加 20ms 退避防止错误刷屏 */
                 g_last_error = r;
+                usleep(20000);
             }
         } else {
             /* 没有 get_frame 符号：说明该库不支持拉模式
@@ -366,9 +473,61 @@ Java_com_c11_dvr_rec_QCarCamJni_setBuffers(JNIEnv* env, jclass clazz, jint count
         LOGW("qcarcam_s_buffers not found, skip");
         return QC_OK;
     }
-    /* [2026-12-16] 真签名是 (handle, buffers_struct, count)；buffers 结构未标定，
-     * 暂时跳过（返回 OK）并记录，待上机用真实结构补。 */
-    LOGW("setBuffers: skipped (buffers struct 未标定, count=%d)", count);
+    /* [2026-12-16] 按 qcarcam_buffers_t 真实结构实现：
+     *   color_fmt + buffers* + n_buffers + flags
+     *   qcarcam_buffer_t = 3×plane + n_planes（80B）
+     *   plane = {width,height,stride,size,p_buf}
+     * count 由 Java 侧传入（实际 4）。 */
+    int n = count;
+    if (n < 1) n = 1;
+    if (n > QC_MAX_BUFS) n = QC_MAX_BUFS;
+
+    for (unsigned int i = 0; i < g_buf_count; i++) {
+        if (g_buf_fd[i] >= 0) { close(g_buf_fd[i]); g_buf_fd[i] = -1; }
+    }
+    g_buf_count = 0;
+
+    for (int i = 0; i < n; i++) {
+        int fd = qc_ion_alloc_fd((unsigned int) QC_FRAME_SIZE);
+        if (fd < 0) {
+            LOGE("setBuffers: ION alloc failed at %d", i);
+            for (int k = 0; k < i; k++) { close(g_buf_fd[k]); g_buf_fd[k] = -1; }
+            return QC_ERR_CALL_FAIL;
+        }
+        g_buf_fd[i] = fd;
+        /* 自己 mmap 一份读帧（与库 export 的同一块物理内存） */
+        void* va = mmap(NULL, QC_FRAME_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (va == MAP_FAILED) {
+            LOGE("setBuffers: mmap(fd=%d) failed: %s", fd, strerror(errno));
+            close(fd); g_buf_fd[i] = -1;
+            for (int k = 0; k < i; k++) { close(g_buf_fd[k]); g_buf_fd[k] = -1; }
+            return QC_ERR_CALL_FAIL;
+        }
+        madvise(va, QC_FRAME_SIZE, MADV_SEQUENTIAL);
+        g_buf_va[i] = (unsigned char*) va;
+        qcarcam_buffer_t* b = &g_buf_desc[i];
+        memset(b, 0, sizeof(*b));
+        b->n_planes = 1;
+        b->planes[0].width  = QC_FRAME_W;
+        b->planes[0].height = QC_FRAME_H;
+        b->planes[0].stride = QC_STRIDE;
+        b->planes[0].size   = (unsigned int) QC_FRAME_SIZE;
+        b->planes[0].p_buf  = (void*) (unsigned long) fd;   /* ★ ION fd，不是 VA */
+    }
+    memset(&g_bufs, 0, sizeof(g_bufs));
+    g_bufs.color_fmt = QC_COLOR_FMT_UYVY;
+    g_bufs.buffers   = g_buf_desc;
+    g_bufs.n_buffers = (unsigned int) n;
+    g_bufs.flags     = 0;
+
+    int r = g_ais.s_buffers(g_handle, &g_bufs, 0);
+    LOGI("qcarcam_s_buffers(handle=%p, n=%d, color_fmt=0x%x, fd0=%d) returned %d",
+         g_handle, n, g_bufs.color_fmt, g_buf_fd[0], r);
+    if (r != 0) {
+        g_last_error = r;
+        return QC_ERR_CALL_FAIL;
+    }
+    g_buf_count = (unsigned int) n;
     return QC_OK;
 }
 
@@ -390,8 +549,10 @@ Java_com_c11_dvr_rec_QCarCamJni_start(JNIEnv* env, jclass clazz) {
         jclass c = (*env)->FindClass(env, "com/c11/dvr/rec/QCarCamJni");
         if (c) {
             g_callback_obj = (jobject) (*env)->NewGlobalRef(env, c);
+            /* [2026-12-16] 修正签名：Java 的是 dispatchFrame(int,byte[],int,int,int,long,long)
+             * = (I[BIIIJJ)V；旧代码多写了一个 I → NoSuchMethodError → JNI abort 崩溃 */
             g_dispatch_frame = (*env)->GetStaticMethodID(env, c, "dispatchFrame",
-                "(I[BIIIIJJ)V");
+                "(I[BIIIJJ)V");
             g_dispatch_error = (*env)->GetStaticMethodID(env, c, "dispatchError",
                 "(ILjava/lang/String;)V");
             (*env)->DeleteLocalRef(env, c);
@@ -437,6 +598,11 @@ Java_com_c11_dvr_rec_QCarCamJni_close(JNIEnv* env, jclass clazz) {
         int r = g_ais.close(g_handle);
         if (r != 0) LOGW("qcarcam_close(handle=%p) returned %d", g_handle, r);
     }
+    for (unsigned int i = 0; i < g_buf_count; i++) {
+        if (g_buf_va[i]) { munmap(g_buf_va[i], QC_FRAME_SIZE); g_buf_va[i] = NULL; }
+        if (g_buf_fd[i] >= 0) { close(g_buf_fd[i]); g_buf_fd[i] = -1; }
+    }
+    g_buf_count = 0;
     g_handle = NULL;
     g_opened = 0;
     return QC_OK;

@@ -51,10 +51,10 @@
             android:exported="false"
             android:label="BEV 环视" />
 
-        <!-- ★ 录像/哨兵服务 -->
+        <!-- ★ 录像/哨兵服务；[2026-12-16] exported=true：支持 adb am 带 camera/multiCam extras 启动 -->
         <service
             android:name=".rec.RecordService"
-            android:exported="false" />
+            android:exported="true" />
 
     </application>
 </manifest>

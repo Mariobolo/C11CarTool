@@ -355,6 +355,7 @@ public class RecordingActivity extends Activity {
         File recDir = new File(getExternalFilesDir(null), "recordings");
         if (!recDir.exists()) recDir.mkdirs();
         controller.setFrameSink(new MediaCodecFrameSink(recDir));
+        controller.refreshStorage(recDir);   // [2026-12-16] 补存储统计（之前 totalBytes=0 → 永远空间不足）
 
         // ⚠ QCarCam 参数待实机标定，此处用占位值
         String libDir = new java.io.File(getFilesDir(), "qccam/lib").getAbsolutePath();
@@ -414,6 +415,7 @@ public class RecordingActivity extends Activity {
         sw.setText("切换");
         sw.setAllCaps(false);
         sw.setTextSize(12);
+        if (items.length <= 1) sw.setVisibility(View.GONE);   /* 只有一档（如分辨率 1280×960 原生）就不显示切换 */
         sw.setOnClickListener(v -> {
             int cur = getter.getAsInt();
             int next = (cur + 1) % items.length;

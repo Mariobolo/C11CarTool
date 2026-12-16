@@ -57,12 +57,15 @@ public final class RecordService extends Service {
     private int fps = RecordConfig.FPS_DEFAULT;
     /** [v0.3.49] 是否 4 路同时录制 */
     private boolean multiCam = false;
+    /** [2026-12-16 用户定调] 录像不涉及 ACC：默认忽略 AC 信号（camera_acc_sts=0 曾被当 OFF → 1 秒就停；
+     * 哨兵本来就是熄火录）。ignoreAcc 默认 true；保留字段便于以后重新设计。 */
+    private boolean ignoreAcc = true;
 
     private final Runnable powerPoll = new Runnable() {
         @Override public void run() {
             if (!running) return;
             int acc = readAcc();
-            powerWatcher.feed(acc);
+            if (!ignoreAcc) powerWatcher.feed(acc);
             powerHandler.postDelayed(this, RecordConfig.POWER_POLL_MS);
         }
     };
@@ -81,6 +84,7 @@ public final class RecordService extends Service {
             if (cam >= 0 && cam <= 3) currentCamera = cam;
             if (RecordConfig.validFps(f)) fps = f;
             multiCam = intent.getBooleanExtra("multiCam", false);
+            ignoreAcc = intent.getBooleanExtra("ignoreAcc", true);   /* [2026-12-16] 默认不涉及 ACC */
         }
         startForeground(1001, buildNotification());
         startRecording();
@@ -122,6 +126,16 @@ public final class RecordService extends Service {
         if (!recDir.exists()) recDir.mkdirs();
         // 启动前清理上次断电残留的 .tmp（SafeMp4Writer 断电保护）
         SafeMp4Writer.sweepOrphans(recDir);
+        controller.refreshStorage(recDir);   // [2026-12-16] 补存储统计（之前 totalBytes=0 → 永远空间不足）
+        // [2026-12-16] 补状态机设置（原来只有 RecordingActivity 设过；RecordService 没设 → NO_DIR "请先选择保存目录"）
+        try {
+            RecordingSettings rs = new RecordingStore(this).load();
+            controller.stateMachine().setDirSelected(true);
+            controller.stateMachine().setQuotaPercent(rs.quotaPercent());
+        } catch (Throwable t) {
+            controller.stateMachine().setDirSelected(true);
+            android.util.Log.w(TAG, "读取录制设置失败，用默认配额: " + t);
+        }
 
         String libDir = new File(getFilesDir(), RecordConfig.LIB_SUBDIR).getAbsolutePath();
 

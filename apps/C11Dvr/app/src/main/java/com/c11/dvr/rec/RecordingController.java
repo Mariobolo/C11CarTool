@@ -101,6 +101,22 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
         this.usedBytes = usedBytes;
     }
 
+    /**
+     * [2026-12-16 修复] 用 StatFs 刷新存储统计。
+     * 之前 setStorage 从未被调用 → totalBytes=0 → quota=0 →
+     * RecordingQuotaManager.decide 永远判定“已有视频仅 N 个…停止录制”。
+     */
+    public void refreshStorage(java.io.File dir) {
+        try {
+            android.os.StatFs sf = new android.os.StatFs(dir.getAbsolutePath());
+            long total = sf.getBlockCountLong() * sf.getBlockSizeLong();
+            long avail = sf.getAvailableBlocksLong() * sf.getBlockSizeLong();
+            setStorage(total, total - avail);
+        } catch (Throwable t) {
+            android.util.Log.w("C11Dvr", "refreshStorage 失败: " + t);
+        }
+    }
+
     public RecordingStateMachine stateMachine() { return sm; }
 
     // ══════════════════════════════════════════════════════════

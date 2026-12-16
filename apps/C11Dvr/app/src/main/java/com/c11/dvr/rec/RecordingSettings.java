@@ -28,10 +28,10 @@ public final class RecordingSettings {
 
     /** 分辨率选项：标签 + 宽高 */
     public static final String[] RES_LABELS = {
-            "1920×1080 (1080P)", "1280×720 (720P)", "960×540 (540P)"
+            "1280×960（原生）"
     };
     public static final int[][] RES_SIZES = {
-            {1920, 1080}, {1280, 720}, {960, 540}
+            {1280, 960}
     };
     public static final int RES_DEFAULT = 0;
 
@@ -257,7 +257,7 @@ public final class RecordingSettings {
         check("默认未选过", !s.everSelected());
 
         // v0.4.0 新默认值
-        check("默认分辨率1080P", s.width() == 1920 && s.height() == 1080);
+        check("默认分辨率1280×960", s.width() == 1280 && s.height() == 960);
         check("默认码率8M", s.bitrate() == 8_000_000);
         check("默认帧率25", s.fps() == 25);
         check("默认四路全景", s.isAllCameras());
@@ -292,7 +292,7 @@ public final class RecordingSettings {
 
         // ── v0.4.0 视频参数 ──
         s.setResolutionIdx(1);
-        check("720P", s.width() == 1280 && s.height() == 720);
+        check("分辨率只有原生一档", s.width() == 1280 && s.height() == 960);
         s.setBitrateIdx(3);
         check("2M码率", s.bitrate() == 2_000_000);
         s.setFpsIdx(0);
@@ -321,7 +321,7 @@ public final class RecordingSettings {
 
         // 摘要
         check("摘要含未选择", s.summary().contains("未选择"));
-        check("视频摘要含1080P", s.videoSummary().contains("1080P"));
+        check("视频摘要含1280×960", s.videoSummary().contains("1280×960"));
 
         // 空 URI 不视为已选
         RecordingSettings s2 = new RecordingSettings();

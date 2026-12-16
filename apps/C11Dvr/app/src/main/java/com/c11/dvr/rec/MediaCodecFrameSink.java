@@ -65,6 +65,9 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
     private long writtenBytes = 0;
     private boolean closed = false;
     private String lastError = "";
+    /** [2026-12-16] open 完成(编码器已 start+muxer 已建)才为 true；之前 write 直接丢帧不抛异常
+     *  （修前几帧 IllegalStateException 竞态：safeStart 先起采集线程，sink.open 后完成）。 */
+    private volatile boolean ready = false;
 
     /** 编码输出缓冲信息 */
     private final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
@@ -90,6 +93,7 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
     @Override
     public boolean open(String segmentName, int width, int height, int fps) {
         try {
+            ready = false;
             // 1) 断电安全写入器（先建 .tmp）
             writer = new SafeMp4Writer(dir, stripMp4(segmentName));
             if (!writer.open()) {
@@ -143,6 +147,7 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
             lastError = "";
             Log.i(TAG, "open: " + segmentName + " " + width + "x" + height + "@" + fps
                     + " codec=" + activeMime);
+            ready = true;
             return true;
         } catch (Throwable t) {
             lastError = String.valueOf(t);
@@ -154,7 +159,7 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
 
     @Override
     public void write(byte[] data, int width, int height, int stride, long tsNanos) {
-        if (encoder == null || closed || data == null) return;
+        if (!ready || encoder == null || closed || data == null) return;
         try {
             // 1) UYVY → NV12（4:2:2 → 4:2:0）
             byte[] nv12 = uyvyToNv12(data, width, height, stride);
@@ -216,6 +221,7 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
     public long close() {
         if (closed) return writtenBytes;
         closed = true;
+        ready = false;
         boolean stopOk = false;
         try {
             // 1) 循环 drain 掏空编码器（最多 5 轮，帧间 sleep 20ms，与参考实现一致）
