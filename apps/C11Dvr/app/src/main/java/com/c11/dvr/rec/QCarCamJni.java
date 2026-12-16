@@ -78,6 +78,25 @@ public final class QCarCamJni {
          */
         void onFrame(int inputId, byte[] data, int width, int height,
                      int stride, long timestampNanos, long frameSeq);
+
+        /**
+         * [2026-12-16 D1 零拷贝] 帧就绪通知（不携带 byte[] 帧数据）。
+         *
+         * <p>native 采集线程已把该路当前帧准备好；实现方应在本回调内同步调用
+         * {@link QCarCamJni#nativeConvertFrameToNv12(int, java.nio.ByteBuffer, int, int, int)}
+         * 把帧直写进编码器输入 buffer（回调返回后 native 立即 release_frame，帧失效）。
+         * 默认实现回退到旧 byte[] 回调（由 native 侧 directMode=0 决定不走本回调）。</p>
+         *
+         * @param inputId 摄像头 input 编号
+         * @param width   有效宽（1280）
+         * @param height  有效高（960）
+         * @param stride  行跨度（3840）
+         * @param timestampNanos 采集时间戳（CLOCK_MONOTONIC ns）
+         * @param frameSeq 帧序号
+         * @param lumaGrid 16×16 亮度采样（256 字节，供 MotionDetector 使用；与旧采样坐标一致）
+         */
+        default void onFrameDirect(int inputId, int width, int height, int stride,
+                                   long timestampNanos, long frameSeq, byte[] lumaGrid) { }
     }
 
     /** 错误回调 */
@@ -102,6 +121,19 @@ public final class QCarCamJni {
                 cb.onFrame(inputId, data, width, height, stride, tsNanos, seq);
             } catch (Throwable t) {
                 android.util.Log.w(TAG, "帧回调异常: " + t);
+            }
+        }
+    }
+
+    /** 由 native 层调用（勿直接调用）：[D1] 帧就绪通知（无大 byte[]） */
+    static void dispatchFrameDirect(int inputId, int width, int height, int stride,
+                                    long tsNanos, long seq, byte[] lumaGrid) {
+        FrameCallback cb = sFrameCb;
+        if (cb != null) {
+            try {
+                cb.onFrameDirect(inputId, width, height, stride, tsNanos, seq, lumaGrid);
+            } catch (Throwable t) {
+                android.util.Log.w(TAG, "帧直写回调异常: " + t);
             }
         }
     }
@@ -169,6 +201,20 @@ public final class QCarCamJni {
      * 该路尚未取到过帧返回 -1。供 Java 帧停滞看门狗使用。
      */
     public static native long lastFrameAgeMs(int inputId);
+
+    /**
+     * [2026-12-16 D1] 选择 native 采集回调模式：
+     * true=帧就绪通知（onFrameDirect + nativeConvertFrameToNv12 直写编码器输入 buffer，零 byte[] 拷贝）；
+     * false=旧 byte[] 回调（回退/A-B 对照）。必须在 start() 之前调用。
+     */
+    public static native int setDirectMode(boolean enabled);
+
+    /**
+     * [2026-12-16 D1] 把当前回调帧（UYVY）用 NEON 转成 NV12 直接写入 dst 的 direct 地址。
+     * 只能在 {@link FrameCallback#onFrameDirect} 内、同一路采集线程上调用；返回 0=成功，负=失败。
+     */
+    public static native int nativeConvertFrameToNv12(int inputId, java.nio.ByteBuffer dst,
+                                                      int width, int height, int stride);
 
     // ══════════════════════════════════════════════════════════
     // 高层封装：安全调用（自动处理未加载/异常）

@@ -103,6 +103,22 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
 
     // NV12 复用缓冲（每帧不再 new byte[1.8MB]）
     private byte[] nv12Scratch = null;
+    /** [D1] 非 direct 输入 buffer 的兜底中转（仅在 getInputBuffer 非 direct 或 native 直写失败时惰性分配） */
+    private ByteBuffer directScratch = null;
+
+    // [D1] 直写模式统计（每 30s 打一条：直写帧数/回退次数/转换与 drain 平均耗时）
+    private long statFrames = 0;
+    private long statConvertNs = 0;
+    private long statDrainNs = 0;
+    private long statFallback = 0;
+    private long statAttempts = 0;
+    private long statNoInputBuf = 0;
+    private long statInNull = 0;
+    private long statFed = 0;
+    private long statEmpty = 0;
+    private long statLastLogMs = 0;
+    private int statLastCam = -1;
+    private boolean statDirectLogged = false;
 
     public MediaCodecFrameSink(File outputDir) {
         this.dir = outputDir;
@@ -130,6 +146,10 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
             if (iFrameSec > 0) this.iFrameSec = iFrameSec;
         }
     }
+
+    /** [D1] 支持 native 直写编码器输入 buffer（零 byte[] 拷贝 / 无 Java 逐像素转换 / 无每帧堆分配） */
+    @Override
+    public boolean supportsDirect() { return true; }
 
     // ══════════════════════════════════════════════════════════
     // 打开第一段
@@ -274,6 +294,118 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
                 Log.w(TAG, "write 异常: " + t);
             }
         }
+    }
+
+    /**
+     * [2026-12-16 D1 零拷贝] 帧就绪直写：
+     * 在 native 采集线程回调内 dequeueInputBuffer → getInputBuffer → native NEON 转 NV12
+     * 直接写入该 buffer 的 direct 地址 → queueInputBuffer → drain。
+     *
+     * <p>消除：JNI NewByteArray(3.7MB/帧/路) + SetByteArrayRegion 拷贝、Java 逐像素转换循环、
+     * ByteBuffer.put 拷贝、每帧 3.7MB 短命垃圾（GC）。若 getInputBuffer 非 direct 或 native 直写失败，
+     * 自动回退到"复用 directScratch + put"（仍省 JNI 拷贝/Java 循环/GC，只保留一次 1.84MB 拷贝）。</p>
+     */
+    @Override
+    public boolean writeDirect(int inputId, int width, int height, int stride, long tsNanos) {
+        synchronized (lock) {
+            if (!ready || encoder == null || closed) return false;
+            if (aborted) return false;
+            statAttempts++;
+            try {
+                long ts = tsNanos > 0 ? tsNanos : System.nanoTime();
+                if (rotateArmed) maybeRequestSyncLocked();
+
+                int nv12Size = width * height * 3 / 2;
+                if (width <= 0 || height <= 0 || (width & 1) != 0 || (height & 1) != 0
+                        || stride < width * 2 || nv12Size <= 0) {
+                    return false;
+                }
+
+                long pts = nextPtsLocked(ts);
+                int inIdx = encoder.dequeueInputBuffer(10000);
+                if (inIdx < 0) { statNoInputBuf++; return false; }
+                ByteBuffer in = encoder.getInputBuffer(inIdx);
+                if (in == null) {
+                    statInNull++;
+                    encoder.queueInputBuffer(inIdx, 0, 0, pts, 0);
+                    return false;
+                }
+
+                long t0 = System.nanoTime();
+                boolean fed = false;
+                in.clear();
+                boolean direct = in.isDirect();
+                int r = -1;
+                if (direct) {
+                    r = QCarCamJni.nativeConvertFrameToNv12(inputId, in, width, height, stride);
+                }
+                if (direct && r == 0) {
+                    // native 已把紧凑 NV12 写入 buffer 起始处；与旧路径 put(nv12) 后 position=size 对齐
+                    in.position(nv12Size);
+                    fed = true;
+                } else {
+                    // 回退：native 转到复用的 direct 中转，再 put 进编码器输入（仍无 byte[]/GC/Java 循环）
+                    if (!statDirectLogged) {
+                        statDirectLogged = true;
+                        Log.w(TAG, "直写回退: cam" + inputId + " inputDirect=" + direct
+                                + " nativeRc=" + r + "（改用 directScratch 中转）");
+                    }
+                    if (directScratch == null || directScratch.capacity() < nv12Size) {
+                        directScratch = ByteBuffer.allocateDirect(nv12Size);
+                    }
+                    directScratch.clear();
+                    int rr = QCarCamJni.nativeConvertFrameToNv12(inputId, directScratch, width, height, stride);
+                    if (rr == 0) {
+                        directScratch.position(0);
+                        directScratch.limit(nv12Size);
+                        in.clear();
+                        in.put(directScratch);
+                        fed = true;
+                        statFallback++;
+                    } else {
+                        Log.w(TAG, "直写失败: cam" + inputId + " nativeRc=" + rr + "，丢弃本帧");
+                    }
+                }
+                long t1 = System.nanoTime();
+                // fed=false 时也入队一个空 buffer 占位/PTS 不递增；与旧实现 in==null 时行为一致
+                encoder.queueInputBuffer(inIdx, 0, fed ? nv12Size : 0, pts, 0);
+                if (fed) { encoderFailures = 0; statFed++; } else { statEmpty++; }
+
+                drainLocked(false);
+                long t2 = System.nanoTime();
+                statFrames++;
+                statConvertNs += (t1 - t0);
+                statDrainNs += (t2 - t1);
+                maybeLogDirectStatsLocked(inputId, t2);
+                return fed;
+            } catch (Throwable t) {
+                noteEncoderFailureLocked(t);
+                Log.w(TAG, "writeDirect 异常: " + t);
+                return false;
+            }
+        }
+    }
+
+    private void maybeLogDirectStatsLocked(int inputId, long nowNs) {
+        if (statLastLogMs == 0) {
+            statLastLogMs = nowNs;
+            statLastCam = inputId;
+            return;
+        }
+        if (nowNs - statLastLogMs < 30_000_000_000L) return;
+        long frames = statFrames;
+        if (frames > 0) {
+            Log.i(TAG, "直写统计 cam" + statLastCam + " frames=" + frames
+                    + " fallback=" + statFallback
+                    + " avgConvertUs=" + (statConvertNs / frames / 1000L)
+                    + " avgQueueDrainUs=" + (statDrainNs / frames / 1000L));
+        }
+        statFrames = 0;
+        statConvertNs = 0;
+        statDrainNs = 0;
+        statFallback = 0;
+        statLastLogMs = nowNs;
+        statLastCam = inputId;
     }
 
     private long nextPtsLocked(long tsNanos) {
@@ -591,7 +723,10 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
             }
             lastClosedSize = result;
             Log.i(TAG, "close: " + currentSegmentName + " result=" + result + " stopOk=" + stopOk
-                    + " aborted=" + aborted + " payload=" + writtenBytes + " eos=" + eosSeen);
+                    + " aborted=" + aborted + " payload=" + writtenBytes + " eos=" + eosSeen
+                    + " attempts=" + statAttempts + " fed=" + statFed + " empty=" + statEmpty
+                    + " noBuf=" + statNoInputBuf + " inNull=" + statInNull
+                    + " fallback=" + statFallback);
             return result;
         }
     }

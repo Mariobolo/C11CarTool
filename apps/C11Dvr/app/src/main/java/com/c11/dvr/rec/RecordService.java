@@ -74,6 +74,8 @@ public final class RecordService extends Service {
     private volatile long debugQuotaLimitBytes = 0L;
     /** [调试/B 阶梯验证] Intent extra camList，如 "0,2"；非空时优先于设置/其它摄像头参数 */
     private volatile int[] camListOverride = null;
+    /** [调试/D1 A-B 对照] Intent extra direct：-1=默认（直写开），0=旧 byte[] 路径，1=强制直写 */
+    private volatile int directOverride = -1;
     /** [2026-12-16 用户定调] 录像不涉及 ACC：默认忽略 ACC 信号。 */
     private boolean ignoreAcc = true;
     private volatile int quotaPercent = RecordingQuotaManager.DEFAULT_PERCENT;
@@ -134,6 +136,7 @@ public final class RecordService extends Service {
             segmentOverrideMs = intent.getLongExtra("segmentMs", 0L);
             debugQuotaLimitBytes = intent.getLongExtra("quotaLimitMb", 0L) * 1024L * 1024L;
             camListOverride = parseCamList(intent.getStringExtra("camList"));
+            directOverride = intent.getIntExtra("direct", -1);
         }
         startForeground(1001, buildNotification());
         startRecording();
@@ -244,6 +247,8 @@ public final class RecordService extends Service {
         if (jh != null) jh.post(janitorTick);
 
         controller.resetFrameSinks();
+        // [D1] 直写模式开关（默认开；direct=0 走旧 byte[] 路径用于 A/B 实测）
+        controller.setDirectEnabled(directOverride != 0);
         String libDir = new File(getFilesDir(), RecordConfig.LIB_SUBDIR).getAbsolutePath();
 
         if (ids.length > 1) {
@@ -253,7 +258,7 @@ public final class RecordService extends Service {
             sRunning = running;
             if (running) {
                 Log.i(TAG, "多路录制启动 OK: " + n + " 路 fps=" + useFps + " bitrate=" + useBitrate
-                        + " segMs=" + segMs + " dir=" + recDir);
+                        + " segMs=" + segMs + " direct=" + controller.isUsingDirect() + " dir=" + recDir);
                 powerHandler.post(powerPoll);
             } else {
                 Log.e(TAG, "多路录制启动失败");
@@ -268,7 +273,8 @@ public final class RecordService extends Service {
         sRunning = ok;
         if (ok) {
             Log.i(TAG, "录制启动 OK: cam=" + RecordConfig.camName(ids[0]) + " fps=" + useFps
-                    + " bitrate=" + useBitrate + " segMs=" + segMs + " dir=" + recDir);
+                    + " bitrate=" + useBitrate + " segMs=" + segMs
+                    + " direct=" + controller.isUsingDirect() + " dir=" + recDir);
             powerHandler.post(powerPoll);
         } else {
             Log.e(TAG, "录制启动失败");

@@ -49,6 +49,18 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
         /** [2026-12-16 A] 运行时视频参数（码率/关键帧间隔）；默认忽略 */
         default void setVideoParams(int bitrateBps, int iFrameSec) { }
 
+        /** [2026-12-16 D1] 是否支持帧就绪直写（native 直接写入编码器输入 direct buffer） */
+        default boolean supportsDirect() { return false; }
+
+        /**
+         * [2026-12-16 D1] 帧就绪直写：在 native 采集线程回调内同步把当前帧转 NV12 写入编码器输入。
+         * 仅当 {@link #supportsDirect()} 返回 true 且 native directMode 已开启时由 controller 调用。
+         * @return true=已喂入编码器；false=本帧被丢弃（无输入 buffer/未就绪/已中止）
+         */
+        default boolean writeDirect(int inputId, int width, int height, int stride, long tsNanos) {
+            return false;
+        }
+
         /**
          * [2026-12-16 A] 请求在下一个 IDR 输出处切到 nextSegmentName。
          * 只 ARM 不阻塞；真正 swap 由 sink 在输出 drain 时完成并回调。
@@ -99,6 +111,9 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
     private volatile int videoIFrameSec = RecordingConfig.IFRAME_SEC;
     private volatile int videoWidth = RecordingConfig.WIDTH;
     private volatile int videoHeight = RecordingConfig.HEIGHT;
+    /** [D1] true=允许 native 直写模式（默认 true；调试 extra direct=0 可关，用于 A/B 对照） */
+    private volatile boolean directRequested = true;
+    private volatile boolean usingDirect = false;
 
     // ── 存储统计 ──
     private volatile long totalBytes = 0;
@@ -172,6 +187,10 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
     }
     public int videoFps() { return videoFps; }
     public int videoBitrate() { return videoBitrate; }
+
+    /** [D1] 开关直写模式（下次 start 生效）；false 走旧 byte[] 路径，用于 A/B 对照 */
+    public void setDirectEnabled(boolean enabled) { this.directRequested = enabled; }
+    public boolean isUsingDirect() { return usingDirect; }
 
     // ══════════════════════════════════════════════════════════
     // 存储 / 历史
@@ -314,6 +333,25 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
             }
         }
         QCarCamJni.setCallbacks(this, this);
+        // [D1] 决定本次会话是否走 native 直写（所有路 sink 支持 + native 设置成功）
+        boolean useDirect = directRequested;
+        if (useDirect) {
+            for (int id : inputIds) {
+                if (!sinkFor(id).supportsDirect()) { useDirect = false; break; }
+            }
+        }
+        if (useDirect) {
+            try {
+                QCarCamJni.setDirectMode(true);
+            } catch (Throwable t) {
+                Log.w(TAG, "setDirectMode(true) 失败，回退 byte[] 模式: " + t);
+                useDirect = false;
+            }
+        }
+        if (!useDirect) {
+            try { QCarCamJni.setDirectMode(false); } catch (Throwable ignored) { }
+        }
+        usingDirect = useDirect;
         int[] opened;
         if (inputIds.length == 1) {
             boolean ok = QCarCamJni.safeStart(libDir, inputIds[0], bufferCount);
@@ -340,7 +378,8 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
             } catch (Throwable ignored) { }
         }
         Log.i(TAG, "start OK: " + opened.length + " 路, segmentMs=" + segmentMs
-                + " fps=" + videoFps + " bitrate=" + videoBitrate);
+                + " fps=" + videoFps + " bitrate=" + videoBitrate
+                + " direct=" + usingDirect);
         return opened.length;
     }
 
@@ -409,11 +448,34 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
 
         // 帧时间戳为 native CLOCK_MONOTONIC 纳秒；个别异常值兜底用 nanoTime
         long nowNs = timestampNanos > 0 ? timestampNanos : System.nanoTime();
+        handleFrame(ch, nowNs, width, height, stride, timestampNanos, data, null);
+    }
+
+    /**
+     * [2026-12-16 D1 零拷贝] 帧就绪回调：不再有 byte[] 整帧；运动检测用 native 采好的 256B 网格，
+     * 写帧走 {@link FrameSink#writeDirect}（native 直接转 NV12 写入编码器输入 direct buffer）。
+     */
+    @Override
+    public void onFrameDirect(int inputId, int width, int height, int stride,
+                              long timestampNanos, long frameSeq, byte[] lumaGrid) {
+        if (!sm.isRecording()) return;
+        Channel ch = channels.get(inputId);
+        if (ch == null) return;
+        long nowNs = timestampNanos > 0 ? timestampNanos : System.nanoTime();
+        handleFrame(ch, nowNs, width, height, stride, timestampNanos, null, lumaGrid);
+    }
+
+    /** 单帧公共处理（旧 byte[] 路径与 D1 直写路径共用） */
+    private void handleFrame(Channel ch, long nowNs, int width, int height, int stride,
+                             long timestampNanos, byte[] data, byte[] lumaGrid) {
+        final int inputId = ch.inputId;
         ch.lastFrameNs = nowNs;
         ch.frames++;
         try {
             // 1) 运动/异常检测 → 驱动状态机（保留原有行为）
-            boolean abnormal = detector.isAbnormal(data, width, height, stride);
+            boolean abnormal = (lumaGrid != null)
+                    ? detector.isAbnormalGrid(lumaGrid)
+                    : detector.isAbnormal(data, width, height, stride);
             sm.onFrame(abnormal, nowNs / 1_000_000L);
 
             // 2) 首帧懒开段
@@ -445,8 +507,12 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
                 }
             }
 
-            // 4) 写入本路当前段
-            ch.sink.write(data, width, height, stride, timestampNanos);
+            // 4) 写入本路当前段（D1：native 直写编码器输入；旧：byte[] + Java 转换）
+            if (lumaGrid != null) {
+                ch.sink.writeDirect(inputId, width, height, stride, timestampNanos);
+            } else {
+                ch.sink.write(data, width, height, stride, timestampNanos);
+            }
             // 5) [自愈] 写入/切段过程中 sink 判定损坏 → 立即隔离旧段，下一帧重建 sink
             if (isSinkAborted(ch.sink)) {
                 Log.e(TAG, "cam" + ch.inputId + " sink 损坏(aborted)，隔离当前段并重建");

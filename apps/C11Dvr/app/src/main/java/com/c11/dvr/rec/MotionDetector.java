@@ -63,6 +63,32 @@ public final class MotionDetector {
         return avgDiff >= anomalyThreshold || maxDiff >= anomalyThreshold * 2;
     }
 
+    /**
+     * [2026-12-16 D1 零拷贝] 直接用 native 采好的 16×16 亮度网格判异常（256 字节，行优先）。
+     * 与 {@link #isAbnormal(byte[], int, int, int)} 使用同一套阈值与 prevLuma 状态；
+     * 不再需要整帧 byte[]。synchronized：多路采集线程并发调用时保护 prevLuma。
+     */
+    public synchronized boolean isAbnormalGrid(byte[] grid) {
+        if (grid == null || grid.length < GW * GH) return false;
+        if (prevLuma == null) {
+            int[] cur = new int[GW * GH];
+            for (int i = 0; i < cur.length; i++) cur[i] = grid[i] & 0xFF;
+            prevLuma = cur;
+            return false;
+        }
+        long sumDiff = 0;
+        int maxDiff = 0;
+        for (int i = 0; i < GW * GH; i++) {
+            int v = grid[i] & 0xFF;
+            int d = Math.abs(v - prevLuma[i]);
+            sumDiff += d;
+            if (d > maxDiff) maxDiff = d;
+            prevLuma[i] = v;
+        }
+        int avgDiff = (int) (sumDiff / (GW * GH));
+        return avgDiff >= anomalyThreshold || maxDiff >= anomalyThreshold * 2;
+    }
+
     /** 是否有运动（比异常更宽松） */
     public boolean hasMotion(byte[] data, int w, int h, int stride) {
         if (data == null || w <= 0 || h <= 0 || stride <= 0) return false;

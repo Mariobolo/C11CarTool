@@ -26,6 +26,9 @@
 #include <sys/mman.h>
 #include <pthread.h>
 #include <time.h>
+#if defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 #define LOG_TAG "QCarCamJni"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  LOG_TAG, __VA_ARGS__)
@@ -117,7 +120,11 @@ static struct {
 static JavaVM*      g_vm = NULL;
 static jobject      g_callback_obj = NULL;   /* 全局引用，指向 QCarCamJni 类 */
 static jmethodID    g_dispatch_frame = NULL;
+static jmethodID    g_dispatch_frame_direct = NULL;
 static jmethodID    g_dispatch_error = NULL;
+/* [D1 零拷贝] 1=帧就绪回调（Java 先 dequeue 编码器输入 buffer，再回调 native 直写）；
+ * 0=旧 byte[] 回调（回退/A-B 对照）。 */
+static volatile int g_direct_mode = 0;
 
 static volatile int g_initialized = 0;
 static volatile int g_last_error = 0;
@@ -146,6 +153,13 @@ typedef struct {
     long long         seq;                /* 已 dispatch 帧数 */
     volatile long long lastFrameNs;       /* 最近一次成功取帧的 CLOCK_MONOTONIC ns */
     volatile int      lastErr;
+    /* [D1] 当前正在 dispatch 的帧（仅本路采集线程在 dispatch 期间写入/清除；
+     * Java 在本线程回调里再调 nativeConvertFrameToNv12 时读取，帧尚未 release）。 */
+    volatile unsigned char* curVa;
+    volatile int      curActive;
+    int               curW;
+    int               curH;
+    int               curStride;
 } QcCamStream;
 
 static QcCamStream g_cam[QC_MAX_STREAMS];
@@ -213,6 +227,80 @@ static void call_dispatch_frame(JNIEnv* env, int inputId, const void* data,
                                  (jint) stride, (jlong) tsNanos, (jlong) seq);
     (*env)->DeleteLocalRef(env, arr);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+}
+
+/* [D1 零拷贝] 帧就绪通知：不再分配/拷贝 3.7MB byte[]；只把 16×16 亮度采样（256B）
+ * 传给 Java 做运动检测。Java 在回调返回前 dequeue 编码器输入 buffer 并回调
+ * nativeConvertFrameToNv12() 直写，native 返回后才 release_frame。 */
+static void call_dispatch_frame_direct(JNIEnv* env, int inputId, int w, int h,
+                                       int stride, long long tsNanos,
+                                       long long seq, const unsigned char* grid) {
+    if (!g_callback_obj || !g_dispatch_frame_direct) return;
+    jbyteArray arr = (*env)->NewByteArray(env, 256);
+    if (!arr) return;
+    (*env)->SetByteArrayRegion(env, arr, 0, 256, (const jbyte*) grid);
+    (*env)->CallStaticVoidMethod(env, g_callback_obj, g_dispatch_frame_direct,
+                                 (jint) inputId, (jint) w, (jint) h, (jint) stride,
+                                 (jlong) tsNanos, (jlong) seq, arr);
+    (*env)->DeleteLocalRef(env, arr);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+}
+
+/* ══════════════════════════════════════════════════════════
+ * [D1] UYVY → NV12（NEON），直接写入调用方给的地址（编码器输入 buffer 的 direct 地址）
+ *
+ * 源：UYVY 4:2:2，每 2 像素 4 字节 [U0 Y0 V0 Y1]，行 stride 3840（有效宽 1280）。
+ * 目标：NV12 紧凑布局，Y 平面 w*h（每行 w 字节）+ UV 交错平面 w*h/2（每行 w 字节）。
+ * 语义与旧 Java uyvyToNv12Locked 完全一致：Y 取奇数位；UV 只取偶数行的 U/V（垂直下采样）。
+ * 每次处理 16 像素：vld2q_u8 解交织出 16 个 Y 和 8 对 U/V → 存 16B Y + 16B UV。
+ * ══════════════════════════════════════════════════════════ */
+static void qc_uyvy_to_nv12(const unsigned char* src, int srcStride,
+                            unsigned char* dst, int w, int h) {
+    unsigned char* yPlane = dst;
+    unsigned char* uvPlane = dst + (size_t) w * (size_t) h;
+    for (int row = 0; row < h; row++) {
+        const unsigned char* s = src + (size_t) row * (size_t) srcStride;
+        unsigned char* dy = yPlane + (size_t) row * (size_t) w;
+        int col = 0;
+        if ((row & 1) == 0) {
+            unsigned char* duv = uvPlane + (size_t) (row >> 1) * (size_t) w;
+#if defined(__aarch64__) || defined(__ARM_NEON)
+            for (; col + 16 <= w; col += 16) {
+                /* vld2q_u8 把 32 字节解交织：val[0]=偶数字节 U,V,U,V...；val[1]=奇数字节 Y0..Y15 */
+                uint8x16x2_t v = vld2q_u8(s + col * 2);
+                vst1q_u8(dy + col, v.val[1]);
+                /* val[0] = [U0 V0 U1 V1 ... U7 V7]：vuzp1 取 U0..U7，vuzp2 取 V0..V7 */
+                /* val[0] = [U0 V0 U1 V1 ... U7 V7]（16B）
+                 * vuzp1q 取偶数字节 → 前 8 字节 = U0..U7；vuzp2q 取奇数字节 → 前 8 字节 = V0..V7 */
+                uint8x16_t uz = vuzp1q_u8(v.val[0], v.val[0]);
+                uint8x16_t vz = vuzp2q_u8(v.val[0], v.val[0]);
+                uint8x8x2_t uv;
+                uv.val[0] = vget_low_u8(uz);
+                uv.val[1] = vget_low_u8(vz);
+                vst2_u8(duv + col, uv);       /* 写 [U0 V0 U1 V1 ... U7 V7] 共 16B */
+            }
+#endif
+            for (; col + 2 <= w; col += 2) {
+                const unsigned char* p = s + col * 2;
+                dy[col]     = p[1];
+                dy[col + 1] = p[3];
+                duv[col]     = p[0];
+                duv[col + 1] = p[2];
+            }
+        } else {
+#if defined(__aarch64__) || defined(__ARM_NEON)
+            for (; col + 16 <= w; col += 16) {
+                uint8x16x2_t v = vld2q_u8(s + col * 2);
+                vst1q_u8(dy + col, v.val[1]);
+            }
+#endif
+            for (; col + 2 <= w; col += 2) {
+                const unsigned char* p = s + col * 2;
+                dy[col]     = p[1];
+                dy[col + 1] = p[3];
+            }
+        }
+    }
 }
 
 static long long qc_now_ns(void) {
@@ -286,8 +374,30 @@ static void* capture_loop(void* arg) {
                 long long nanos = qc_now_ns();
                 s->lastFrameNs = nanos;
                 s->lastErr = 0;
-                call_dispatch_frame(env, camId, data, FRAME_W, FRAME_H,
-                                    STRIDE, nanos, seq++);
+                if (g_direct_mode && g_dispatch_frame_direct) {
+                    /* [D1] 16×16 亮度采样（与旧 Java MotionDetector.sampleLuma 完全同坐标：
+                     *  stepX=1280/16=80, stepY=960/16=60, 取 data[y*stride + x*2]）。
+                     *  仅 256 字节栈数组，不再分配/拷贝 3.7MB。 */
+                    unsigned char grid[256];
+                    for (int gy = 0; gy < 16; gy++) {
+                        const unsigned char* row = data + (size_t) (gy * (FRAME_H / 16)) * (size_t) STRIDE;
+                        for (int gx = 0; gx < 16; gx++) {
+                            grid[gy * 16 + gx] = row[(gx * (FRAME_W / 16)) * 2];
+                        }
+                    }
+                    s->curVa = data;
+                    s->curW = FRAME_W;
+                    s->curH = FRAME_H;
+                    s->curStride = STRIDE;
+                    s->curActive = 1;
+                    call_dispatch_frame_direct(env, camId, FRAME_W, FRAME_H,
+                                               STRIDE, nanos, seq++, grid);
+                    s->curActive = 0;
+                    s->curVa = NULL;
+                } else {
+                    call_dispatch_frame(env, camId, data, FRAME_W, FRAME_H,
+                                        STRIDE, nanos, seq++);
+                }
                 if (g_ais.release_frame) g_ais.release_frame(s->handle, idx);
             } else {
                 /* 超时/无帧；加 20ms 退避防止错误刷屏 */
@@ -552,12 +662,27 @@ Java_com_c11_dvr_rec_QCarCamJni_start(JNIEnv* env, jclass clazz) {
             g_callback_obj = (jobject) (*env)->NewGlobalRef(env, c);
             g_dispatch_frame = (*env)->GetStaticMethodID(env, c, "dispatchFrame",
                 "(I[BIIIJJ)V");
+            g_dispatch_frame_direct = (*env)->GetStaticMethodID(env, c, "dispatchFrameDirect",
+                "(IIIIJJ[B)V");
+            if ((*env)->ExceptionCheck(env)) {
+                (*env)->ExceptionClear(env);
+                g_dispatch_frame_direct = NULL;
+                LOGW("dispatchFrameDirect not found, direct mode disabled");
+            }
             g_dispatch_error = (*env)->GetStaticMethodID(env, c, "dispatchError",
                 "(ILjava/lang/String;)V");
+            if ((*env)->ExceptionCheck(env)) {
+                (*env)->ExceptionClear(env);
+                g_dispatch_error = NULL;
+            }
             (*env)->DeleteLocalRef(env, c);
             if (!g_dispatch_frame || !g_dispatch_error) {
                 LOGW("dispatch method id lookup failed");
             }
+            if (!g_dispatch_frame_direct) g_direct_mode = 0;
+            LOGI("callbacks ready: frame=%p direct=%p error=%p directMode=%d",
+                 (void*) g_dispatch_frame, (void*) g_dispatch_frame_direct,
+                 (void*) g_dispatch_error, g_direct_mode);
         }
     }
 
@@ -661,7 +786,9 @@ Java_com_c11_dvr_rec_QCarCamJni_uninitialize(JNIEnv* env, jclass clazz) {
         g_callback_obj = NULL;
     }
     g_dispatch_frame = NULL;
+    g_dispatch_frame_direct = NULL;
     g_dispatch_error = NULL;
+    g_direct_mode = 0;
     return QC_OK;
 }
 
@@ -680,4 +807,35 @@ Java_com_c11_dvr_rec_QCarCamJni_lastFrameAgeMs(JNIEnv* env, jclass clazz, jint i
     long long ageNs = qc_now_ns() - last;
     if (ageNs < 0) ageNs = 0;
     return (jlong) (ageNs / 1000000LL);
+}
+
+/* ── [D1 零拷贝] 选择回调模式：true=帧就绪通知（native 直写编码器输入 buffer）；false=旧 byte[] 路径 ── */
+JNIEXPORT jint JNICALL
+Java_com_c11_dvr_rec_QCarCamJni_setDirectMode(JNIEnv* env, jclass clazz, jboolean enabled) {
+    g_direct_mode = enabled ? 1 : 0;
+    LOGI("setDirectMode(%d)", (int) g_direct_mode);
+    return QC_OK;
+}
+
+/* ── [D1 零拷贝] 把当前正在 dispatch 的该路 UYVY 帧直接转换成 NV12 写入 dst（编码器输入 direct buffer）。
+ * 只能由该路采集线程在 onFrameDirect() 回调内调用（此时帧尚未 release_frame）。
+ * 返回 0=成功；负数=失败（invalid slot/无活动帧/尺寸不合法/非 direct 或容量不足）。 */
+JNIEXPORT jint JNICALL
+Java_com_c11_dvr_rec_QCarCamJni_nativeConvertFrameToNv12(JNIEnv* env, jclass clazz,
+        jint inputId, jobject dst, jint width, jint height, jint stride) {
+    int slot = (int) inputId;
+    if (slot < 0 || slot >= QC_MAX_STREAMS) return -10;
+    QcCamStream* s = &g_cam[slot];
+    if (!s->curActive || !s->curVa) return -11;
+    if (width <= 0 || height <= 0 || (width & 1) != 0 || (height & 1) != 0) return -12;
+    if (width > s->curW || height > s->curH) return -13;
+    if (stride < width * 2 || stride != s->curStride) return -15;
+    if (!dst) return -16;
+    unsigned char* out = (unsigned char*) (*env)->GetDirectBufferAddress(env, dst);
+    jlong cap = (*env)->GetDirectBufferCapacity(env, dst);
+    size_t need = (size_t) width * (size_t) height * 3 / 2;
+    if (!out) return -17;                  /* 非 direct buffer → Java 侧走 directScratch 回退 */
+    if (cap < 0 || (size_t) cap < need) return -18;
+    qc_uyvy_to_nv12((const unsigned char*) s->curVa, (int) s->curStride, out, (int) width, (int) height);
+    return QC_OK;
 }
