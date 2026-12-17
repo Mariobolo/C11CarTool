@@ -219,7 +219,7 @@ public final class SdSubscriber {
 
     private void sendLoop(int svc, int inst, int grp) {
         try {
-            byte[] find = buildFindService();
+            byte[] find = buildFindService(svc, inst);
             byte[] sub = buildSubscribe(svc, inst, grp, localIp, listenPort);
             InetAddress dst = InetAddress.getByName(SD_MCAST);
 
@@ -300,62 +300,72 @@ public final class SdSubscriber {
     // 报文构造（字节级参考公开协议实现）
     // ══════════════════════════════════════════════════════
 
-    private static byte[] buildFindService() {
-        byte[] p = new byte[36];
-        p[0] = (byte) 0xFF; p[1] = (byte) 0xFF;      // MessageID = 0xFFFF?
-        p[2] = (byte) 0x81; p[3] = 0x00;
-        p[4] = 0; p[5] = 0; p[6] = 0; p[7] = 28;     // Length = 28
-        p[8] = 0; p[9] = 0; p[10] = 0; p[11] = 1;    // RequestID
-        p[12] = 1; p[13] = 1; p[14] = 0; p[15] = 0;  // Proto/Ifc/Type/RC
-        p[16] = (byte) 0xC0;                          // SD Flags
-        p[17] = 0; p[18] = 0; p[19] = 0; p[20] = 0;  // EntriesLength = 0
-        p[21] = 0; p[22] = 0; p[23] = 0; p[24] = 0;
-        p[25] = (byte) 0xFF; p[26] = (byte) 0xFF;
-        p[27] = (byte) 0xFF; p[28] = (byte) 0xFF;    // OptionsLength
-        p[29] = (byte) 0xFF; p[30] = 0; p[31] = 0; p[32] = 3;
-        p[33] = (byte) 0xFF; p[34] = (byte) 0xFF; p[35] = (byte) 0xFF;
+    private static byte[] buildFindService(int svc, int inst) {
+        // [2026-12-17 修复] 按 SOME/IP-SD / vsomeip 线格式重新构造 FindService（44 字节）：
+        // Header(16) + Flags(1) + Reserved(3) + EntriesLen(4=16) + ServiceEntry(16) + OptionsLen(4=0)
+        byte[] p = new byte[44];
+        p[0] = (byte) 0xFF; p[1] = (byte) 0xFF; p[2] = (byte) 0x81; p[3] = 0x00;
+        p[4] = 0; p[5] = 0; p[6] = 0; p[7] = 36;               // Length = 44-8
+        p[8] = (byte) 0x90; p[9] = 0; p[10] = 0; p[11] = 1;     // RequestID 0x90000001
+        p[12] = 1; p[13] = 1; p[14] = 2; p[15] = 0;             // Proto/Ifc/Notification/RC
+        p[16] = (byte) 0xC0;
+        p[17] = 0; p[18] = 0; p[19] = 0;                        // reserved_long(3)
+        putU32(p, 20, 16);
+        int e = 24;
+        p[e + 0] = 0x00;                                         // FindService
+        p[e + 1] = 0; p[e + 2] = 0; p[e + 3] = 0;               // indexes / num options
+        p[e + 4] = (byte) ((svc >> 8) & 0xFF); p[e + 5] = (byte) (svc & 0xFF);   // ServiceId
+        p[e + 6] = (byte) ((inst >> 8) & 0xFF); p[e + 7] = (byte) (inst & 0xFF); // InstanceId
+        p[e + 8] = 0x01;                                         // Major 1
+        p[e + 9] = 0; p[e + 10] = 0; p[e + 11] = 0x03;           // TTL 3s
+        p[e + 12] = (byte) 0xFF; p[e + 13] = (byte) 0xFF; p[e + 14] = (byte) 0xFF; p[e + 15] = (byte) 0xFF;
+        putU32(p, 40, 0);
         return p;
     }
 
     private static byte[] buildSubscribe(int svc, int inst, int grp,
                                          String ip, int port) {
-        byte[] p = new byte[52];
-        p[0] = (byte) 0xFF; p[1] = (byte) 0xFF;
-        p[2] = (byte) 0x81; p[3] = 0x00;
-        p[4] = 0; p[5] = 0; p[6] = 0; p[7] = 44;     // Length = 44
-        p[8] = (byte) 0xFF; p[9] = (byte) 0x90; p[10] = 0; p[11] = 0;
-        p[12] = 1; p[13] = 1; p[14] = 0; p[15] = 0;
-        p[16] = (byte) 0xC0;                          // SD Flags
-        p[17] = 0; p[18] = 0; p[19] = 0; p[20] = 16;  // EntriesLength = 16
-        // Entry: SubscribeEventgroup
-        p[21] = 0x06;                                 // Type = 0x06
-        p[22] = 0; p[23] = 0;                         // Indexes
-        p[24] = 0x10;                                 // NumOpt1 = 1 (bit 4)
-        p[25] = (byte) ((svc >> 8) & 0xFF);
-        p[26] = (byte) (svc & 0xFF);
-        p[27] = (byte) ((inst >> 8) & 0xFF);
-        p[28] = (byte) (inst & 0xFF);
-        p[29] = 1;                                    // MajorVersion
-        p[30] = 0; p[31] = 0; p[32] = 3;              // TTL = 3
-        p[33] = (byte) ((grp >> 8) & 0xFF);
-        p[34] = (byte) (grp & 0xFF);
-        p[35] = 0;                                    // Reserved
-        // Options
-        p[36] = 0;
-        p[37] = 0; p[38] = 0; p[39] = 0; p[40] = 12;  // OptionsLength = 12
-        p[41] = 0; p[42] = 9;                         // Option Length = 9
-        p[43] = 4;                                    // Type = IPv4 Endpoint
-        p[44] = 0;                                    // Reserved
+        // [2026-12-17 修复] 原报文漏了 SD Flags 后的 Reserved(3) 及多处错位；
+        // 按 vsomeip 线格式重写（56 字节）：Header16 + Flags1 + Reserved3 + EntriesLen4 + EventgroupEntry16
+        // + OptionsLen4(=12) + IPv4EndpointOption12。
+        byte[] p = new byte[56];
+        p[0] = (byte) 0xFF; p[1] = (byte) 0xFF; p[2] = (byte) 0x81; p[3] = 0x00;
+        p[4] = 0; p[5] = 0; p[6] = 0; p[7] = 48;               // Length = 56-8
+        p[8] = (byte) 0x90; p[9] = 0; p[10] = 0; p[11] = 1;     // RequestID
+        p[12] = 1; p[13] = 1; p[14] = 2; p[15] = 0;             // Proto/Ifc/Notification/RC
+        p[16] = (byte) 0xC0;
+        p[17] = 0; p[18] = 0; p[19] = 0;                        // reserved_long(3)
+        putU32(p, 20, 16);
+        int e = 24;
+        p[e + 0] = 0x06;                                         // SubscribeEventgroup
+        p[e + 1] = 0; p[e + 2] = 0; p[e + 3] = 0x10;            // NumOpt1=1
+        p[e + 4] = (byte) ((svc >> 8) & 0xFF); p[e + 5] = (byte) (svc & 0xFF);
+        p[e + 6] = (byte) ((inst >> 8) & 0xFF); p[e + 7] = (byte) (inst & 0xFF);
+        p[e + 8] = 0x01;                                         // Major
+        p[e + 9] = 0; p[e + 10] = 0; p[e + 11] = 0x05;          // TTL 5s
+        p[e + 12] = 0; p[e + 13] = 0;                           // Reserved word
+        p[e + 14] = (byte) ((grp >> 8) & 0xFF); p[e + 15] = (byte) (grp & 0xFF); // EventgroupId
+        putU32(p, 40, 12);                                      // OptionsLength=12
+        int o = 44;
+        p[o + 0] = 0x00; p[o + 1] = 0x09;                       // Length=9
+        p[o + 2] = 0x04; p[o + 3] = 0x00;                       // IPv4 Endpoint + reserved
         try {
             byte[] a = InetAddress.getByName(ip).getAddress();
-            p[45] = a[0]; p[46] = a[1]; p[47] = a[2]; p[48] = a[3];
+            p[o + 4] = a[0]; p[o + 5] = a[1]; p[o + 6] = a[2]; p[o + 7] = a[3];
         } catch (Throwable t) {
-            p[45] = (byte) 192; p[46] = (byte) 168; p[47] = 1; p[48] = 3;
+            p[o + 4] = (byte) 192; p[o + 5] = (byte) 168; p[o + 6] = 1; p[o + 7] = 3;
         }
-        p[49] = (byte) ((port >> 8) & 0xFF);
-        p[50] = (byte) (port & 0xFF);
-        p[51] = 0x11;                                 // UDP
+        p[o + 8] = 0x00;                                        // Reserved
+        p[o + 9] = 0x11;                                        // UDP
+        p[o + 10] = (byte) ((port >> 8) & 0xFF); p[o + 11] = (byte) (port & 0xFF);
         return p;
+    }
+
+    private static void putU32(byte[] b, int off, int v) {
+        b[off] = (byte) ((v >> 24) & 0xFF);
+        b[off + 1] = (byte) ((v >> 16) & 0xFF);
+        b[off + 2] = (byte) ((v >> 8) & 0xFF);
+        b[off + 3] = (byte) (v & 0xFF);
     }
 
     private static String hex(byte[] b) {

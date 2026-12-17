@@ -89,8 +89,16 @@ public final class SomeIpDaemon {
 
     /** 停止常驻订阅。 */
     public static String stop() {
-        Sh.local("pkill -f c11sub", 8000);
-        Sh.local("rm -f " + PID_FILE, 3000);
+        // c11sub 由 pump 以 leapmotor(root) 身份启动，普通 App 的 local 通道无权 kill；
+        // 用 pump 按 pid 文件精确终止（不要 pkill -f，可能误杀正在执行的 pump 脚本自身）。
+        String cmd = "kill $(cat " + PID_FILE + ") 2>/dev/null ; rm -f " + PID_FILE
+                + " ; echo __DAEMON_STOPPED__";
+        try {
+            Sh.Result r = Sh.run(cmd, 90000);
+            Log.i(TAG, "停止常驻: exit=" + r.exit + " out=" + r.out);
+        } catch (Throwable t) {
+            Log.w(TAG, "停止常驻异常: " + t);
+        }
         return isRunning() ? "STILL_RUNNING" : "STOPPED";
     }
 
@@ -98,7 +106,14 @@ public final class SomeIpDaemon {
     public static boolean isRunning() {
         try {
             Sh.Result r = Sh.local("ps -A | grep c11sub", 5000);
-            return r != null && r.out != null && r.out.contains("MainSub");
+            if (r == null || r.out == null) return false;
+            for (String line : r.out.split("\n")) {
+                // 过滤 grep 自身与 shell 命令行；真实进程行含可执行名 c11sub 且不是 grep
+                if (line.contains("c11sub") && !line.contains("grep") && !line.contains("sh -c")) {
+                    return true;
+                }
+            }
+            return false;
         } catch (Throwable t) {
             return false;
         }

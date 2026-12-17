@@ -294,16 +294,38 @@ public final class SomeIpSampler {
 
         Log.i(TAG, "执行: " + cmd);
         // 走 Sh.run → pump 通道（leapmotor 域）
-        Sh.Result r = Sh.run(cmd.toString(), (seconds + 40) * 1000L);
+        // 末尾 echo 让 pump 的 out 文件在 c11sub【正常结束后】立即有输出，
+        // pump 可提前返回（不再干等 20s 轮询）；真正事件在 outFile 里由下面轮询读取。
+        Sh.Result r = Sh.run(cmd.toString() + " ; echo __C11SUB_DONE__", (seconds + 60) * 1000L);
         // [2026-12-16] 诊断增强：原来只记 exit/channel，失败时看不到 c11sub 的 stderr
         Log.i(TAG, "完成: exit=" + r.exit + " channel=" + r.channel
                 + " out=" + textLimit(r.out, 400) + " err=" + textLimit(r.err, 400));
 
-        String content = Sh.readTextFile(outFile);
+        /*
+         * [2026-12-17 修复] pump 命令的时序与 c11sub 实际启动/退出存在竞态：
+         *   - pump 固定轮询窗口只有"触发后 20s"，可能先返回而 c11sub 才刚起来；
+         *   - c11sub 在后台写入自己的 -o 文件，pump 的 out 文件看不到中间结果。
+         * 因此 Sh.run 返回后仍继续轮询 outFile：出现 evt= 或 "=== 结束" 立即读；
+         * 只有 header 时最多再等 22s（覆盖 seconds+结束写盘），避免误报"无输出"。
+         */
+        String content = null;
+        long pollUntil = System.currentTimeMillis() + 22000L;
+        while (true) {
+            content = Sh.readTextFile(outFile);
+            if (content != null && !content.isEmpty()
+                    && (content.contains("evt=") || content.contains("=== 结束"))) {
+                break;
+            }
+            if (System.currentTimeMillis() >= pollUntil) break;
+            try { Thread.sleep(400); } catch (InterruptedException ignored) { break; }
+        }
         if (content == null || content.isEmpty()) {
             Log.w(TAG, "无输出 outFile=" + outFile
                     + " exit=" + r.exit + " err=" + textLimit(r.err, 300));
             return null;
+        }
+        if (!content.contains("evt=")) {
+            Log.w(TAG, "c11sub 无事件，仅日志: " + textLimit(content.replace('\n', ' '), 300));
         }
         return parse(content);
     }
