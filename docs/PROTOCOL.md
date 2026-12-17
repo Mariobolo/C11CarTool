@@ -233,14 +233,16 @@ GET /api/exec?t=<token>&cmd=<urlencoded>&timeout=10000[&adb=1]
 ### 3.8 `/api/state` — 车辆动态状态 / 氛围灯 / Settings 22 项
 
 ```
-GET /api/state?what=turn|speed|gear|steering[&refresh=1]   # 无 source：SOME/IP 采样（4s 采样+2s 缓存）
+GET /api/state[?what=turn|speed|gear|steering|lock][&refresh=1]   # 无 source：vsomeip 本地订阅 CAN（2026-12-17 打通）
 GET /api/state?source=settings[&what=<key>]                # Settings.Global 22 项（零权限，实测可用）
-GET /api/state?source=someip[&what=<evt>]                  # 读 SdCache（SOME/IP-SD 订阅缓存）
+GET /api/state?source=someip[&what=<evt>]                  # 读 SdCache（旧 SOME/IP-SD 订阅缓存，已非动态状态来源）
 GET /api/state?light=r,g,b[,a]                             # 氛围灯
 ```
-- `what=turn|speed|gear|steering` 走 `SomeIpSampler.sampleAny`（c11sub）。**2026-12-16：c11sub TLS 对齐已修、待上机验证**；此前 40s 返回空。
+- **2026-12-17 实测**：无 `source` 的动态状态改走 `VSomeipSampler`（pump 运行 `/dev/vsomeip_sub` → 通过 `/mnt/vsomeip/vsomeip-0` 订阅 vsomeip CAN 36931/36932/group 17424）。实测返回 `turn=off speed=0 gear="2" locked=true steeringAngle=-2.8 steeringTorque=null`（`what=lock` 可单独取 `locked`）。
+  - 信号：9106/9107 转向开关、1110 档位、11166 车速（double 已是 km/h）、6106 方向盘角（double 已是°）、9144 落锁 bool；6108/14134 不在 351 表且实收不到，`steeringTorque` 暂为 null。
+  - 性能：首次约 40s（含部署+pump），后续约 21s；缓存 15s，`refresh=1` 强制重采。依赖空闲 vsomeip 槽位 `car_main_sub(0x9003)`。
 - `source=settings` 返回 `{"success":true,"source":"Settings.Global","count":22,"values":{...}}`（gear_level / redlight_state / C11_MUSIC 等）。
-- `source=someip` 返回 `{"count":0,"values":{},"sub":{"running":true,"received":0,...}}`（实测 count=0，未收到事件）。
+- `source=someip` 是旧纯 Java SD 缓存，当前不是动态状态实时来源；`SdCache` 旧路径未通。
 
 ### 3.9 `/api/wheel` — 方控按键（12 键 / 三种模式）
 

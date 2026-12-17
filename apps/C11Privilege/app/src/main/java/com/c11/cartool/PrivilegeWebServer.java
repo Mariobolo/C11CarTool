@@ -723,6 +723,11 @@ public final class PrivilegeWebServer {
                     sb.append(",\"speed\":").append(s.speed);
                 } else if ("gear".equals(what)) {
                     sb.append(",\"gear\":\"").append(esc(s.gear)).append("\"");
+                } else if ("lock".equals(what) || "locked".equals(what)) {
+                    sb.append(",\"locked\":");
+                    if ("locked".equals(s.lock)) sb.append("true");
+                    else if ("unlocked".equals(s.lock)) sb.append("false");
+                    else sb.append("null");
                 } else if ("steering".equals(what)) {
                     sb.append(",\"steeringAngle\":")
                       .append(Double.isNaN(s.steeringAngle) ? "null" : s.steeringAngle);

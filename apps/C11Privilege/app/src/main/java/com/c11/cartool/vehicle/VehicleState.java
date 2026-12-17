@@ -54,10 +54,15 @@ public final class VehicleState {
     /** 右转向灯控制 */
     public static final int EVT_TURN_RIGHT_CTRL = 9111;
 
-    /** 方向盘角度（ADAS LKA 域）*/
-    public static final int EVT_STEERING_ANGLE = 14134;
-    /** EPS 转向扭矩 */
+    /** 方向盘角度（EPS，double 8B；payload 已是物理角度，实测 -2.8 度） */
+    public static final int EVT_STEERING_ANGLE = 6106;
+    /** 旧文档的 6108 未在车友 351 表/实收事件中出现，保留常量仅兼容 */
     public static final int EVT_STEERING_TORQUE = 6108;
+    /** 车速（ESC，double 8B；payload 已是物理 km/h，实测 0） */
+    public static final int EVT_SPEED = 11166;
+    /** 车辆落锁状态 9144 BCM_VEHLOCKSTS（1=locked） */
+    public static final int EVT_LOCK = 9144;
+    public static final int EVT_KEY1 = 9101, EVT_KEY2 = 9102, EVT_KEY3 = 9103;
 
     /** 档位 */
     public static final int EVT_GEAR = 1110;
@@ -70,13 +75,14 @@ public final class VehicleState {
     public static final String TURN_UNKNOWN = "unknown";
 
     /** 采样超时（秒）—— 太短可能抓不到周期信号 */
-    private static final int SAMPLE_SECONDS = 4;
+    private static final int SAMPLE_SECONDS = 3;
 
     /** 缓存（避免每次调用都采样） */
     private static volatile Snapshot cache = null;
     private static volatile long cacheAt = 0;
     /** 缓存有效期 */
-    private static final long CACHE_TTL_MS = 2000;
+    /** vsomeip 采样走一次 pump 约 20s，缓存放宽到 15s；?refresh=1 可强制重采 */
+    private static final long CACHE_TTL_MS = 15000;
 
     private VehicleState() { }
 
@@ -87,6 +93,8 @@ public final class VehicleState {
         public String turn = TURN_UNKNOWN;
         public int speed = -1;
         public String gear = "";
+        /** 落锁状态：locked / unlocked / unknown（9144 BCM_VEHLOCKSTS） */
+        public String lock = "unknown";
         public double steeringAngle = Double.NaN;
         public double steeringTorque = Double.NaN;
         public long ts = 0;
@@ -100,6 +108,10 @@ public final class VehicleState {
             sb.append(",\"turn\":\"").append(turn).append("\"");
             sb.append(",\"speed\":").append(speed);
             sb.append(",\"gear\":\"").append(gear == null ? "" : gear).append("\"");
+            sb.append(",\"locked\":");
+            if ("locked".equals(lock)) sb.append("true");
+            else if ("unlocked".equals(lock)) sb.append("false");
+            else sb.append("null");
             sb.append(",\"steeringAngle\":")
               .append(Double.isNaN(steeringAngle) ? "null" : steeringAngle);
             sb.append(",\"steeringTorque\":")
@@ -132,7 +144,8 @@ public final class VehicleState {
         Snapshot s = sample();
         if (s != null) {
             cache = s;
-            cacheAt = now;
+            // 采样本身约 20s；缓存时间必须从采样【完成】后算，否则返回时已过期
+            cacheAt = System.currentTimeMillis();
         }
         return s != null ? s : (c != null ? c : new Snapshot());
     }
@@ -155,18 +168,15 @@ public final class VehicleState {
                 Log.w(TAG, "context 未初始化");
                 return null;
             }
+            // 2026-12-17：改走 vsomeip 本地 router 客户端（已实测收到 351 表中的真实事件/payload）
             int[] events = {
                     EVT_TURN_LEFT_SW, EVT_TURN_RIGHT_SW,
-                    EVT_TURN_LEFT_CTRL, EVT_TURN_RIGHT_CTRL,
-                    EVT_STEERING_ANGLE, EVT_STEERING_TORQUE,
-                    EVT_GEAR
+                    EVT_GEAR, EVT_STEERING_ANGLE, EVT_SPEED, EVT_LOCK,
+                    EVT_KEY1, EVT_KEY2, EVT_KEY3,
+                    21400, 45102, 45103, 45108, 10105
             };
-            Map<Integer, String> m = com.c11.cartool.someip.SomeIpSampler
-                    .sampleAny(ctx,
-                            com.c11.cartool.someip.SomeIpSampler.CAN_SVC,
-                            com.c11.cartool.someip.SomeIpSampler.CAN_INST,
-                            new int[]{com.c11.cartool.someip.SomeIpSampler.CAN_GROUP},
-                            events, SAMPLE_SECONDS, 0);
+            Map<Integer, String> m = com.c11.cartool.someip.VSomeipSampler
+                    .sampleCan(ctx, events, SAMPLE_SECONDS);
 
             Snapshot s = new Snapshot();
             s.ts = System.currentTimeMillis();
@@ -176,18 +186,15 @@ public final class VehicleState {
             }
             s.raw.putAll(m);
 
-            // 解析转向灯：优先开关状态，其次控制信号
+            // 转向灯：9106/9107 开关状态（旧 9109/9111/14134/6108 不在 351 表也收不到）
             String lsw = m.get(EVT_TURN_LEFT_SW);
             String rsw = m.get(EVT_TURN_RIGHT_SW);
-            String lctl = m.get(EVT_TURN_LEFT_CTRL);
-            String rctl = m.get(EVT_TURN_RIGHT_CTRL);
-
-            boolean left = on(lsw) || on(lctl);
-            boolean right = on(rsw) || on(rctl);
+            boolean left = on(lsw);
+            boolean right = on(rsw);
             if (left && right) s.turn = TURN_HAZARD;
             else if (left) s.turn = TURN_LEFT;
             else if (right) s.turn = TURN_RIGHT;
-            else if (lsw != null || rsw != null || lctl != null || rctl != null) {
+            else if (lsw != null || rsw != null) {
                 s.turn = TURN_OFF;
             }
 
@@ -195,15 +202,19 @@ public final class VehicleState {
             String gear = m.get(EVT_GEAR);
             if (gear != null) s.gear = gear;
 
-            // 方向盘角度/扭矩
+            // 车速与方向盘角度：double 事件 payload 已是物理量（实测 6106=-2.8 度、11166=0 km/h）
+            Double sp = num(m.get(EVT_SPEED));
+            if (sp != null) s.speed = (int) Math.round(sp);
             Double ang = num(m.get(EVT_STEERING_ANGLE));
             if (ang != null) s.steeringAngle = ang;
-            Double tq = num(m.get(EVT_STEERING_TORQUE));
-            if (tq != null) s.steeringTorque = tq;
+            // 落锁状态 9144（1=locked）
+            String lockV = m.get(EVT_LOCK);
+            if ("1".equals(lockV)) s.lock = "locked";
+            else if ("0".equals(lockV)) s.lock = "unlocked";
 
-            Log.i(TAG, "状态: turn=" + s.turn + " gear=" + s.gear
-                    + " angle=" + s.steeringAngle + " torque=" + s.steeringTorque
-                    + " 信号数=" + m.size());
+            Log.i(TAG, "状态(vsomeip): turn=" + s.turn + " gear=" + s.gear
+                    + " speed=" + s.speed + " angle=" + s.steeringAngle
+                    + " lock=" + s.lock + " 信号数=" + m.size());
             return s;
         } catch (Throwable t) {
             Log.w(TAG, "采样异常: " + t);

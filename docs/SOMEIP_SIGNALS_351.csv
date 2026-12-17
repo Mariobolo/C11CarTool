@@ -1,0 +1,352 @@
+﻿event,hex,英文信号名,中文释义,ECU,载荷类型,DBC位宽,值类型,值域,系数,偏移,换算,关键词图标,反汇编确证图标,关联setter,分类,实测样本值,来源
+201,0x00C9,IVI_HVACFLTempSet,车机：左空调温度设定,车机,double(8B),,double(8B),,,,,,水温,,其它,16777215.0000,libsocketcan.so;switch
+202,0x00CA,IVI_HVACFRTempSet,车机：右空调温度设定,车机,double(8B),,double(8B),,,,,,水温,,其它,16777215.0000,libsocketcan.so;switch
+203,0x00CB,IVI_HVACSynTemp,车机：空调同步温度,车机,uint32(4B),,"uint32(4B,需实测)",,,,,,水温,,其它,0,libsocketcan.so;switch
+301,0x012D,ICU_REMAINRANGE_0x012D,仪表：剩余 续航 0X012D,仪表,uint32(4B),,"uint32(4B,需实测)",,,,,,,,数值信号,195,ICU组 1041.5041.4600
+1106,0x0452,VCU_ACCPEDALVALID,整车控制器：加速踏板有效,整车控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+1108,0x0454,VCU_THROTTLEPOSITION,整车控制器：油门/加速踏板位置,整车控制器,double(8B),8,数值,0..255,0.393,0.0,物理量 = raw × 0.393 + 0.0,,,,其它,0.0000,libsocketcan.so;switch
+1110,0x0456,VCU_GEARLEVELPOSSTS,整车控制器：档位位置,整车控制器,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,2,libsocketcan.so;switch
+1130,0x046A,VCU_VEHICLE_WARNING,整车控制器：整车告警,整车控制器,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+1144,0x0478,VCU_VEHICLEHIGHVOLTMODE,整车控制器：整车高压模式,整车控制器,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,档位驾驶,3,libsocketcan.so;switch
+1166,0x048E,VCU_BRAKESYSFAULT,整车控制器：制动系统故障,整车控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,制动系统故障 / 制动系统故障(副) / 驻车制动指示,,驻车制动,0,libsocketcan.so;switch
+1197,0x04AD,VCU_DSPCoolingValveFault,整车控制器：DSP冷却阀故障,整车控制器,uint32(4B),8,数值,0..255,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+1198,0x04AE,VCU_DSPBDCPosFB,整车控制器：DSP BDC位置反馈,整车控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+1203,0x04B3,VCU_ACCMODE,整车控制器：ACC自适应巡航模式,整车控制器,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+1208,0x04B8,VCU_ACCSTATES,整车控制器：ACC状态,整车控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+1220,0x04C4,VCU_HIGHVOLTFAILED_F,整车控制器：高压失败 F,整车控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+1227,0x04CB,FMERRORSTS,收音机错误状态：收音机错误状态,收音机错误状态,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+1229,0x04CD,VCU_SYSTEMERROR,整车控制器：系统错误,整车控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,制动系统故障 / 制动系统故障(副) / 泊车系统故障 / 系统故障,,故障告警,0,libsocketcan.so;switch
+1230,0x04CE,VCU_LVSYSTEMERROR,整车控制器：低压系统错误,整车控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,制动系统故障 / 制动系统故障(副) / 泊车系统故障 / 系统故障,,故障告警,0,libsocketcan.so;switch
+1231,0x04CF,VCU_HVSYSTEMERROR,整车控制器：高压系统错误,整车控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,制动系统故障 / 制动系统故障(副) / 泊车系统故障 / 系统故障,,故障告警,0,libsocketcan.so;switch
+1271,0x04F7,VCU_SHOWCARMODESTS,整车控制器：驾驶模式显示状态,整车控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,极致/运动驾驶模式,,灯光状态,0,libsocketcan.so;switch
+1278,0x04FE,VCU_DeliveryModeSts,整车控制器：交付/运输模式状态,整车控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+2100,0x0834,RMCU_WARNING_LEVEL,后电机控制器：告警等级,后电机控制器,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+2112,0x0840,RMCU_DRVMOTORTEMPALARM,后电机控制器：驱动电机过温报警,后电机控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,水温,,故障告警,0,libsocketcan.so;switch
+2113,0x0841,RMCU_SYSTEMERROR,后电机控制器：系统错误,后电机控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,制动系统故障 / 制动系统故障(副) / 泊车系统故障 / 系统故障,,故障告警,0,libsocketcan.so;switch
+2114,0x0842,RMCU_LVSYSTEMERROR,后电机控制器：低压系统错误,后电机控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,制动系统故障 / 制动系统故障(副) / 泊车系统故障 / 系统故障,,故障告警,0,libsocketcan.so;switch
+2115,0x0843,RMCU_HVSYSTEMERROR,后电机控制器：高压系统错误,后电机控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,制动系统故障 / 制动系统故障(副) / 泊车系统故障 / 系统故障,,故障告警,0,libsocketcan.so;switch
+3100,0x0C1C,BMS_WARNING_LEVEL,电池管理：告警等级,电池管理,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+3102,0x0C1E,BMS_BATTCHARGERSTS,电池管理：电池充电状态,电池管理,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,充电枪连接 / 动力电池 / 动力电池低电量告警 / 电池温度告警,,灯光状态,0,libsocketcan.so;switch
+3127,0x0C37,BMS_ISORESSISTANCELEVEL,电池管理：绝缘电阻等级,电池管理,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+3129,0x0C39,BMS_THERMALRUNAWAYSTS,电池管理：热失控状态,电池管理,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+3130,0x0C3A,BMS_BATTVOLT,电池管理：电池电压,电池管理,double(8B),16,数值,0..65535,0.1,0.0,物理量 = raw × 0.1 + 0.0,,动力电池 / 动力电池低电量告警 / 电池温度告警,,其它,392.6000,libsocketcan.so;switch
+3131,0x0C3B,BMS_BATTCURR,电池管理：电池电流,电池管理,double(8B),16,数值,0..65535,0.1,-1500.0,物理量 = raw × 0.1 + -1500.0,,动力电池 / 动力电池低电量告警 / 电池温度告警,,其它,0.5000,libsocketcan.so;switch
+3134,0x0C3E,BMS_SYSTEMERROR,电池管理：系统错误,电池管理,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,制动系统故障 / 制动系统故障(副) / 泊车系统故障 / 系统故障,,故障告警,0,libsocketcan.so;switch
+3135,0x0C3F,BMS_LVSYSTEMERROR,电池管理：低压系统错误,电池管理,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,制动系统故障 / 制动系统故障(副) / 泊车系统故障 / 系统故障,,故障告警,0,libsocketcan.so;switch
+3136,0x0C40,BMS_HVSYSTEMERROR,电池管理：高压系统错误,电池管理,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,制动系统故障 / 制动系统故障(副) / 泊车系统故障 / 系统故障,,故障告警,0,libsocketcan.so;switch
+3146,0x0C4A,BMS_PREHEATINGSTATE,电池管理：预加热状态,电池管理,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+3154,0x0C52,BMS_CHARGERACINPUT,电池管理：充电 交流输入,电池管理,uint32(4B),,"uint32(4B,需实测)",,,,,,充电枪连接,,其它,0,libsocketcan.so;switch
+3155,0x0C53,BMS_CHARGERDCINPUT,电池管理：充电 直流输入,电池管理,uint32(4B),,"uint32(4B,需实测)",,,,,,充电枪连接,,其它,0,libsocketcan.so;switch
+3158,0x0C56,BMS_REMAINCHARGETIME,电池管理：剩余充电时间,电池管理,uint32(4B),10,数值,0..1023,1.0,0.0,,,充电枪连接,,其它,16777215,libsocketcan.so;switch
+3162,0x0C5A,BMS_BATTSOE,电池管理：电池 SOE,电池管理,uint32(4B),8,数值,0..255,1.0,0.0,,,动力电池 / 动力电池低电量告警 / 电池温度告警,,其它,32,libsocketcan.so;switch
+3163,0x0C5B,BMS_REMAINENERGY,电池管理：剩余能量,电池管理,uint32(4B),16,数值,0..65535,1.0,0.0,,,,,其它,28940,libsocketcan.so;switch
+3185,0x0C71,BMS_FulChrg_Req,电池管理：满充 请求,电池管理,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so
+3200,0x0C80,BMS_OVERTEMPALARM,电池管理：过温报警,电池管理,uint32(4B),8,数值,0..255,1.0,0.0,,,水温,,故障告警,0,libsocketcan.so;switch
+5100,0x13EC,DCDC_WORKSTS,DCDC 变换器：工作状态,DCDC 变换器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,灯光状态,1,libsocketcan.so;switch
+6100,0x17D4,EPS_FAULT,电动助力转向：故障,电动助力转向,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,EPS 转向故障,,故障告警,0,libsocketcan.so;switch
+6106,0x17DA,EPS_STEERWHEELANGLE,电动助力转向：方向盘转角,电动助力转向,double(8B),16,数值,0..65535,0.1,-900.0,物理量 = raw × 0.1 + -900.0,,EPS 转向故障,,其它,0.9000,libsocketcan.so;switch
+6109,0x17DD,EPS_STEERINGMODESTS,电动助力转向：转向模式状态,电动助力转向,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,EPS 转向故障,,灯光状态,3,libsocketcan.so;switch
+8100,0x1FA4,ACU_CRASHOUTPUTSTS,安全气囊控制器：碰撞输出状态,安全气囊控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,灯光状态,0,libsocketcan.so;switch
+8101,0x1FA5,ACU_AIRBAGFAILSTS,安全气囊控制器：气囊故障,安全气囊控制器,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,气囊故障图标,安全气囊故障,,故障告警,0,libsocketcan.so;switch
+9101,0x238D,BCM_KEYPOSITION_ON1,车身控制器：钥匙档位 ON 1,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,1,libsocketcan.so;switch
+9102,0x238E,BCM_KEYPOSITION_ON2,车身控制器：钥匙档位 ON 2,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,1,libsocketcan.so;switch
+9103,0x238F,BCM_KEYPOSITION_ON3,车身控制器：钥匙档位 ON 3,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+9106,0x2392,BCM_TURNLEFTSWTSTS,车身控制器：左转向开关状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,左转向灯图标,EPS 转向故障 / 右转向灯 / 左转向灯,,灯光照明,0,libsocketcan.so;switch
+9107,0x2393,BCM_TURNRIGHTSWTSTS,车身控制器：右转向开关状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,右转向灯图标,EPS 转向故障 / 右转向灯 / 左转向灯,,灯光照明,0,libsocketcan.so;switch
+9108,0x2394,BCM_HAZARDSWTSTS,车身控制器：双闪开关状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,双闪图标,,,灯光照明,0,libsocketcan.so;switch
+9112,0x2398,BCM_POSITIONLIGHTSCTRL,车身控制器：示宽灯控制,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,示宽灯图标,,,灯光照明,0,libsocketcan.so;switch
+9113,0x2399,BCM_LOWBEAMCTRL,车身控制器：近光灯控制,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,近光灯图标,动力电池低电量告警 / 近光灯,,灯光照明,0,libsocketcan.so;switch
+9114,0x239A,BCM_HIGHBEAMCTRL,车身控制器：远光灯控制,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,远光灯图标,远光灯,,灯光照明,0,libsocketcan.so;switch
+9117,0x239D,BCM_REARFOGCTRL,车身控制器：后雾灯控制,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,后雾灯图标,前雾灯 / 后雾灯,,灯光照明,0,libsocketcan.so;switch
+9121,0x23A1,BCM_BRAKE_LAMPCTRL,车身控制器：刹车灯控制,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,刹车灯图标,制动系统故障 / 制动系统故障(副) / 驻车制动指示,,灯光照明,0,libsocketcan.so;switch
+9123,0x23A3,BCM_DRIVERDOORSTS,车身控制器：主驾车门状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,_Z12setDriveModei,车门机盖,0,libsocketcan.so;switch
+9124,0x23A4,BCM_PASSENGERDOORSTS,车身控制器：副驾车门状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+9125,0x23A5,BCM_REARLEFTDOORSTS,车身控制器：左后车门状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+9126,0x23A6,BCM_REARRIGHTDOORSTS,车身控制器：右后车门状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+9127,0x23A7,BCM_BACKDOORSTS,车身控制器：后备箱状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+9128,0x23A8,BCM_FRONTCOVERSTS,车身控制器：前舱盖状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+9133,0x23AD,BCM_REARWIPERSTS,车身控制器：后雨刮状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,1,libsocketcan.so;switch
+9135,0x23AF,BCM_ACCHGLOCKSTS,车身控制器：充电枪锁状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+9137,0x23B1,BCM_WIPERMAINTENMODE,车身控制器：雨刮维修模式,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+9138,0x23B2,BCM_VEHICLEREPAIRMODE,车身控制器：车辆维修模式,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+9143,0x23B7,BCM_BRAKEFLUIDLEVEL,车身控制器：制动液液位,车身控制器,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,制动系统故障 / 制动系统故障(副) / 驻车制动指示,,驻车制动,1,libsocketcan.so;switch
+9144,0x23B8,BCM_VEHLOCKSTS,车身控制器：车辆落锁状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,车门机盖,1,libsocketcan.so;switch
+9165,0x23CD,BCM_KEYBUTTONSTS,车身控制器：钥匙按键状态,车身控制器,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+9166,0x23CE,BCM_FOGSENSORERRORSTS,车身控制器：雾传感器错误状态,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,前雾灯 / 后雾灯,,灯光照明,0,libsocketcan.so;switch
+10102,0x2776,ICU_ICU_DRVMODE,仪表：ICU 驱动 模式,仪表,uint32(4B),,"uint32(4B,需实测)",,,,,,,,档位驾驶,1,libsocketcan.so;switch
+10103,0x2777,ICU_ICU_TOTALODOMETERKM,仪表：ICU 总里程(km),仪表,uint32(4B),,"uint32(4B,需实测)",,,,,,左侧里程显示,,其它,104147,libsocketcan.so;switch
+10105,0x2779,ICU_CCSVEHICLESPEEDCTL,仪表：定速巡航车速控制,仪表,double(8B),10,数值,0..1023,0.1,0.0,物理量 = raw × 0.1 + 0.0,,ESP 工作/关闭,,其它,0.0000,libsocketcan.so;switch
+10108,0x277C,ICU_CREEPMODE,仪表：蠕行模式,仪表,uint32(4B),,"uint32(4B,需实测)",,,,,,,_Z12setCreepModei,档位驾驶,1,libsocketcan.so;switch
+10109,0x277D,ICU_ENERGYRECOVERYMODE,仪表：能量回收模式,仪表,uint32(4B),,"uint32(4B,需实测)",,,,,,,,车门机盖,0,libsocketcan.so;switch
+11108,0x2B64,ESCI_ESP_FAILURELAMP,车身稳定/ESC：ESP 故障灯,车身稳定/ESC,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,ESP 工作/关闭,,灯光照明,1,libsocketcan.so;switch
+11109,0x2B65,ESCI_ABS_FAILURELAMP,车身稳定/ESC：ABS 故障灯,车身稳定/ESC,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,ABS 故障,,灯光照明,0,libsocketcan.so;switch
+11110,0x2B66,ESCI_EBD_FAILURELAMP,车身稳定/ESC：EBD 故障灯,车身稳定/ESC,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光照明,0,libsocketcan.so;switch
+11112,0x2B68,ESCI_AVH_FAILURELAMP,车身稳定/ESC：自动驻车 故障灯,车身稳定/ESC,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,自动驻车 AVH 状态1 / 自动驻车 AVH 状态2 / 自动驻车 AVH 状态3 / 驻车制动指示,,灯光照明,1,libsocketcan.so;switch
+11143,0x2B87,ESCI_ABSFAILED,车身稳定/ESC：ABS失效,车身稳定/ESC,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,ABS故障图标,ABS 故障,,故障告警,1,libsocketcan.so;switch
+11166,0x2B9E,ESCI_VEHICLESPEED,车身稳定/ESC：车速,车身稳定/ESC,double(8B),13,数值,0..8191,0.05625,0.0,物理量 = raw × 0.05625 + 0.0,,ESP 工作/关闭,,其它,0.0000,libsocketcan.so;switch
+11169,0x2BA1,ESCI_HDCAVAILABLE,车身稳定/ESC：陡坡缓降可用,车身稳定/ESC,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,陡坡缓降 HDC,,其它,0,libsocketcan.so;switch
+11201,0x2BC1,ESCI_STATUS,车身稳定/ESC：状态,车身稳定/ESC,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,灯光状态,1,libsocketcan.so;switch
+11207,0x2BC7,ESCI_SWITCHPOSITION,车身稳定/ESC：开关 开关位置,车身稳定/ESC,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+11208,0x2BC8,ESCI_FAILURELAMP,车身稳定/ESC：故障灯,车身稳定/ESC,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光照明,0,libsocketcan.so;switch
+11212,0x2BCC,ESCI_HOSTAVAILABILITYLEFT,车身稳定/ESC：左侧主机可用,车身稳定/ESC,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,其它,3,libsocketcan.so;switch
+11213,0x2BCD,ESCI_HOSTAVAILABILITYRIGHT,车身稳定/ESC：右侧主机可用,车身稳定/ESC,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,其它,3,libsocketcan.so;switch
+12310,0x3016,ICU_BMSLOWNUL_EVENT_ID,仪表：电池低电量/零电量 EVENT ID,仪表,uint32(4B),,"uint32(4B,需实测)",,,,,,,,状态位,,ICU组 1041.5041.4600
+14102,0x3716,ADAS_ACCMODE,辅助驾驶：ACC自适应巡航模式,辅助驾驶,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+14113,0x3721,ADAS_ACC_WorkingSts,辅助驾驶：自适应巡航 工作 工作状态,辅助驾驶,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+14128,0x3730,ADAS_AEBMODE,辅助驾驶：AEB模式,辅助驾驶,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,档位驾驶,5,libsocketcan.so;switch
+14130,0x3732,ADAS_LKAMODE,辅助驾驶：车道保持模式,辅助驾驶,uint32(4B),8,数值,0..255,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+14141,0x373D,ADAS_360VIDOECALIBSTS,辅助驾驶：360VIDOECALIBSTS,辅助驾驶,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,1,libsocketcan.so;switch
+14142,0x373E,ADAS_FSCCALIBSTS,辅助驾驶：FSCCALIBSTS,辅助驾驶,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,1,libsocketcan.so;switch
+14144,0x3740,ADAS_ACCCALIBSTS,辅助驾驶：自适应巡航 标定状态,辅助驾驶,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,1,libsocketcan.so;switch
+14160,0x3750,ADAS_LVDSVIDEO_STS,辅助驾驶：低压 DSVIDEO 状态,辅助驾驶,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,1,libsocketcan.so;switch
+14170,0x375A,ADAS_FDMFCW_FAULT,辅助驾驶：FDMFCW 故障,辅助驾驶,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+14172,0x375C,ADAS_APS_FAULT,辅助驾驶：APS 故障,辅助驾驶,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+14175,0x375F,ADAS_360VIDEOACTIVEREQ,辅助驾驶：360VIDEOACTIVEREQ,辅助驾驶,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+14179,0x3763,ADAS_BLINDVIDEOCALIBSTS,辅助驾驶：盲区 VIDEOCALIBSTS,辅助驾驶,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,1,libsocketcan.so;switch
+14180,0x3764,ADAS_ALC_MODE,辅助驾驶：ALC 模式,辅助驾驶,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+14201,0x3779,ADAS_APS_WORKSTS,辅助驾驶：APS 工作状态,辅助驾驶,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+14202,0x377A,ADAS_APS_PARKINGSTS,辅助驾驶：APS PARKINGSTS,辅助驾驶,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,驻车制动图标,自动驻车 AVH 状态1 / 自动驻车 AVH 状态2 / 自动驻车 AVH 状态3 / 驻车制动指示,,驻车制动,0,libsocketcan.so;switch
+14230,0x3796,ADAS_Clarioncall_Sts,辅助驾驶：提示音 状态,辅助驾驶,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,灯光状态,1,libsocketcan.so;switch
+14231,0x3797,ADAS_Clarioncall_NotAvailableReason,辅助驾驶：提示音 不 可用 REASON,辅助驾驶,uint32(4B),4,枚举(2~4bit),0..15,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+14232,0x3798,ADAS_Clarioncall_SuspendReason,辅助驾驶：提示音 SUSPENDREASON,辅助驾驶,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+14233,0x3799,ADAS_Clarioncall_QuitReason,辅助驾驶：提示音 QUITREASON,辅助驾驶,uint32(4B),5,数值,0..31,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+14241,0x37A1,ADAS_SentinelAvailable,辅助驾驶：SENTINELAVAILABLE,辅助驾驶,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,1,libsocketcan.so;switch
+14243,0x37A3,ADAS_SentinelWarnning,辅助驾驶：SENTINELWARNNING,辅助驾驶,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+14300,0x37DC,ADAS_AEBWorkingSts,辅助驾驶：AEBWORKINGSTS,辅助驾驶,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+17176,0x4318,IVI_CHGTARGETPERCENT,车机：充电 TARGETPERCENT,车机,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+17178,0x431A,IVI_INVENTERLIMITSOC,车机：INVENTERLIMITSOC,车机,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+17179,0x431B,IVI_RESERCHGSW,车机：预约充电开关,车机,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+17180,0x431C,IVI_RESERCHGTIME,车机：预约充电时间,车机,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+17225,0x4349,IVI_ResertChgFinishTime,车机：RESERTCHGFINISHTIME,车机,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,1920,libsocketcan.so;switch
+17226,0x434A,IVI_ReserChgSw,车机：预约充电开关,车机,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,其它,2,libsocketcan.so;switch
+17227,0x434B,IVI_ReserChgTime,车机：预约充电时间,车机,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,1320,libsocketcan.so;switch
+17228,0x434C,IVI_SubtoChgLimitSw,车机：SUBTOCHGLIMITSW,车机,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,其它,1,libsocketcan.so;switch
+17229,0x434D,IVI_HealthyChargeSW,车机：HEALTHYCHARGESW,车机,uint32(4B),,"uint32(4B,需实测)",,,,,,充电枪连接,,其它,0,libsocketcan.so
+17230,0x434E,IVI_SentineModeAvailable,车机：SENTINEMODEAVAILABLE,车机,uint32(4B),,"uint32(4B,需实测)",,,,,,,,档位驾驶,0,libsocketcan.so;switch
+18100,0x46B4,OBC_WORKSTS,车载充电机：工作状态,车载充电机,uint32(4B),,"uint32(4B,需实测)",,,,,,充电枪连接,,灯光状态,4,libsocketcan.so;switch
+18116,0x46C4,OBC_CCCONNECTSTS,车载充电机：CCCONNECTSTS,车载充电机,uint32(4B),,"uint32(4B,需实测)",,,,,,充电枪连接,,灯光状态,0,libsocketcan.so;switch
+19110,0x4AA6,APS_REARPDC1DETECTDIST,自动泊车：后雷达 1DETECTDIST,自动泊车,uint32(4B),14,数值,0..16383,1.0,0.0,,,,,其它,16777215,libsocketcan.so;switch
+19111,0x4AA7,APS_REARPDC1FAULTSTS,自动泊车：后雷达 1FAULTSTS,自动泊车,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,故障告警,1,libsocketcan.so;switch
+19112,0x4AA8,APS_REARPDC2DETECTDIST,自动泊车：后雷达 2DETECTDIST,自动泊车,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,16777215,libsocketcan.so;switch
+19113,0x4AA9,APS_REARPDC2FAULTSTS,自动泊车：后雷达 2FAULTSTS,自动泊车,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,故障告警,1,libsocketcan.so;switch
+19114,0x4AAA,APS_REARPDC3DETECTDIST,自动泊车：后雷达 3DETECTDIST,自动泊车,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,16777215,libsocketcan.so;switch
+19115,0x4AAB,APS_REARPDC3FAULTSTS,自动泊车：后雷达 3FAULTSTS,自动泊车,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,故障告警,1,libsocketcan.so;switch
+19116,0x4AAC,APS_REARPDC4DETECTDIST,自动泊车：后雷达 4DETECTDIST,自动泊车,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,16777215,libsocketcan.so;switch
+19117,0x4AAD,APS_REARPDC4FAULTSTS,自动泊车：后雷达 4FAULTSTS,自动泊车,uint32(4B),14,数值,0..16383,1.0,0.0,,,,,故障告警,1,libsocketcan.so;switch
+20100,0x4E84,ADAS_NOAmode,辅助驾驶：NOAMODE,辅助驾驶,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+20101,0x4E85,ADAS_NOAAvailable,辅助驾驶：NOAAVAILABLE,辅助驾驶,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+20102,0x4E86,ADAS_NOATextInfo,辅助驾驶：NOATEXTINFO,辅助驾驶,uint32(4B),6,数值,0..63,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+20103,0x4E87,ADAS_NOATakeOver,辅助驾驶：NOATAKEOVER,辅助驾驶,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+20106,0x4E8A,ADAS_NOAVehicleSpeedCtl,辅助驾驶：NOAVEHICLESPEEDCTL,辅助驾驶,double(8B),,double(8B),,,,,,ESP 工作/关闭,,其它,0.0000,libsocketcan.so;switch
+21100,0x526C,CAN2_BCM_ALARMMODE,CAN2 网关转发：BCM 报警 模式,CAN2 网关转发,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,故障告警,2,libsocketcan.so;switch
+21104,0x5270,CAN2_BCM_KEYPOSITION_ON2_MODE,CAN2 网关转发：BCM 钥匙档位 ON 2 模式,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+21107,0x5273,CAN2_BCM_VEHUNLOCKWAY,CAN2 网关转发：BCM VEHUNLOCKWAY,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+21108,0x5274,CAN2_BCM_VEHLOCKWAY,CAN2 网关转发：BCM VEHLOCKWAY,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,车门机盖,3,libsocketcan.so;switch
+21140,0x5294,CAN2_BCM_BUTTONSTS,CAN2 网关转发：BCM BUTTONSTS,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+21148,0x529C,CAN2_BCM_FLHEADLAMPSTS,CAN2 网关转发：BCM 左前 大灯状态,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光照明,0,libsocketcan.so;switch
+21149,0x529D,CAN2_BCM_FRHEADLAMPSTS,CAN2 网关转发：BCM 右前 大灯状态,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光照明,0,libsocketcan.so;switch
+21159,0x52A7,CAN2_BCM_LCHILDRENLOCKSTS,CAN2 网关转发：BCM LCHILDRENLOCKSTS,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+21160,0x52A8,CAN2_BCM_RCHILDRENLOCKSTS,CAN2 网关转发：BCM RCHILDRENLOCKSTS,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+21175,0x52B7,CAN2_BCM_ACCHGLOCKCTRL,CAN2 网关转发：BCM 自适应巡航 HGLOCKCTRL,CAN2 网关转发,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+21177,0x52B9,CAN2_BCM_GUARDMODESTS,CAN2 网关转发：BCM GUARDMODESTS,CAN2 网关转发,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+21180,0x52BC,CAN2_BCM_FLWIN_POS,CAN2 网关转发：BCM 左前 车窗 位置,CAN2 网关转发,uint32(4B),8,数值,0..255,10.0,0.0,物理量 = raw × 10.0 + 0.0,,,,其它,0,libsocketcan.so;switch
+21181,0x52BD,CAN2_BCM_FRWIN_POS,CAN2 网关转发：BCM 右前 车窗 位置,CAN2 网关转发,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+21182,0x52BE,CAN2_BCM_RLWIN_POS,CAN2 网关转发：BCM 左后 车窗 位置,CAN2 网关转发,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+21183,0x52BF,CAN2_BCM_RRWIN_POS,CAN2 网关转发：BCM 右后 车窗 位置,CAN2 网关转发,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+21200,0x52D0,CAN2_BCM_SRPOSITION,CAN2 网关转发：BCM 天窗位置,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,其它,3,libsocketcan.so;switch
+21201,0x52D1,CAN2_BCM_SRMOVEMENT,CAN2 网关转发：BCM SRMOVEMENT,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+21205,0x52D5,CAN2_BCM_SRPOSITION_PER,CAN2 网关转发：BCM 天窗位置 百分比,CAN2 网关转发,uint32(4B),4,枚举(2~4bit),0..15,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+21206,0x52D6,CAN2_BCM_SSPOSITION1,CAN2 网关转发：BCM SSPOSITION1,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,其它,3,libsocketcan.so;switch
+21207,0x52D7,CAN2_BCM_SSMOVEMENT,CAN2 网关转发：BCM SSMOVEMENT,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+21211,0x52DB,CAN2_BCM_SSPOSITION2,CAN2 网关转发：BCM SSPOSITION2,CAN2 网关转发,uint32(4B),4,枚举(2~4bit),0..15,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+21229,0x52ED,CAN2_BCM_RMirrAdjustSts,CAN2 网关转发：BCM RMIRRADJUSTSTS,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+21230,0x52EE,CAN2_BCM_LMirrAdjustSts,CAN2 网关转发：BCM LMIRRADJUSTSTS,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+21330,0x5352,CAN2_BCM_MIRRHEATSW,CAN2 网关转发：BCM MIRRHEATSW,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+21331,0x5353,CAN2_BCM_LMIRRHEATSTATUS,CAN2 网关转发：BCM LMIRRHEATSTATUS,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+21333,0x5355,CAN2_BCM_LMIRRFOLDSTS,CAN2 网关转发：BCM LMIRRFOLDSTS,CAN2 网关转发,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+21334,0x5356,CAN2_BCM_RMIRRFOLDSTS,CAN2 网关转发：BCM RMIRRFOLDSTS,CAN2 网关转发,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+21337,0x5359,CAN2_BCM_LMIRRUPDNPOS,CAN2 网关转发：BCM LMIRRUPDNPOS,CAN2 网关转发,double(8B),8,数值,0..255,0.0196,0.0,物理量 = raw × 0.0196 + 0.0,,,,其它,3.0184,libsocketcan.so;switch
+21338,0x535A,CAN2_BCM_LMIRRLEFTRIGHPOS,CAN2 网关转发：BCM LMIRRLEFTRIGHPOS,CAN2 网关转发,double(8B),8,数值,0..255,0.0196,0.0,物理量 = raw × 0.0196 + 0.0,,,,其它,2.2932,libsocketcan.so;switch
+21339,0x535B,CAN2_BCM_RMIRRUPDNPOS,CAN2 网关转发：BCM RMIRRUPDNPOS,CAN2 网关转发,double(8B),8,数值,0..255,0.0196,0.0,物理量 = raw × 0.0196 + 0.0,,,,其它,2.8616,libsocketcan.so;switch
+21340,0x535C,CAN2_BCM_RMIRRLEFTRIGHPOS,CAN2 网关转发：BCM RMIRRLEFTRIGHPOS,CAN2 网关转发,double(8B),8,数值,0..255,0.0196,0.0,物理量 = raw × 0.0196 + 0.0,,,,其它,2.4892,libsocketcan.so;switch
+21342,0x535E,CAN2_BCM_STEERINGWHEELHEATINGSTS,CAN2 网关转发：BCM STEERINGWHEELHEATINGSTS,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+21343,0x535F,CAN2_BCM_SteeringWheelAutoHeatingSts,CAN2 网关转发：BCM STEERINGWHEELAUTOHEATINGSTS,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+21344,0x5360,CAN2_BCM_LeftUserdefineSts,CAN2 网关转发：BCM LEFTUSERDEFINESTS,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+21345,0x5361,CAN2_BCM_RightUserdefineSts,CAN2 网关转发：BCM RIGHTUSERDEFINESTS,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+21346,0x5362,CAN2_BCM_ES_EnableCtl,CAN2 网关转发：BCM ES ENABLECTL,CAN2 网关转发,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+21347,0x5363,CAN2_BCM_LampLanguageCtrl,CAN2 网关转发：BCM 灯 LANGUAGECTRL,CAN2 网关转发,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光照明,0,libsocketcan.so;switch
+21352,0x5368,CAN2_BCM_RL_HEADLAMPSON,CAN2 网关转发：BCM 左后 HEADLAMPSON,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光照明,1,libsocketcan.so;switch
+21353,0x5369,CAN2_BCM_LIGHTLEVEL,CAN2 网关转发：BCM 灯 等级,CAN2 网关转发,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,灯光照明,0,libsocketcan.so;switch
+21354,0x536A,CAN2_BCM_RLSERRORSTS,CAN2 网关转发：BCM 左后 SERRORSTS,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+21359,0x536F,CAN2_BCM_WIPERMAINTENSWONFAIL,CAN2 网关转发：BCM WIPERMAINTENSWONFAIL,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+21360,0x5370,CAN2_BCM_WIPERMAINTENSWOFFFAIL,CAN2 网关转发：BCM WIPERMAINTENSWOFFFAIL,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+21361,0x5371,CAN2_BCM_OPENFAILED,CAN2 网关转发：BCM OPENFAILED,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+21370,0x537A,CAN2_BCM_LightSensorErrorSts,CAN2 网关转发：BCM 灯 传感器 错误 状态,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光照明,0,libsocketcan.so;switch
+21371,0x537B,CAN2_BCM_RLSInitnFailSts,CAN2 网关转发：BCM 左后 SINITNFAILSTS,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+21378,0x5382,CAN2_BCM_LChildrenLockWarming,CAN2 网关转发：BCM LCHILDRENLOCKWARMING,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+21379,0x5383,CAN2_BCM_RChildrenLockWarming,CAN2 网关转发：BCM RCHILDRENLOCKWARMING,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+21390,0x538E,CAN2_BCM_CampingModeSts,CAN2 网关转发：BCM CAMPINGMODESTS,CAN2 网关转发,uint32(4B),8,数值,0..255,1.0,-50.0,物理量 = raw × 1.0 + -50.0,,,,灯光状态,0,libsocketcan.so;switch
+21400,0x5398,CAN2_BCM_SCREENNOTDISPLAY,CAN2 网关转发：BCM 屏幕不显示(让位),CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,1,libsocketcan.so;switch
+21401,0x5399,CAN2_BCM_RestModeSts,CAN2 网关转发：BCM RESTMODESTS,CAN2 网关转发,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+22100,0x5654,TPMS_TIREPOSITION,胎压监测：胎压轮位(轮播),胎压监测,uint32(4B),4,枚举(2~4bit),0..15,1.0,0.0,,,胎压报警,,其它,0,libsocketcan.so;switch
+22101,0x5655,TPMS_SINGLETIRESIGSTS,胎压监测：SINGLETIRESIGSTS,胎压监测,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,胎压报警,,灯光状态,0,libsocketcan.so;switch
+22102,0x5656,TPMS_SYSTEMSTS,胎压监测：SYSTEMSTS,胎压监测,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,胎压报警,,灯光状态,0,libsocketcan.so;switch
+22103,0x5657,TPMS_SINGLEFLATTIRESTS,胎压监测：SINGLEFLATTIRESTS,胎压监测,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,胎压报警,,灯光状态,0,libsocketcan.so;switch
+22104,0x5658,TPMS_SINGLETIREPRESSSTS,胎压监测：单轮胎压 状态,胎压监测,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,胎压报警图标,胎压报警,,灯光状态,0,libsocketcan.so;switch
+22105,0x5659,TPMS_SINGLETIRETEMPSTS,胎压监测：单轮胎温 状态,胎压监测,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,水温 / 胎压报警,,灯光状态,0,libsocketcan.so;switch
+22106,0x565A,TPMS_SINGLESENSORASSBATTSTS,胎压监测：SINGLESENSORASSBATTSTS,胎压监测,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,动力电池 / 动力电池低电量告警 / 电池温度告警 / 胎压报警,,灯光状态,0,libsocketcan.so;switch
+22107,0x565B,TPMS_SINGLETIREPRESS,胎压监测：单轮胎压,胎压监测,uint32(4B),,"uint32(4B,需实测)",,,,,胎压报警图标,胎压报警,,其它,222,libsocketcan.so;switch
+22109,0x565D,TPMS_SINGLETIRETEMP,胎压监测：单轮胎温,胎压监测,uint32(4B),8,数值,0..255,1.0,-50.0,物理量 = raw × 1.0 + -50.0,,水温 / 胎压报警,,其它,19,libsocketcan.so;switch
+22112,0x5660,TPMS_SYSTEMFLATTIRESTS,胎压监测：SYSTEMFLATTIRESTS,胎压监测,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,胎压报警,,灯光状态,0,libsocketcan.so;switch
+24113,0x5E31,PTG_HEIGHTSETPERCENT,PTG：HEIGHTSETPERCENT,PTG,uint32(4B),4,枚举(2~4bit),0..15,10.0,0.0,物理量 = raw × 10.0 + 0.0,,,,其它,100,libsocketcan.so;switch
+24114,0x5E32,PTG_OPENCLOSEPERCENT,PTG：OPENCLOSEPERCENT,PTG,uint32(4B),8,数值,0..255,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+25101,0x620D,AHLL_FAULT,左自适应大灯：故障,左自适应大灯,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+25121,0x6221,AHLR_FAULT,右自适应大灯：故障,右自适应大灯,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+26100,0x65F4,WCM_MODULESTATERSE,无线充电模块：MODULESTATERSE,无线充电模块,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+26101,0x65F5,WCM_PHONE,无线充电模块：PHONE,无线充电模块,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+28101,0x6DC5,HVAC_MODESTS,空调：模式 状态,空调,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+28102,0x6DC6,HVAC_WORKSTS,空调：工作状态,空调,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+28103,0x6DC7,HVAC_ACWORKSTS,空调：ACWORKSTS,空调,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+28104,0x6DC8,HVAC_FLFANGEARDISPLAY,空调：左前 风量档位显示,空调,uint32(4B),4,枚举(2~4bit),0..15,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+28105,0x6DC9,HVAC_FRFANGEARDISPLAY,空调：右前 风量档位显示,空调,uint32(4B),4,枚举(2~4bit),0..15,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+28106,0x6DCA,HVAC_CYCLESTATUS,空调：CYCLESTATUS,空调,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+28107,0x6DCB,HVAC_MODELDISPLAY,空调：模式 LDISPLAY,空调,uint32(4B),3,枚举(2~4bit),0..7,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+28108,0x6DCC,HVAC_FRONTDEFROSTSTS,空调：右前 开 TDEFROSTSTS,空调,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+28109,0x6DCD,HVAC_REARDEFROSTSTS,空调：REARDEFROSTSTS,空调,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+28110,0x6DCE,HVAC_OUTSIDETEMP,空调：车外温度,空调,double(8B),8,数值,0..255,50.0,0.0,物理量 = raw × 50.0 + 0.0,,水温,,其它,16.5000,libsocketcan.so;switch
+28111,0x6DCF,HVAC_AC_COMMAND,空调：AC COMMAND,空调,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+28112,0x6DD0,HVAC_PTCHEATINGREQ,空调：PTCHEATINGREQ,空调,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,其它,0,libsocketcan.so;switch
+28122,0x6DDA,HVAC_ANIONWORKSTS,空调：ANIONWORKSTS,空调,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+28126,0x6DDE,HVAC_PM25_VALUE_LEVEL,空调：PM25 值 UE 等级,空调,uint32(4B),4,枚举(2~4bit),0..15,1.0,0.0,,,,,其它,1,libsocketcan.so;switch
+28156,0x6DFC,HVAC_AUTOCLEARSTS,空调：AUTOCLEARSTS,空调,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,1,libsocketcan.so;switch
+28157,0x6DFD,HVAC_ECOMSTS,空调：ECOMSTS,空调,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,1,libsocketcan.so;switch
+28158,0x6DFE,HVAC_INSIDETEMP,空调：车内温度,空调,double(8B),8,数值,0..255,1.0,0.0,,,水温,,其它,28.0000,libsocketcan.so;switch
+28170,0x6E0A,HVAC_PTCWorkSts,空调：PTCWORKSTS,空调,uint32(4B),4,枚举(2~4bit),0..15,50.0,0.0,物理量 = raw × 50.0 + 0.0,,,,灯光状态,0,libsocketcan.so;switch
+28201,0x6E29,HVAC_SmartClearSts,空调：SMARTCLEARSTS,空调,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+28202,0x6E2A,HVAC_AntiColdWindMode,空调：ANTICOLDWINDMODE,空调,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+30106,0x759A,GW_SOSSwitchSts,网关：SOSSWITCHSTS,网关,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+30126,0x75AE,GW_ACU_OC_PPD_STATUS,网关：气囊 OC PPD 状态,网关,uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,_Z14setAcuOcPPDStsi,灯光状态,0,libsocketcan.so;switch
+31100,0x797C,BBCM_LRTURNLEDERRORFB,车身控制器(后)：LRTURNLEDERRORFB,车身控制器(后),uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,EPS 转向故障 / 右转向灯 / 左转向灯,,灯光照明,0,libsocketcan.so;switch
+31101,0x797D,BBCM_RRTURNLEDERRORFB,车身控制器(后)：右后 TURNLEDERRORFB,车身控制器(后),uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,EPS 转向故障 / 右转向灯 / 左转向灯,,灯光照明,0,libsocketcan.so;switch
+31102,0x797E,BBCM_RLHEADLAMPSTS,车身控制器(后)：左后 大灯状态,车身控制器(后),uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光照明,0,libsocketcan.so;switch
+31103,0x797F,BBCM_RRHEADLAMPSTS,车身控制器(后)：右后 大灯状态,车身控制器(后),uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光照明,0,libsocketcan.so;switch
+31105,0x7981,BBCM_RLHEADLAMP_SW,车身控制器(后)：左后 HEADLAMP 开关,车身控制器(后),uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光照明,0,libsocketcan.so;switch
+31106,0x7982,BBCM_RRHEADLAMP_SW,车身控制器(后)：右后 HEADLAMP 开关,车身控制器(后),uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,灯光照明,0,libsocketcan.so;switch
+31110,0x7986,BBCM_ACCHGCOVERLOCKSTATUS,车身控制器(后)：自适应巡航 HGCOVERLOCKSTATUS,车身控制器(后),uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,车门机盖,0,libsocketcan.so;switch
+31115,0x798B,BBCM_RLSEATHEATSTS,车身控制器(后)：左后 座椅加热状态,车身控制器(后),uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+31116,0x798C,BBCM_RRSEATHEATSTS,车身控制器(后)：右后 座椅加热状态,车身控制器(后),uint32(4B),2,枚举(2~4bit),0..3,1.0,0.0,,,,,灯光状态,0,libsocketcan.so;switch
+31125,0x7995,BBCM_RearWiperMaintenMode,车身控制器(后)：REARWIPERMAINTENMODE,车身控制器(后),uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+31126,0x7996,BCM_RearWiperMaintenSwOnFail,车身控制器：REARWIPERMAINTENSWONFAIL,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+31127,0x7997,BCM_RearWiperMaintenSwOffFail,车身控制器：REARWIPERMAINTENSWOFFFAIL,车身控制器,uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+31129,0x7999,BBCM_REARWIPEROPENFAILED,车身控制器(后)：REARWIPEROPENFAILED,车身控制器(后),uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,故障告警,0,libsocketcan.so;switch
+31135,0x799F,BBCM_RLSeatHeatMode,车身控制器(后)：左后 座椅加热模式,车身控制器(后),uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+31136,0x79A0,BBCM_RRSeatHeatMode,车身控制器(后)：右后 座椅加热模式,车身控制器(后),uint32(4B),1,布尔(0/1),0..1,1.0,0.0,,,,,档位驾驶,0,libsocketcan.so;switch
+31137,0x79A1,BBCM_FuelTankLockCtrl,车身控制器(后)：FUELTANKLOCKCTRL,车身控制器(后),uint32(4B),8,数值,0..255,1.0,0.0,,,,_Z14setFuelTankStsi,车门机盖,0,libsocketcan.so;switch
+33110,0x8156,PTC_OUTTEMP,PTC加热：OUTTEMP,PTC加热,uint32(4B),,"uint32(4B,需实测)",,,,,,水温,,其它,23,libsocketcan.so;switch
+35100,0x891C,SCU_FLSEATHORPERCENT,座椅控制器：左前 座椅前后百分比,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,23,libsocketcan.so;switch
+35101,0x891D,SCU_FLSEATBASEFRONTPERCENT,座椅控制器：左前 座垫前部百分比,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,16,libsocketcan.so;switch
+35102,0x891E,SCU_FLSEATBASEBACKPERCENT,座椅控制器：左前 座垫后部百分比,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+35103,0x891F,SCU_FLSEATBACKPERCENT,座椅控制器：左前 SEATBACKPERCENT,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,51,libsocketcan.so;switch
+35104,0x8920,SCU_FLHEATSTATUS,座椅控制器：左前 加热状态,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,灯光状态,0,libsocketcan.so;switch
+35105,0x8921,SCU_FLHEATVENTSTATUS,座椅控制器：左前 加热通风状态,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,灯光状态,0,libsocketcan.so;switch
+35115,0x892B,SCU_FLSEATBACKMOVESTS,座椅控制器：左前 SEATBACKMOVESTS,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,灯光状态,0,libsocketcan.so;switch
+35120,0x8930,SCU_FRSEATHORPERCENT,座椅控制器：右前 座椅前后百分比,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+35121,0x8931,SCU_FRSEATBASEFRONTPERCENT,座椅控制器：右前 座垫前部百分比,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+35122,0x8932,SCU_FRSEATBASEBACKPERCENT,座椅控制器：右前 座垫后部百分比,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+35124,0x8934,SCU_FRHEATSTATUS,座椅控制器：右前 加热状态,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,灯光状态,0,libsocketcan.so;switch
+35125,0x8935,SCU_FRHEATVENTSTATUS,座椅控制器：右前 加热通风状态,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,灯光状态,0,libsocketcan.so;switch
+35158,0x8956,SCU_FLSeatVentMode,座椅控制器：左前 座椅通风模式,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,档位驾驶,0,libsocketcan.so;switch
+35159,0x8957,SCU_FRSeatVentMode,座椅控制器：右前 座椅通风模式,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,档位驾驶,0,libsocketcan.so;switch
+35160,0x8958,SCU_FLSeatHeatMode,座椅控制器：左前 座椅加热模式,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,档位驾驶,0,libsocketcan.so;switch
+35161,0x8959,SCU_FRSeatHeatMode,座椅控制器：右前 座椅加热模式,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,档位驾驶,0,libsocketcan.so;switch
+37102,0x90EE,BTE_FLhandleButtonSts,蓝牙：左前 HANDLEBUTTONSTS,蓝牙,uint32(4B),,"uint32(4B,需实测)",,,,,,,,灯光状态,0,libsocketcan.so;switch
+37103,0x90EF,BTE_AutoLockFunSts,蓝牙：AUTOLOCKFUNSTS,蓝牙,uint32(4B),,"uint32(4B,需实测)",,,,,,,,车门机盖,1,libsocketcan.so;switch
+38129,0x94F1,RMCU_PHASEU_CURRENT_SENSOR,后电机控制器：相 U 电流 传感器,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38130,0x94F2,RMCU_PHASEW_CURRENT_SENSOR,后电机控制器：相 W 电流 传感器,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38132,0x94F4,RMCU_IGBT_FO_T_FAULT,后电机控制器：IGBT FO T 故障,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38133,0x94F5,RMCU_CRASH_FAULT,后电机控制器：碰撞 故障,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38134,0x94F6,RMCU_ROTATION_SENSOR_FAULT,后电机控制器：ROTATION 传感器 故障,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38135,0x94F7,RMCU_BUSBAR_VOLT_SERIOUS_UV,后电机控制器：母排 电压 严重 UV,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38136,0x94F8,RMCU_IGBT_DRV_UV,后电机控制器：IGBT 驱动 UV,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38137,0x94F9,RMCU_HW_BUSBAR_OV,后电机控制器：HW 母排 OV,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38138,0x94FA,RMCU_CRASH_FAILURE,后电机控制器：碰撞 失效,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38139,0x94FB,RMCU_HW_PHASE_OC,后电机控制器：HW 相 OC,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38140,0x94FC,RMCU_HW_DETECTION_FAULT,后电机控制器：HW 探测 ION 故障,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38141,0x94FD,RMCU_DRV_MOTOR_SERIOUS_OVERSPEED,后电机控制器：驱动 电机 严重 过 速度,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38142,0x94FE,RMCU_IGBT_SERIOUS_OT,后电机控制器：IGBT 严重 OT,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38144,0x9500,RMCU_DRV_MOTOR_OVERSPEED,后电机控制器：驱动 电机 过 速度,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38145,0x9501,RMCU_MOTOR_STALL,后电机控制器：电机 堵转,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38146,0x9502,RMCU_IGBT_FO_B_FAULT,后电机控制器：IGBT FO B 故障,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38147,0x9503,RMCU_IGBT_OT,后电机控制器：IGBT OT,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38148,0x9504,RMCU_DRV_MOTOR_OT,后电机控制器：驱动 电机 OT,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38150,0x9506,RMCU_CAN1_BUS_OFF,后电机控制器：CAN1 BUS 关,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38151,0x9507,RMCU_CAN_COMMON_VCU_B6_MISS_MSG,后电机控制器：CAN 公共 VCU B6 丢失 报文,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38152,0x9508,RMCU_CAN_COMMON_VCU_100_MISS_MSG,后电机控制器：CAN 公共 VCU 100 丢失 报文,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38153,0x9509,RMCU_CAN_COMMON_VCU_CHKSUM_ERR,后电机控制器：CAN 公共 VCU CHKSUM 错误,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38158,0x950E,RMCU_DRV_MOTOR_SPEED_WARNING,后电机控制器：驱动 电机 速度 警告,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38159,0x950F,RMCU_MOTOR_STALL_WARNING,后电机控制器：电机 堵转 警告,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38160,0x9510,RMCU_IGBT_OT_WARNING,后电机控制器：IGBT OT 警告,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38161,0x9511,RMCU_DRV_MOTOR_TEMP_WARNING,后电机控制器：驱动 电机 温度 警告,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,水温,,故障告警,0,libsocketcan.so;switch
+38162,0x9512,RMCU_BUSBAR_VOLT_UV,后电机控制器：母排 电压 UV,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38163,0x9513,RMCU_BUSBAR_VOLT_OV,后电机控制器：母排 电压 OV,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38164,0x9514,RMCU_TEMP_SENSORS_FAULT,后电机控制器：温度 传感器 S 故障,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,水温,,故障告警,0,libsocketcan.so;switch
+38165,0x9515,RMCU_MOTOR_PHASE_OC_WARNING,后电机控制器：电机 相 OC 警告,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38169,0x9519,RMCU_MCU_BAT_12V_UV,后电机控制器：电机控制器 电池 12V UV,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38170,0x951A,RMCU_MCU_BAT_12V_OV,后电机控制器：电机控制器 电池 12V OV,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38173,0x951D,RMCU_CONTROL_PANEL_OT_WARNING,后电机控制器：CONTROL PANEL OT 警告,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38177,0x9521,RMCU_WATER_TEMP_SENSOR_FAULT,后电机控制器：WATER 温度 传感器 故障,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,水温,,故障告警,0,libsocketcan.so;switch
+38184,0x9528,RMCU_IGBT_ESTIM_OT,后电机控制器：IGBT 估算 OT,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38185,0x9529,RMCU_IGBT_ESTIM_OT_WARNING,后电机控制器：IGBT 估算 OT 警告,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38186,0x952A,RMCU_OIL_PUMP_FAULT,后电机控制器：OIL PUMP 故障,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,机油压力 / 燃油/机油低位,,故障告警,0,libsocketcan.so;switch
+38192,0x9530,RMCU_MULTI_OVER_CURRENT_FAULT,后电机控制器：MULTI 过 电流 故障,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+38480,0x9650,BCM_Rke_Unlearned,车身控制器：RKE 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38481,0x9651,BCM_FLTpms_Unlearned,车身控制器：左前 TPMS 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,胎压报警,,其它,0,libsocketcan.so;switch
+38482,0x9652,BCM_FRTpms_Unlearned,车身控制器：右前 TPMS 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,胎压报警,,其它,0,libsocketcan.so;switch
+38483,0x9653,BCM_RLTpms_Unlearned,车身控制器：左后 TPMS 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,胎压报警,,其它,0,libsocketcan.so;switch
+38484,0x9654,BCM_RRTpms_Unlearned,车身控制器：右后 TPMS 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,胎压报警,,其它,0,libsocketcan.so;switch
+38485,0x9655,BCM_ESCL_Unlearned,车身控制器：车身稳定 L 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38486,0x9656,BCM_Sunroof_Unlearned,车身控制器：SUNROOF 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38487,0x9657,BCM_Sunshade_Unlearned,车身控制器：SUNSHADE 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38488,0x9658,BCM_FLWin_Unlearned,车身控制器：左前 车窗 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38489,0x9659,BCM_FRWin_Unlearned,车身控制器：右前 车窗 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38490,0x965A,BCM_RLWin_Unlearned,车身控制器：左后 车窗 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38491,0x965B,BCM_RRWin_Unlearned,车身控制器：右后 车窗 未学习,车身控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38916,0x9804,SCU_MAIN_SEAT_NOT_CALIB,座椅控制器：主 SEAT 不 标定 IB,座椅控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+38928,0x9810,IVI_MEMORY_FAULT,车机：MEMORY 故障,车机,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39241,0x9949,Adas_Camera_Main_Not_Cal,辅助驾驶：摄像头 主 不 标定,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39242,0x994A,Adas_Camera_Main_CalData_Abnormal,辅助驾驶：摄像头 主 标定数据 异常,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39243,0x994B,Adas_Camera_Main_Fault,辅助驾驶：摄像头 主 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39244,0x994C,Adas_Camera_LongFocus_Not_Cal,辅助驾驶：摄像头 长焦 不 标定,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39245,0x994D,Adas_Camera_LongFocus_CalData_Abnormal,辅助驾驶：摄像头 长焦 标定数据 异常,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39246,0x994E,Adas_Camera_LongFocus_Fault,辅助驾驶：摄像头 长焦 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39247,0x994F,Adas_Camera_BSD_FrontLeft_Not_Cal,辅助驾驶：摄像头 盲区监测 右前 开 左转 不 标定,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39248,0x9950,Adas_Camera_BSD_FrontLeft_CalData_Abnormal,辅助驾驶：摄像头 盲区监测 右前 开 左转 标定数据 异常,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39249,0x9951,Adas_Camera_BSD_FrontLeft_Fault,辅助驾驶：摄像头 盲区监测 右前 开 左转 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39250,0x9952,Adas_Camera_BSD_FrontRight_Not_Cal,辅助驾驶：摄像头 盲区监测 右前 开 右转 不 标定,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39251,0x9953,Adas_Camera_BSD_FrontRight_CalData_Abnormal,辅助驾驶：摄像头 盲区监测 右前 开 右转 标定数据 异常,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39252,0x9954,Adas_Camera_BSD_FrontRight_Fault,辅助驾驶：摄像头 盲区监测 右前 开 右转 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39253,0x9955,Adas_Camera_BSD_RearLeft_Not_Cal,辅助驾驶：摄像头 盲区监测 左后 不 标定,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39254,0x9956,Adas_Camera_BSD_RearLeft_CalData_Abnormal,辅助驾驶：摄像头 盲区监测 左后 标定数据 异常,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39255,0x9957,Adas_Camera_BSD_RearLeft_Fault,辅助驾驶：摄像头 盲区监测 左后 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39256,0x9958,Adas_Camera_BSD_RearRight_Not_Cal,辅助驾驶：摄像头 盲区监测 右后 不 标定,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39257,0x9959,Adas_Camera_BSD_RearRight_CalData_Abnormal,辅助驾驶：摄像头 盲区监测 右后 标定数据 异常,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39258,0x995A,Adas_Camera_BSD_RearRight_Fault,辅助驾驶：摄像头 盲区监测 右后 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39384,0x99D8,Adas_Mcu_Internal_Component_Fault_645,辅助驾驶：电机控制器 内部 部件 故障 645,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39395,0x99E3,Adas_Camera_Blind_FL_Offline_Fault,辅助驾驶：摄像头 盲区 左前 离线 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39396,0x99E4,Adas_Camera_Blind_FR_Offline_Fault,辅助驾驶：摄像头 盲区 右前 离线 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39397,0x99E5,Adas_Camera_Blind_RL_Offline_Fault,辅助驾驶：摄像头 盲区 左后 离线 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39398,0x99E6,Adas_Camera_Blind_RR_Offline_Fault,辅助驾驶：摄像头 盲区 右后 离线 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39399,0x99E7,Adas_Camera_Main_Offline_Fault,辅助驾驶：摄像头 主 离线 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39401,0x99E9,Adas_Camera_LongFocus_Offline_Fault,辅助驾驶：摄像头 长焦 离线 故障,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+39421,0x99FD,Adas_Camera_SV_External_Para_Not_Cal,辅助驾驶：摄像头 SV 外部 参数 不 标定,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39422,0x99FE,Adas_Camera_SV_External_Para_CalData_Abnormal,辅助驾驶：摄像头 SV 外部 参数 标定数据 异常,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39423,0x99FF,Adas_Camera_SV_Left_Internal_Para_Not_Cal,辅助驾驶：摄像头 SV LEFT 内部 参数 不 标定,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39424,0x9A00,Adas_Camera_SV_Front_Internal_Para_Not_Cal,辅助驾驶：摄像头 SV 右前 开 T 内部 参数 不 标定,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39425,0x9A01,Adas_Camera_SV_Right_Internal_Para_Not_Cal,辅助驾驶：摄像头 SV RIGHT 内部 参数 不 标定,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39426,0x9A02,Adas_Camera_SV_Rear_Internal_Para_Not_Cal,辅助驾驶：摄像头 SV REAR 内部 参数 不 标定,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+39810,0x9B82,BSD_FL_RADAR_NOT_CARIBRATION,盲区监测：左前 雷达 不 标定,盲区监测,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+40030,0x9C5E,BSD_FR_RADAR_NOT_CARIBRATION,盲区监测：右前 雷达 不 标定,盲区监测,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+40060,0x9C7C,BSD_RL_RADAR_NOT_CARIBRATION,盲区监测：左后 雷达 不 标定,盲区监测,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+40090,0x9C9A,BSD_RR_RADAR_NOT_CARIBRATION,盲区监测：右后 雷达 不 标定,盲区监测,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
+40489,0x9E29,Adas_Mcu_Internal_Component_Fault_642,辅助驾驶：电机控制器 内部 部件 故障 642,辅助驾驶,uint32(4B),,"uint32(4B,需实测)",,,,,,,,故障告警,0,libsocketcan.so;switch
+40501,0x9E35,RMCU_PHASE_CURRENT_SENSOR_ALL,后电机控制器：相 电流 传感器 ALL,后电机控制器,uint32(4B),,"uint32(4B,需实测)",,,,,,,,其它,0,libsocketcan.so;switch
