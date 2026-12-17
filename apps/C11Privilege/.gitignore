@@ -29,11 +29,7 @@ Thumbs.db
 .cxx/
 **/.cxx/
 
-# 原生载荷资产（仅本地构建使用，不随公开仓库发布）
-# 公开仓库不含这些文件；自行构建时请按本地流程生成/放置。
-/app/src/main/assets/dfx
-/app/src/main/assets/pubinit
-/app/src/main/assets/bridge.dex
-/app/src/main/assets/splicehelper
-/app/src/main/assets/someip/
-
+# 原生载荷资产（2026-12-17 起随公开仓库提交预编译二进制，保证 clone 后可直接 assembleDebug）
+# 当前必需：assets/dfx、assets/pubinit、assets/someip/vsomeip_sub
+# 兼容保留：assets/someip/c11sub（旧 SOME/IP-SD/UDP 采样路径）
+# 已废弃并删除：assets/bridge.dex（旧 BridgeServer/通道3）、assets/splicehelper（无引用）

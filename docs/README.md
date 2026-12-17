@@ -33,6 +33,7 @@
 | [CAPABILITY_PROFILE_v1.2.0.md](CAPABILITY_PROFILE_v1.2.0.md) | 能力档案：能做到什么 / 做不到什么 / 怎么用 | ✅ |
 | [IMPLEMENTATION_PRINCIPLES.md](IMPLEMENTATION_PRINCIPLES.md) | 实现原理：DF 页缓存写、秒级触发、SOME/IP | ✅ |
 | [BASE_CAPABILITIES.md](BASE_CAPABILITIES.md) | 底座已有能力速查 | ✅ |
+| [BUILD_ENVIRONMENT.md](BUILD_ENVIRONMENT.md) | ★ 编译环境、原生资产清单/校验、签名与构建步骤（2026-12-17） | ✅ |
 | [BASE_USAGE_EXAMPLES.md](BASE_USAGE_EXAMPLES.md) | ★ 底座使用举例：Settings 22 项、动态状态、SOME/IP、车控/ADB 现状（2026-12-17） | ✅ |
 | [SOMEIP_SIGNALS.md](SOMEIP_SIGNALS.md) | SOME/IP 服务与信号表 | ✅ |
 | [SOMEIP_SIGNALS_351.csv](SOMEIP_SIGNALS_351.csv) / [SOMEIP_SIGNALS_351.json](SOMEIP_SIGNALS_351.json) | 车友 351 条 SOME/IP 信号释义（载荷/值域/换算/分类/样本） | ✅ |
