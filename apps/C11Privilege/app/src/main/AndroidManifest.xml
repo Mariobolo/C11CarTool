@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- [2026-12-17 更新中心] 用户确认后通过系统 PackageInstaller 安装更新（不静默安装） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- [v1.0.0] 命令泵需要读写 /sdcard/.c/（脚本与输出文件） -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
@@ -28,6 +30,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- [2026-12-17 更新中心] 模块更新列表与用户选择安装 -->
+        <activity
+            android:name="com.c11.cartool.update.UpdateActivity"
+            android:exported="false"
+            android:label="更新中心" />
+        <receiver
+            android:name="com.c11.cartool.update.UpdateInstallReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.c11.privilege.UPDATE_INSTALL_STATUS" />
+            </intent-filter>
+        </receiver>
 
         <!-- ★ 一次性开机触发（防循环：只执行一次，标记写 SharedPreferences） -->
         <receiver

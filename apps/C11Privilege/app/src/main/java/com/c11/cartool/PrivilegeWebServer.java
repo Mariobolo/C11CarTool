@@ -122,6 +122,9 @@ public final class PrivilegeWebServer {
                 body = handleWheel(path);
             } else if (path.startsWith("/api/record")) {
                 body = handleRecord(path);
+            } else if (path.startsWith("/api/update")) {
+                // [2026-12-17 更新中心 v1] 同步查询 GitHub+Gitee 最新 Release 与已安装模块状态
+                body = com.c11.cartool.update.UpdateManager.check(appCtx).toString();
             } else if (path.startsWith("/api/info")) {
                 body = "{\"success\":true,\"app\":\"C11Privilege\",\"pid\":"
                         + android.os.Process.myPid() + ",\"port\":"
@@ -142,7 +145,8 @@ public final class PrivilegeWebServer {
                         + "\"df-probe\":\"注入探测(实验)\","
                         + "\"df-run\":\"注入执行(实验)\","
                         + "\"fuse\":\"熔断状态\","
-                        + "\"adb-tn\":\"ADB客户端(实验)\"}"
+                        + "\"adb-tn\":\"ADB客户端(实验)\","
+                        + "\"update\":\"检查更新(GitHub+Gitee)\"}"
                         + "}";
             } else {
                 send(sock, 404, "{\"success\":false,\"error\":\"not found\"}");

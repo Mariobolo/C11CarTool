@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
 
         // ── 标题 ──
         title(root, "C11 Privilege", 32, FG, true);
-        sub(root, "权限底座 · v0.5.0 · 端口 8092", 14, DIM);
+        sub(root, "权限底座 · v0.1.1（实验版）· 端口 8092", 14, DIM);
 
         // ── 状态 ──
         statusView = new TextView(this);
@@ -52,6 +52,25 @@ public final class MainActivity extends Activity {
         statusView.setPadding(0, 24, 0, 8);
         statusView.setText("● 服务已启动中…");
         root.addView(statusView);
+
+        // ── [2026-12-17] 更新中心入口：检查 GitHub / Gitee 上各模块最新 Release ──
+        android.widget.Button updateBtn = new android.widget.Button(this);
+        updateBtn.setText("更新中心 · 检查 GitHub / Gitee 发布");
+        updateBtn.setAllCaps(false);
+        updateBtn.setTextColor(BLUE);
+        updateBtn.setTextSize(15);
+        updateBtn.setPadding(0, 18, 0, 18);
+        updateBtn.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override public void onClick(android.view.View v) {
+                try {
+                    startActivity(new Intent(MainActivity.this, com.c11.cartool.update.UpdateActivity.class));
+                } catch (Throwable t) {
+                    android.widget.Toast.makeText(MainActivity.this, "无法打开更新中心: " + t,
+                            android.widget.Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        root.addView(updateBtn);
 
         // ── ★ 鉴权 token ──
         section(root, "鉴权 token");
