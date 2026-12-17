@@ -398,8 +398,8 @@ car3d/     3D 车模
 | T-02 | P0 | 🟡 | vsomeip 订阅常驻化接入底座：daemon 启动/停止/自检/日志轮转/缓存快照；`/api/state` 不再每次 20s pump 冷启动 | leap_f10 setsid 已实测后台存活（804 MSG/277 unique/45s）；需封装进 `VSomeipSampler` 并保留采样兜底 |
 | T-03 | P0 | 🟡 | `/api/wheel` 接入真实 WHEEL 事件源（服务 4353/20737/18176，12 键）并限频/防抖，替换仅 `?test=` 模拟 | 复用常驻 vsomeip 客户端；按键动作 pass/forward/custom 需实车确认 |
 | T-04 | P0 | 🟡 | 星仪 C11 仪表盘数据桥：在 `127.0.0.1:35711` 提供只读 TCP `C11/1` JSON 快照（5~10Hz，≤8192B/行，1.5s 失效） | 仅只读；需把底座动态值转成 P/R/N/D/物理量/布尔等；导航/媒体/胎压等缺失字段先留空或后续补；严禁把原始 CAN 帧直接送入 |
-| T-05 | P1 | ✅ | 仪表盘小工具发布物整理与构建：补装 SDK Platform 34/Build-Tools 34.0.0，从星仪源码重编测试签名 APK；整理全屏仪表/仪表接管与说明；发布 `c11dashboard-tools-v1.0.0` 双平台 | 已完成：源码 SHA 校验、重编 APK `2d182a49…`（CN=Xingyi Local Test，与原 README 的 `a429…` 非同包）、仪表盘小工具 Release GitHub/Gitee 均已上传 6 资产；`仪表接管` v1.0 与 README v1.3-native 差异已在说明中标注 |
-| T-06 | P1 | 🟡 | 导航飞屏小工具：归档三款地图（高德飞镜/BYD Map/百度小迪飞屏）并整理安装/风险说明；发布 `c11navfly-tools-v1.0.0` 到 GitHub/Gitee（大文件待补传） | Release 已创建（GitHub id 486122740 / Gitee id 1467804），SHA256SUMS+发布说明已上；GitHub 已传 `BaiduMap-v22.2.1.32-Xiaodi-Fly.apk`（157,551,629B），BYD(606MB)/Amap(663MB) 受上行约0.36MB/s限制中止待补传；Gitee 大附件(≥157MB)上传>5min无响应，仅校验清单可下；三款已完整归档本地；不默认集成进底座 |
+| T-05 | P1 | 🟡 | 车友仪表盘资料：**仅本地归档与研究**（星仪源码/README、全屏仪表、仪表接管）；不发布到 GitHub/Gitee。未来研究成熟、实车验证后再决定处理 | 资料已入内部知识库 `_SHARE_仪表与飞屏_20261217`；本地曾用 SDK34 重编出星仪测试 APK（SHA `2d182a49…`，CN=Xingyi Local Test，与原 README `a429…` 非同包），仅留作本地研究；`仪表接管` v1.0 与 README v1.3-native 差异待确认；此前误发布的 Release/tag 已撤回，后续不再上传 |
+| T-06 | P1 | 🟡 | 车友导航飞屏三款地图（高德飞镜/BYD Map/百度小迪飞屏）：**仅本地归档与研究**，不上传、不发布；以后研究好再评估 | 三款 APK 已完整归档并校验（见 `_SHARE_仪表与飞屏_20261217` / MANIFEST）；此前误上传的 GitHub/Gitee Release 与 tag 已撤回（Gitee/ GitHub 大文件不再传）；第三方修改版版权/权限/风险已标注，不集成进底座、不再对外分发 |
 | T-07 | P1 | 🟡 | 底座安全与接口：`/api/exec` 调用方校验/白名单/审计；`/api/settings?set=` 或明确由 CarTool 本地直写；更新 `/api/someip` 发布允许范围，禁止任意 event/value 控车 | 保护底座高权限入口；控车测试必须人工在场、逐项确认 |
 | T-08 | P1 | 🟡 | 351 条信号剩余 74 条按服务分组（ICU/WHEEL/REMOTE 等）接入与解码扩展；4,529 CAN opcode 中文名覆盖 | 实测 277/351 收到、payload 长度 100% 匹配；double 已是物理量不可套 raw×系数 |
 | T-09 | P2 | 🟡 | C11CarTool 走底座 P0 迁移；DVR M2 断流恢复/60min 烤机/SAF（等外置卷）；C11Media 依赖底座接口 | 按原路线继续 |
