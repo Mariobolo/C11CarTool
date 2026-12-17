@@ -41,8 +41,8 @@ public final class StorageJanitor {
     public static final long ORPHAN_GRACE_MS = 10 * 60 * 1000L;
     /** 最近修改的文件保护窗口 */
     public static final long RECENT_GRACE_MS = 5_000L;
-    /** 每次 tick 最多删除的成品数（bounded trim） */
-    public static final int MAX_DELETES_PER_TICK = 4;
+    /** 每次 tick 最多删除的成品数（bounded trim）；外置卷清理时 4→8，保证余量告急时追得上产出 */
+    public static final int MAX_DELETES_PER_TICK = 8;
     /** 卷可用空间最低余量 */
     public static final long VOLUME_HEADROOM_BYTES = 256L * 1024 * 1024;
     /** 唤醒门：超过上限的 90% 才动手 */
@@ -163,7 +163,28 @@ public final class StorageJanitor {
         int p = Math.max(RecordingQuotaManager.MIN_PERCENT,
                 Math.min(RecordingQuotaManager.MAX_PERCENT, quotaPercent));
         long limit = totalBytes > 0 ? totalBytes * p / 100 : 0;
-        return tickWithLimit(dir, limit, availBytes, activeNames, nowMs);
+        // [2026-12-17] 卷余量保护与卷容量挂钩：外置卷目标余量 = StoragePolicy.freeTargetBytes
+        // （约 5% 卷容量，512MB~2GB）；同时不低于原 headroom（256MB + 在录路数×单段估算）。
+        List<String> deleted = new ArrayList<String>();
+        if (dir == null || !dir.isDirectory()) return deleted;
+        int activeCount = activeNames == null ? 0 : activeNames.size();
+        long headroom = headroomFor(activeCount);
+        long policyTarget = StoragePolicy.freeTargetBytes(totalBytes);
+        if (policyTarget > headroom) headroom = policyTarget;
+        List<Entry> all = scanMp4(dir);
+        List<Entry> victims = planTrim(all, limit, availBytes, headroom,
+                activeNames, nowMs, MAX_DELETES_PER_TICK);
+        for (Entry e : victims) {
+            if (deleteWithFallback(e.file)) {
+                deleteSidecars(dir, e.name);
+                deleted.add(e.name);
+                Log.i(TAG, "配额清理删除 " + e.name + " (" + e.sizeBytes + "B, age="
+                        + (nowMs - e.lastModifiedMs) + "ms)");
+            } else {
+                Log.w(TAG, "配额清理删除失败: " + e.name);
+            }
+        }
+        return deleted;
     }
 
     /**

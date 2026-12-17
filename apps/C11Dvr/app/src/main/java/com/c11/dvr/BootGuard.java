@@ -114,12 +114,16 @@ public final class BootGuard {
         return -1;
     }
 
-    /** 自启开关是否开启（默认开） */
+    /**
+     * 旧副本开关（默认关）。[2026-12-17] 开机自启的唯一权威是
+     * RecordingStore 的 {@code autoStartOnBoot}（默认 false，与 UI 一致）；
+     * BootReceiver 已改为直接读 RecordingStore，避免清除数据后旧默认值 true 造成“幽灵自启”。
+     */
     public static boolean autoStartEnabled(Context c) {
         try {
-            return sp(c).getBoolean("autostart", true);
+            return sp(c).getBoolean("autostart", false);
         } catch (Throwable t) {
-            return true;
+            return false;
         }
     }
 

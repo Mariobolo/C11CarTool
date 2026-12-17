@@ -80,6 +80,20 @@ public final class RecordService extends Service {
     private boolean ignoreAcc = true;
     private volatile int quotaPercent = RecordingQuotaManager.DEFAULT_PERCENT;
     private volatile File recDir;
+    /** [2026-12-17 存储安全] 最近一次存储不可用原因 / 当前实际录像目录（供 UI 与诊断） */
+    public static volatile String sLastStorageError = "";
+    public static volatile String sRecordDir = "";
+    /** [2026-12-17] 开机自启路径：外置卷尚未就绪时最多等待 60s（仅延迟重试，绝不回退内部存储） */
+    private volatile boolean pendingAutoBoot = false;
+    private int autoBootRetryCount = 0;
+    private static final int AUTO_BOOT_RETRY_MAX = 12;
+    private static final long AUTO_BOOT_RETRY_MS = 5000L;
+    private final Runnable autoBootRetry = new Runnable() {
+        @Override public void run() {
+            if (running || stopping || !pendingAutoBoot) return;
+            startRecording();
+        }
+    };
 
     // 存储清理
     private final StorageJanitor janitor = new StorageJanitor();
@@ -121,9 +135,12 @@ public final class RecordService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_START : intent.getAction();
         if (ACTION_STOP.equals(action)) {
+            pendingAutoBoot = false;
+            mainHandler.removeCallbacks(autoBootRetry);
             stopRecording(false);
             return START_NOT_STICKY;
         }
+        boolean autoBoot = false;
         if (intent != null) {
             cameraExplicit = intent.hasExtra("camera");
             int cam = intent.getIntExtra("camera", RecordConfig.CAM_LEFT);
@@ -137,6 +154,12 @@ public final class RecordService extends Service {
             debugQuotaLimitBytes = intent.getLongExtra("quotaLimitMb", 0L) * 1024L * 1024L;
             camListOverride = parseCamList(intent.getStringExtra("camList"));
             directOverride = intent.getIntExtra("direct", -1);
+            autoBoot = intent.getBooleanExtra("autoBoot", false);
+        }
+        if (!running && !stopping) {
+            pendingAutoBoot = autoBoot;
+            autoBootRetryCount = 0;
+            mainHandler.removeCallbacks(autoBootRetry);
         }
         startForeground(1001, buildNotification());
         startRecording();
@@ -183,8 +206,41 @@ public final class RecordService extends Service {
     private void startRecording() {
         if (running || stopping) return;
         sRunning = false;
-        recDir = new File(getExternalFilesDir(null), "recordings");
-        if (!recDir.exists()) recDir.mkdirs();
+        // [2026-12-17 存储安全修复] 只允许外置可移除卷（U盘/SD）；绝不使用内部共享存储
+        // /storage/emulated/0（它在 /data 上，和 system_server/所有 App 共用同一分区）。
+        StorageLocator.Report st = StorageLocator.probe(this);
+        Log.i(TAG, "存储探测: found=" + st.found + " usable=" + st.usable + " dir=" + st.dir
+                + " avail=" + st.availBytes + " total=" + st.totalBytes
+                + " source=" + st.source + " reason=" + st.reason + " | " + st.diag);
+        if (!st.usable) {
+            sLastStorageError = st.reason;
+            sRecordDir = "";
+            Log.e(TAG, "拒绝录制（存储策略：仅外置）: " + st.reason);
+            if (pendingAutoBoot && autoBootRetryCount < AUTO_BOOT_RETRY_MAX) {
+                autoBootRetryCount++;
+                Log.i(TAG, "开机自动录制等待外置存储就绪，重试 " + autoBootRetryCount + "/" + AUTO_BOOT_RETRY_MAX);
+                mainHandler.removeCallbacks(autoBootRetry);
+                mainHandler.postDelayed(autoBootRetry, AUTO_BOOT_RETRY_MS);
+                return;
+            }
+            pendingAutoBoot = false;
+            // 不把失败伪装成“录制中”：撤掉前台通知并结束服务；内部存储写入 0 字节录像
+            mainHandler.post(new Runnable() {
+                public void run() {
+                    if (!running && !stopping) {
+                        stopForeground(true);
+                        stopSelf();
+                    }
+                }
+            });
+            return;
+        }
+        sLastStorageError = "";
+        recDir = st.dir;
+        sRecordDir = st.dir.getAbsolutePath();
+        pendingAutoBoot = false;
+        Log.i(TAG, "存储策略 OK: 外置-only dir=" + recDir + " (" + st.source + ") 可用="
+                + StoragePolicy.fmtBytes(st.availBytes) + "/" + StoragePolicy.fmtBytes(st.totalBytes));
 
         // 启动前：扫描旧成品重建历史 + 清残留孤儿
         controller.refreshStorage(recDir);
@@ -347,8 +403,35 @@ public final class RecordService extends Service {
                         controller.activeSegmentNames(), now);
             }
             if (!deleted.isEmpty()) controller.onFilesDeleted(deleted);
+            guardVolumeSpace(dir);
         } catch (Throwable t) {
             Log.w(TAG, "janitor tick 异常: " + t);
+        }
+    }
+
+    /**
+     * [2026-12-17 存储安全] 外置卷余量兜底：清理后可用空间仍低于停录底线 → 自动优雅停录（写 moov）。
+     * 外置卷写满不会影响 /data 系统分区，但仍要避免产生坏段/丢数据。
+     */
+    private void guardVolumeSpace(File dir) {
+        if (dir == null) return;
+        if (!dir.isDirectory()) {
+            Log.e(TAG, "外置存储目录不可访问（可能被拔出），自动停录");
+            stopRecording(false);
+            return;
+        }
+        long[] s = StorageLocator.stat(dir);
+        if (s == null) {
+            Log.e(TAG, "外置存储 StatFs 失败，自动停录");
+            stopRecording(false);
+            return;
+        }
+        long total = s[0], avail = s[1];
+        if (StoragePolicy.mustStop(total, avail)) {
+            Log.e(TAG, "外置存储余量告急: 可用 " + StoragePolicy.fmtBytes(avail)
+                    + " < 底线 " + StoragePolicy.fmtBytes(StoragePolicy.stopFreeBytes(total))
+                    + "（卷总 " + StoragePolicy.fmtBytes(total) + "），自动停录");
+            stopRecording(false);
         }
     }
 
@@ -454,6 +537,8 @@ public final class RecordService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
+        pendingAutoBoot = false;
+        mainHandler.removeCallbacks(autoBootRetry);
         // 有界收尾：正常 ACTION_STOP 已在工作线程完成/进行中；系统销毁时在这里等最多 8s
         stopRecording(true);
         powerHandler.removeCallbacks(powerPoll);

@@ -27,9 +27,18 @@ public class BootReceiver extends BroadcastReceiver {
         String action = intent == null ? "" : intent.getAction();
         Log.i(TAG, "收到广播: " + action);
 
-        // 1. 用户开关
-        if (!BootGuard.autoStartEnabled(context)) {
-            Log.i(TAG, "用户已关闭自启，跳过");
+        // 1. 用户开关（[2026-12-17] 统一以 RecordingStore 的“开机自动录制”为准，
+        //    与 UI 显示一致；不再使用 BootGuard 里默认 true 的旧副本，避免清除数据后又偷偷自启）。
+        boolean autoOn = false;
+        try {
+            com.c11.dvr.rec.RecordingSettings rs =
+                    new com.c11.dvr.rec.RecordingStore(context).load();
+            autoOn = rs.autoStartOnBoot();
+        } catch (Throwable t) {
+            Log.w(TAG, "读取开机自动录制开关失败，保守跳过: " + t);
+        }
+        if (!autoOn) {
+            Log.i(TAG, "开机自动录制未开启，跳过");
             return;
         }
 
@@ -42,6 +51,9 @@ public class BootReceiver extends BroadcastReceiver {
         // 3. 启动录像/哨兵服务
         try {
             Intent svc = new Intent(context, com.c11.dvr.rec.RecordService.class);
+            // [2026-12-17] 标明开机自启：服务只允许写外置卷；外置卷暂未挂载时最多等待 60s，
+            // 等不到就放弃本次自启（绝不回退写内部共享存储 /data）。
+            svc.putExtra("autoBoot", true);
             if (Build.VERSION.SDK_INT >= 26) {
                 context.startForegroundService(svc);
             } else {

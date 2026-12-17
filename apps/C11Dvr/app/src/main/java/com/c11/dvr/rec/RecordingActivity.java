@@ -1,10 +1,13 @@
 package com.c11.dvr.rec;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -79,6 +82,39 @@ public class RecordingActivity extends Activity {
         settings = store.load();
         buildUi();
         refreshAll();
+        ensureStoragePermissions();
+    }
+
+    /**
+     * [2026-12-17 参考 OpenCamera/SAF 常规做法] Android 6~9 传统外置存储权限：
+     * manifest 声明 READ/WRITE_EXTERNAL_STORAGE 后，还需运行时向用户申请（API 23+）。
+     * 当前车机已授予；换新车机/首次安装时由这里弹窗申请，避免权限未授予而误以为卷不可写。
+     * 注：外置可移除卷的 App 专属目录(getExternalFilesDirs)本身不需要该权限；SAF 也不需要。
+     */
+    private void ensureStoragePermissions() {
+        try {
+            if (Build.VERSION.SDK_INT < 23) return;
+            java.util.ArrayList<String> need = new java.util.ArrayList<String>();
+            if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                need.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            }
+            if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                need.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            }
+            if (!need.isEmpty()) {
+                requestPermissions(need.toArray(new String[0]), 1002);
+            }
+        } catch (Throwable t) {
+            Logger.warn(TAG, "申请存储权限失败: " + t);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 1002) refreshAll();
     }
 
     @Override
@@ -107,19 +143,19 @@ public class RecordingActivity extends Activity {
         title.setPadding(0, 0, 0, dp(12));
         root.addView(title);
 
-        // ── 保存目录 ──
-        root.addView(sectionTitle("保存目录"));
+        // ── 保存位置（[2026-12-17] 外置存储自动检测；不再使用内部共享存储） ──
+        root.addView(sectionTitle("保存位置（仅外置存储）"));
         dirText = new TextView(this);
         dirText.setTextColor(TEXT_DIM);
         dirText.setTextSize(13);
         dirText.setPadding(0, 0, 0, dp(8));
         root.addView(dirText);
 
-        Button pickBtn = new Button(this);
-        pickBtn.setText("选择保存目录");
-        pickBtn.setAllCaps(false);
-        pickBtn.setOnClickListener(v -> pickDirectory());
-        root.addView(pickBtn, btnLp());
+        Button scanBtn = new Button(this);
+        scanBtn.setText("重新检测外置存储");
+        scanBtn.setAllCaps(false);
+        scanBtn.setOnClickListener(v -> refreshAll());
+        root.addView(scanBtn, btnLp());
 
         // ── 录制控制 ──
         root.addView(sectionTitle("录制控制"));
@@ -189,7 +225,7 @@ public class RecordingActivity extends Activity {
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
                 int v = RecordingSettings.MIN_QUOTA + p;
-                quotaText.setText("占用上限: " + v + "%（默认 80%，最高 90%）");
+                quotaText.setText("外置存储占用上限: " + v + "%（默认 80%，最高 90%）");
                 if (fromUser) {
                     settings.setQuotaPercent(v);
                     store.saveQuota(v);
@@ -244,9 +280,11 @@ public class RecordingActivity extends Activity {
         root.addView(autoBtn, btnLp());
 
         TextView tip = new TextView(this);
-        tip.setText("提示：未选择保存目录时无法开始录制；\n"
-                + "配额达到上限时自动删除最早的视频；\n"
-                + "待删视频只剩 2 个或空间仍不足时停止录制并提示。");
+        tip.setText("提示：录像只写入外置存储（U盘/SD 的本 App 专属目录），\n"
+                + "不再写入内部共享存储（/data）。外置存储不可用或余量不足时拒绝开始。\n"
+                + "外置卷达到占用上限或余量目标时自动删除最早的录像；\n"
+                + "余量跌破停录底线时自动优雅停录（写完 moov 再停）。\n"
+                + "开机自动录制同样只在外置存储可用时才启动。");
         tip.setTextColor(TEXT_DIM);
         tip.setTextSize(11);
         tip.setPadding(0, dp(16), 0, 0);
@@ -332,8 +370,9 @@ public class RecordingActivity extends Activity {
     // ══════════════════════════════════════════════════════════
 
     private void doStart() {
-        if (!settings.canRecord()) {
-            updateStatus("无法开始", "请先选择保存目录");
+        StorageLocator.Report st = StorageLocator.probe(this);
+        if (!st.usable) {
+            updateStatus("无法开始", st.reason);
             return;
         }
         // [2026-12-16 A] 统一入口：Activity 只发 Intent，录制由前台服务 RecordService 负责
@@ -422,21 +461,24 @@ public class RecordingActivity extends Activity {
     }
 
     private void refreshAll() {
-        if (settings.hasDir()) {
-            dirText.setText("已选择: " + settings.dirName());
+        StorageLocator.Report st = null;
+        try { st = StorageLocator.probe(this); } catch (Throwable t) { /* 下面按不可用处理 */ }
+        if (st != null && st.usable) {
+            dirText.setText("保存位置：外置存储（自动检测）\n" + StorageLocator.uiText(this, st)
+                    + "\n仅写外置卷；内部共享存储 /data 不写录像");
             dirText.setTextColor(GREEN);
         } else {
-            dirText.setText(store.everSelected()
-                    ? "目录已失效，请重新选择（录制已禁用）"
-                    : "未选择（录制已禁用，请先选择）");
+            String why = (st == null) ? "存储探测异常" : st.reason;
+            dirText.setText("外置存储不可用 — 录制已禁用\n" + why
+                    + "\n不会回退到内部共享存储；请接入/检查 U盘或外置SD，然后点下方重新检测");
             dirText.setTextColor(RED);
         }
-        quotaText.setText("占用上限: " + settings.quotaPercent() + "%（默认 80%，最高 90%）");
+        quotaText.setText("外置存储占用上限: " + settings.quotaPercent() + "%（默认 80%，最高 90%）");
         autoBtn.setText(settings.autoStartOnBoot() ? "开机自动录制：开" : "开机自动录制：关");
         autoBtn.setTextColor(settings.autoStartOnBoot() ? GREEN : TEXT_DIM);
 
         // 按钮可用性
-        boolean canRecord = settings.canRecord();
+        boolean canRecord = st != null && st.usable;
         startBtn.setEnabled(canRecord);
         startBtn.setTextColor(canRecord ? BLUE : TEXT_DIM);
 
