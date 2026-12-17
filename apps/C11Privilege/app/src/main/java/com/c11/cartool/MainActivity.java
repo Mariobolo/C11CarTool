@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
 
         // ── 标题 ──
         title(root, "C11 Privilege", 32, FG, true);
-        sub(root, "权限底座 · v0.1.1（实验版）· 端口 8092", 14, DIM);
+        sub(root, "权限底座 · v0.1.2（实验版）· 端口 8092", 14, DIM);
 
         // ── 状态 ──
         statusView = new TextView(this);
