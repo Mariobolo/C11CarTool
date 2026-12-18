@@ -12,7 +12,7 @@ C11Suite 是一套解耦的车机应用套件：**一个权限/整车总线底�
 | 应用 | 包名 | 定位 | 文档 | 示例代码 |
 |---|---|---|---|---|
 | **C11Privilege** | `com.c11.privilege` | 权限与整车总线接口底座（HTTP :8092）：动态状态、SOME/IP、方控、录像生命周期、ActiveLink 主动接口、更新中心 | [docs/C11Privilege.md](docs/C11Privilege.md) | [shared/C11Privilege/](shared/C11Privilege/) |
-| **C11CarTool** | `com.c11.cartool` | 车控 / 仪表盘 / 诊断 / 手机扫码测控工具（独立 Git 仓库，位于 `apps/C11CarTool/`） | [docs/C11CarTool.md](docs/C11CarTool.md) | [shared/C11CarTool/](shared/C11CarTool/) |
+| **C11CarTool** | `com.c11.cartool` | **C11Privilege 官方参考客户端 / 底座能力演示工作台**（0.4.0-ref1 重构版，仅调底座 API/ActiveLink；旧版已归档，独立 Git 仓库位于 `apps/C11CarTool/`） | [docs/C11CarTool.md](docs/C11CarTool.md) | [shared/C11CarTool/](shared/C11CarTool/) |
 | **C11Dvr** | `com.c11.dvr` | 多路行车记录 / 哨兵 / 环视（取帧、零拷贝编码、落盘与配额，开发中） | [docs/C11Dvr.md](docs/C11Dvr.md) | [shared/C11Dvr/](shared/C11Dvr/) |
 | **C11Media** | `com.c11.media` | 方控 / 媒体 / 通知监听与悬浮信息（去 Shizuku 化，开发中） | [docs/C11Media.md](docs/C11Media.md) | [shared/C11Media/](shared/C11Media/) |
 
@@ -31,7 +31,7 @@ C11Suite 是一套解耦的车机应用套件：**一个权限/整车总线底�
 C11Suite/
 ├── apps/                          # 四个主程序（大件）
 │   ├── C11Privilege/              # 权限底座（Android Gradle 工程）
-│   ├── C11CarTool/                # 车控工具（独立 Git 仓库，父仓库不收录）
+│   ├── C11CarTool/                # 官方参考客户端/工作台（独立 Git 仓库，父仓库不收录）
 │   ├── C11Dvr/                    # 行车记录/哨兵/环视
 │   └── C11Media/                  # 方控/媒体
 ├── docs/                          # 公开文档
@@ -65,7 +65,7 @@ C11Suite/
 - 已有实验版 Release：`c11privilege-v0.1.4-exp.5`（ActiveLink v1 + leap_link 常驻自动启停 + `/api/state` 实时快照 + WHEEL 原始订阅；详见 [docs/C11Privilege.md](docs/C11Privilege.md)）。
 
 ### C11CarTool
-- 网格化仪表盘、车况瓦片、多通道车控（空调/车窗/灯光/车锁等）、手机扫码测控、一键诊断/日志、全车信号清单/全部车控；正在做新 UI 与“走底座”重构。详见 [docs/C11CarTool.md](docs/C11CarTool.md)。
+- **0.4.0-ref1 重构版**：只调用底座 HTTP API/ActiveLink 的官方参考客户端/工作台——底座状态、动态状态/live 快照、Settings 22、ACL 列表、feed 状态、ActiveLink 实时事件/遥测监视；仅普通网络权限，无 root/DF/ADB/Shizuku/本地车控代码。旧版功能已基本废除并归档在本地备份标签，后续按底座固定控制 API 再逐步演示安全车控。详见 [docs/C11CarTool.md](docs/C11CarTool.md)。
 
 ### C11Dvr
 - 多路取帧/编码/安全落盘、配额与水位清理、断电保护；D1 零拷贝优化已落地（历史上机记录四路 CPU 约 81–97% → 约 25–27%）；断流恢复/烤机/SAF 与哨兵状态机仍在开发中。详见 [docs/C11Dvr.md](docs/C11Dvr.md)。
@@ -140,7 +140,7 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 
 ### 四篇应用文档（`docs/`）
 - [C11Privilege.md](docs/C11Privilege.md)：底座立项/发展历程、能力边界、构建与调用、ActiveLink 接入；
-- [C11CarTool.md](docs/C11CarTool.md)：车控工具背景、版本演进、功能、安装/构建与底座迁移；
+- [C11CarTool.md](docs/C11CarTool.md)：重构版官方参考客户端/工作台的功能、构建、使用、底座接口与旧版归档历史；
 - [C11Dvr.md](docs/C11Dvr.md)：多路录像/零拷贝/存储红线/哨兵现状与使用；
 - [C11Media.md](docs/C11Media.md)：方控/媒体/去 Shizuku 化与当前接入状态。
 

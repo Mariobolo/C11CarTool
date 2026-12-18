@@ -41,6 +41,9 @@ public final class BaseClient {
         if (id != null && !id.trim().isEmpty()) sClientId = id.trim();
     }
 
+    /** 当前每日 token（供 ActiveLinkClient 等需要显式 token 的组件使用）。 */
+    public static String currentToken() { return token(); }
+
     /** 常用超时 */
     public static final long T_QUICK   = 1_500;    // 状态探测
     public static final long T_INFO    = 5_000;    // 信息查询
@@ -208,6 +211,36 @@ public final class BaseClient {
         if (what != null) u.append("?what=").append(enc(what));
         if (force) u.append(what == null ? "?refresh=1" : "&refresh=1");
         return get(u.toString(), T_INFO);
+    }
+
+    /** 只读：ActiveLink 常驻事件流内存快照（/api/state?source=live，不触发 pump）。 */
+    public static String liveState() {
+        return get("/api/state?source=live", T_INFO);
+    }
+
+    /** 只读：ACL 观察列表状态。 */
+    public static String aclStatus() {
+        return get("/api/acl/status", T_INFO);
+    }
+
+    /** 只读：Settings.Global 22 项。 */
+    public static String settings() {
+        return get("/api/state?source=settings", T_INFO);
+    }
+
+    /** 只读：ACL 全部调用方能力条目。 */
+    public static String aclList() {
+        return get("/api/acl/list", T_INFO);
+    }
+
+    /** 只读：ActiveLink 事件源状态。 */
+    public static String feedStatus() {
+        return get("/api/link/feed?op=status", T_INFO);
+    }
+
+    /** 只读：更新检查。 */
+    public static String update() {
+        return get("/api/update", 30_000L);
     }
 
     /** 只读转向灯：left / right / off / hazard / unknown */
