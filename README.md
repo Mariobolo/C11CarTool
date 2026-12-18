@@ -62,7 +62,7 @@ C11Suite/
 - **ActiveLink v1 主动接口**：`/api/link/register|stream|unregister|reply|status`，注册租约（60s TTL / 15s 续租 / 提前 10s 提醒 / 5s 断线宽限）、SSE 推送事件与持续遥测、反向调用注册回调；支持应用只加“注册 + 消息处理”即可接入；
 - 动态状态已打通 CAN SOME/IP（vsomeip 本地订阅）；当前仍在把常驻 daemon 与事件桥纳入标准启停/缓存流程；
 - 更新中心：GitHub + Gitee 双源检查、下载校验、用户确认安装；
-- 已有实验版 Release：`c11privilege-v0.1.2-exp.3`（详见 [docs/C11Privilege.md](docs/C11Privilege.md)）。
+- 已有实验版 Release：`c11privilege-v0.1.3-exp.4`（ActiveLink v1 主动接口预览；详见 [docs/C11Privilege.md](docs/C11Privilege.md)）。
 
 ### C11CarTool
 - 网格化仪表盘、车况瓦片、多通道车控（空调/车窗/灯光/车锁等）、手机扫码测控、一键诊断/日志、全车信号清单/全部车控；正在做新 UI 与“走底座”重构。详见 [docs/C11CarTool.md](docs/C11CarTool.md)。
