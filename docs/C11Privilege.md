@@ -1,6 +1,6 @@
 # C11Privilege —— 权限与整车总线接口底座
 
-> 包名：`com.c11.privilege`　｜　HTTP：`127.0.0.1:8092`　｜　当前实验版：`0.1.3-exp.4`（含 ActiveLink v1 主动接口预览）
+> 包名：`com.c11.privilege`　｜　HTTP：`127.0.0.1:8092`　｜　当前实验版：`0.1.4-exp.5`（ActiveLink v1 + leap_link 常驻自动启停 + `/api/state` 实时快照 + WHEEL 原始订阅）
 
 C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**：把跨域能力、只读车辆总线订阅、受限命令通道和更新中心收在一个应用里，其余应用只通过本机 HTTP 消费能力，避免每个功能 App 各自复制一套提权代码。
 
@@ -26,8 +26,9 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 | 2026-12-17 | `v0.1.2-exp.3` | **动态状态**：vsomeip 本地订阅打通（CAN 36931/36932/17424）；预编译原生资产入库、构建环境与可复现构建文档补齐 |
 | 2026-12-18 | **ActiveLink v1 主动接口** | 规范/服务端/语义归一化/最小客户端离线实现；设备上完成 SSE 推送、租约续租/过期、真实遥测验证；新增回环事件输入桥（18093） |
 | 2026-12-18 | `v0.1.3-exp.4` | 发布实验版：打包 ActiveLink v1 主动接口预览（注册/租约/SSE 推送/反向调用/回环事件输入桥/语义归一化）+ docs/shared 目录规范化；真实事件源常驻化/WHEEL 自动接入仍为后续 |
+| 2026-12-18 | `v0.1.4-exp.5` | `leap_link`（CAN+WHEEL）资产化、自动启停与 `/api/link/feed`；`/api/state` 实时快照快路径（完整字段约 0.3–0.5s；休眠部分快照+Settings 兜底；daemon 活跃不回退 pump）；WHEEL 12 键 + CAN 媒体键原始事件 `signal.wheel.key`/`signal.media.key`（真实按键语义/去重待标定）；`source=live` 诊断 |
 
-> 发布页：GitHub/Gitee 仓库 `Mariobolo/C11CarTool`（Gitee 为 `MarioBolo/C11CarTool`）的 Releases，tag 形如 `c11privilege-v0.1.3-exp.4`。各模块 Release 前缀：`c11privilege-v`、`c11dvr-v`、`c11cartool-v`、`c11media-v`。
+> 发布页：GitHub/Gitee 仓库 `Mariobolo/C11CarTool`（Gitee 为 `MarioBolo/C11CarTool`）的 Releases，tag 形如 `c11privilege-v0.1.4-exp.5`。各模块 Release 前缀：`c11privilege-v`、`c11dvr-v`、`c11cartool-v`、`c11media-v`。
 
 ## 3. 功能与当前状态
 
