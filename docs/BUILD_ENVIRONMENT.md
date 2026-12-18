@@ -124,7 +124,7 @@ curl -s --max-time 45 'http://127.0.0.1:8092/api/state'          # vsomeip 动�
 | 更新中心提示签名不一致 | 自编包 debug keystore 与官方不同；见第 4 节 |
 | `/api/someip?native=1` 返回失败 | 检查 pump/fuse、app 槽位是否被占用、`/dev/pubinit` 是否部署；详见 [BASE_USAGE_EXAMPLES.md](BASE_USAGE_EXAMPLES.md) |
 | `/api/state` 首次约 40s、之后约 20s | 当前动态状态每次 refresh 走 pump 采样；缓存 15s；常驻化优化列在 ROADMAP |
-| `/api/exec?cmd=pm grant...` 无效 | pump 是 leapmotor 域受限 root，`pm/appops/settings put/am/input/cmd` 属 Binder 受限，不是全功能 ADB 替代；详见 [BASE_USAGE_EXAMPLES.md](BASE_USAGE_EXAMPLES.md) |
+| `/api/exec?cmd=pm grant...` 无效 | pump 直接执行受 Binder 限制；应走静默 ADB 通道：pump `setprop persist.sys.leap.wifiadb 1` → ADB client 连 `127.0.0.1:5555`（shell uid=2000）再执行 `pm grant/appops/am/settings`；目前底座尚未把这条流程串好（T-11），详见 [BASE_USAGE_EXAMPLES.md](BASE_USAGE_EXAMPLES.md) |
 
 ## 7. 相关文档
 

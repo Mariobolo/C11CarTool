@@ -167,16 +167,17 @@ curl -s 'http://127.0.0.1:8092/api/fuse?reset=1'                      # 解除�
 curl -s 'http://127.0.0.1:8092/api/update'                            # 更新中心双源检查
 ```
 
-**写 Settings.Global**：底座目前**没有**专门的 `/api/settings?set=` 接口（[CARTTOOL_BASE_MIGRATION_PLAN.md](CARTTOOL_BASE_MIGRATION_PLAN.md) 列为待补）；CarTool 本地有 `WRITE_SECURE_SETTINGS` 时可直写，底座兜底只能 `/api/exec?cmd=settings put ...`（约 20s）。常见空调/座椅/车窗/落锁等车控命令尚未在底座侧统一验证并整理成表，勿直接照搬未标注【实测】的写法。
+**写 Settings.Global（已有可走路径）**：CarTool 的 `DirectVehicleControl` 已实现用 `Settings.Global.putString/putInt(ContentResolver, …)` 直写 Settings.Global（需 `WRITE_SECURE_SETTINGS`，来源是静默 ADB 的 `pm grant`；本地 Binder 直写约 5–20ms，无需 adbd 常驻）。底座目前**尚未把 `/api/settings?set=` 端口暴露出来**（[CARTTOOL_BASE_MIGRATION_PLAN.md](CARTTOOL_BASE_MIGRATION_PLAN.md) 列为待补），但“不能写 Settings”是错误说法；正确路径是底座/应用先通过静默 ADB 授权或复用 CarTool 本地直写。常见空调/座椅/车窗/落锁等车控命令尚未在底座侧统一验证并整理成表，勿直接照搬未标注【实测】的写法。
 
 ---
 
-## 6. 静默开启 ADB / 授权
+## 6. 静默开启 ADB / 授权（已有验证路径，不是无权限）
 
-- **没有已验证的“静默开启 ADB”底座示例**。
-- `/api/adb-tn` 仅为实验性 ADB 客户端：`op=connect|disconnect|exec`，其中 connect 只尝试连 `127.0.0.1:5555`，不负责开启 ADB。
-- 12-16 实测 `/api/info` 显示 `adb available=false`，`/api/grant` 走 adb-forced 失败（0/3）。
-- 如需此能力，需另行研究并上机验证（涉及系统设置/属性/adbd 启停等，属于高影响操作，当前不作为公开保证能力）。
+- **属性通道**：`persist.sys.leap.wifiadb` 的 SELinux 类型是 `u:object_r:exported_system_prop:s0`，leapmotor 域 uid=0（pump/shellcode）可 `setprop persist.sys.leap.wifiadb 1`；系统 `init.rc` 在 boot 时会将其重置为 0（所以重启后需重新触发，不能自动执行 DF 的约束仍适用）。该属性置 1 后本机 adbd 会在 `127.0.0.1:5555` 监听（2026-12-18 08:57 复查：`wifiadb=1`，`adbd` 以 shell 运行）。历史研究（报告 138/139/`01_权限桥与DF注入.md`）已记录该路径与车友 carvoice 的实车验证。
+- **ADB shell 通道**：底座已有 `AdbClientTananaev` / `/api/adb-tn`（`op=connect|disconnect|exec` 或 `?exec=<命令>`），连接 `127.0.0.1:5555` 后以 **shell uid=2000** 执行命令。该通道可以完成 `pm grant`、`appops set`、`am`/`input`、`settings` 等系统管理命令（`pm grant` 给自身/应用授予 `WRITE_SECURE_SETTINGS` 后，App 本地直写 Settings.Global 是已验证方案；Shizuku 本质也是通过 ADB 启动高权限进程再转发 Binder 调用，我们的底座转发只会更直接）。
+- **注意**：`/api/exec` 直接走 pump（leapmotor uid=0）时，`pm/appops/settings/am/input` 仍受 Binder 限制；需要系统管理能力时应走“静默 ADB → ADB shell uid=2000”这条通道，而不是把 pump 命令失败误判为“无权限/不可实现”。
+- 12-16 `/api/grant` 走 `adb-forced` 失败（0/3）是当时 ADB 通道未就绪/未连接成功，不是能力不存在；底座需把“pump 开 wifiadb → ADB connect → 授权/执行”串成可靠流程并处理失败重试/用户确认。
+- 悬浮窗/副屏：系统原生支持副屏 `Presentation`（应用侧标准 API）以及 `am start --display <id>`/固定副屏应用（需走 ADB shell 或应用自身 API）；此前将其一概说成“无权限”不准确。涉及系统级授权/悬浮窗命令属于高风险操作，仍按后期方案（三方程序命令 + 底座白名单转发或其他方式）评估，不贸然开放。
 
 ---
 
