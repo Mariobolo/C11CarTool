@@ -17,6 +17,7 @@
 | 车辆信息 | `/api/vehicle?get=vin` | VIN / 车型 / 位置 |
 | 命令执行 | `/api/exec?cmd=...` | 通用命令通道 |
 | 通用 SOME/IP | `/api/someip?native=1&...` | 任意 service/event 发布 |
+| 主动接口 | `/api/link/register`、`/api/link/stream`、`/api/link/unregister`、`/api/link/reply`、`/api/link/status` | **C11 ActiveLink v1**：注册/租约/SSE 推送/反向调用；强制当前每日 token；规范见 [docs/ACTIVELINK_V1.md](../../docs/ACTIVELINK_V1.md) |
 
 SOME/IP 通用发布参数：
 
@@ -47,5 +48,5 @@ gradle assembleDebug
 
 - 已废弃并删除：`assets/bridge.dex`（旧 BridgeServer/通道3，已不可用）、`assets/splicehelper`（无引用）。
 - 运行时 `/dev/leaplibs/libc++_shared.so` 由底座部署命令动态建立，指向 `/system/lib64/libc++.so`，无需随仓库分发。
-- 完整编译环境、工具版本、签名说明见 [docs/BUILD_ENVIRONMENT.md](../../docs/BUILD_ENVIRONMENT.md)；使用示例见 [docs/BASE_USAGE_EXAMPLES.md](../../docs/BASE_USAGE_EXAMPLES.md)。
+- 完整编译环境、工具版本、签名说明见 [docs/BUILD_ENVIRONMENT.md](../../docs/BUILD_ENVIRONMENT.md)；使用示例见 [docs/BASE_USAGE_EXAMPLES.md](../../docs/BASE_USAGE_EXAMPLES.md)；主动接口标准/最小客户端见 [docs/ACTIVELINK_V1.md](../../docs/ACTIVELINK_V1.md) 与 [docs/examples/ActiveLinkClient.java](../../docs/examples/ActiveLinkClient.java)。
 - 更新中心（`UpdateManager`）固定校验底座 debug 签名证书 SHA-256；若车友自编包要用更新中心，需使用与官方一致的签名 keystore，或自行修改 `UpdateRegistry.expectedCert` / 发布自己的 Release。

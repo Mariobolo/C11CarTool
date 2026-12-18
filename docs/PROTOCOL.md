@@ -51,6 +51,8 @@
 > 用户原话："我不太想用 token 来限制第三方的权限使用，
 >  毕竟几个人都是有经验的技术人员，其他人不会编程的也不会乱用"
 
+> **2026-12-18 补充（ActiveLink v1）**：新增的 `/api/link/*`（ActiveLink 主动接口：register/stream/unregister/reply/status）**强制校验当前每日 token**（POST JSON `token`；GET/SSE 用 `?t=<token>` 或 `X-C11-Token` 头），未带或错误返回 HTTP 401。其余旧接口当前暂维持开放模式；全接口统一 token/白名单收口见 BACKLOG T-07。
+
 **规则**：
 - ❌ **不做 token 拦截** —— 任何调用都放行
 - ✅ **token 参数可选** —— 传了会记录到审计日志
@@ -284,6 +286,8 @@ GET /api/grant?pkg=<pkg>&what=nl,overlay,secure
 ```
 **2026-12-16 实测**：走 `adb-forced` 通道失败（`okCount:0/3`，adb 通道 available=false）——与当前无 ADB 授权一致。需 root/ADB 可用时才有意义。
 
+> **2026-12-18 纠正**：静默 ADB 能力本身已验证（pump 可 `setprop persist.sys.leap.wifiadb 1` 打开 adbd 5555；当前车机 `wifiadb=1`、`adbd` shell 运行）。上述失败是当时底座 ADB 通道尚未就绪/连接成功，不是“无权限/不可实现”；底座需把“开属性→ADB connect→`pm grant/appops`”流程串稳（BACKLOG T-11）。
+
 ### 3.14 `/api/adb-tn` — 内置 ADB 通道（实验）
 
 ```
@@ -291,12 +295,34 @@ GET /api/adb-tn?op=connect|disconnect|exec&...
 ```
 非主力通道；2026-12-16 `/api/info` 显示 `adb available=false`。
 
+> **2026-12-18 纠正**：`adb-tn` 是标准 ADB 协议客户端通道；连接 `127.0.0.1:5555` 后以 shell uid=2000 执行命令（`pm grant/appops set/settings/am/input` 等）。静默开启与开机自启接入、连接缓存/修复 `/api/grant` 见 BACKLOG T-11；不要再把 pump 直接执行的 Binder 限制误称“无 ADB 权限”。副屏 `Presentation`/固定副屏应用为系统原生能力，`am start --display` 走 ADB shell 可用。
+
 ### 3.15 熔断与自启状态（重要，2026-12-16 实测）
 
 - `GET /api/fuse` → 2026-12-16 实测：`{"success":true,"status":"fused=true reason=abnormal_reboot bootmark=BOOTING fast_reboots=1 executed=true succeeded=false","canRun":false,"reason":"fused(abnormal_reboot)"}`
 - **熔断 fused=true 时 BootOnceReceiver 被拦截 → 底座开机不自启**。
 - 手动拉起：`am start -n com.c11.privilege/com.c11.cartool.MainActivity` → 8092 恢复。
 - `fused` 为 12-14 10:04 留下；reset 需 `/api/fuse?reset=1`（本轮未做）。
+
+### 3.16 `/api/link/*` — C11 ActiveLink v1 主动接口（2026-12-18 新增）
+
+> 完整规范、消息格式、限额/租约语义、主题清单、最小 Java 客户端见 **[ACTIVELINK_V1.md](ACTIVELINK_V1.md)** 与 [examples/ActiveLinkClient.java](examples/ActiveLinkClient.java)。
+
+用途：底座主动向车友 App 推送实时事件/持续遥测，并可反向调用 App 注册的 handler；应用只需“注册一次 + 一个消息处理函数”，不再高频轮询 `/api/state`。
+
+| 方法/路径 | 作用 | 鉴权 |
+|---|---|---|
+| `POST /api/link/register` | 新注册/续租/更新订阅（统一接口；带 `clientId+sessionToken` 即续租/更新） | 强制当前每日 token（JSON `token` 或 `?t=`/头） |
+| `GET /api/link/stream` | SSE 持久流（`data: {json}` 帧；hello/event/telemetry/invoke/lease_expiring/lease_expired；10s `: ping`） | 强制 token（`t` query/头） |
+| `POST /api/link/unregister` | 主动注销会话并关流 | 强制 token |
+| `POST /api/link/reply` | 可选 invoke 回执（v1 校验会话并 ack） | 强制 token |
+| `GET /api/link/status` | 活跃会话/租约剩余/订阅数/队列溢出/限额等可观测信息 | 强制 token |
+
+默认租约与限额：TTL **60s**；建议 **15s** 用同一 register 续租；到期前剩余 **10s** 推 `lease_expiring`；到期未续推 `lease_expired` 后关闭并清理；SSE 断线 **5s** 重连宽限；仅内存注册表、不持久化死注册；同 appId 新注册替换旧会话；最多 32 活跃客户端/每客户端 32 订阅/16 callback/rateHz 1–20/队列 128 条。
+
+消息类型：`event`（edge，如 `signal.turn`、`signal.fault.*`、`signal.gear`）、`telemetry`（continuous，`telemetry.vehicle` 按订阅 rateHz 合并出口）、`invoke`（callbacks 反向调用）、`hello`/`lease_expiring`/`lease_expired`。首批语义归一化实现见 `VehicleSignalNormalizer`（已覆盖转向/双闪、故障灯、档位原始枚举、车速/电池电压电流/回收模式/方向盘角等；P/R/N/D 映射、`motorVoltage/regenPower/powerKw` 待确认来源，不编造）。
+
+状态：规范、核心、归一化层、最小客户端已离线实现并通过单测/mock；真实 vsomeip daemon→底座事件流、WHEEL+CAN 媒体键实车抓取待上机联调（BACKLOG T-10）。
 
 ---
 
@@ -386,3 +412,4 @@ curl "http://127.0.0.1:8092/api/df-run?t=c11debug"          # 再实跑
 |---|---|---|
 | 2026-12-11 | v1.0 | 初版：通用约定、鉴权、六个 API、Binder 接口、错误码 |
 | 2026-12-16 | v1.1 | 补全实际路由（state/wheel/record/vehicle/someip/grant/adb-tn）；修正 `/api/exec` "待实现"标题→✅实测成功；补 12-16 实测（exec 20s、settings 22项、fused 熔断、c11sub 对齐已修待验）；补 §3.15 熔断与自启状态 |
+| 2026-12-18 | v1.2 | 新增 §3.16 ActiveLink v1 主动接口（`/api/link/register|stream|unregister|reply|status`，强制当前 token、租约/SSE/遥测/invoke）并链接 ACTIVELINK_V1.md；补充 §2.1 token 范围与 §3.13/3.14 静默 ADB/`adb-tn` 能力纠正（详见 BACKLOG T-07/T-10/T-11） |

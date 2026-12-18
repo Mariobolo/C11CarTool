@@ -181,7 +181,79 @@ curl -s 'http://127.0.0.1:8092/api/update'                            # 更新�
 
 ---
 
-## 7. 相关文档
+## 7. ActiveLink v1 主动接口（注册 / SSE 推送 / 续租 / 反向调用）
+
+> 2026-12-18 新增。完整规范见 [ACTIVELINK_V1.md](ACTIVELINK_V1.md)，最小 Java 客户端见 [examples/ActiveLinkClient.java](examples/ActiveLinkClient.java)。  
+> 该组接口**强制校验当前每日 token**（POST JSON `"token"`；GET/SSE 用 `?t=<token>` 或 `X-C11-Token`）。核心/归一化/客户端已离线实现并通过单测/mock；真实 vsomeip daemon→底座事件流待上机联调。
+
+### 7.1 获取今日 token 并注册
+```bash
+# 今日 token 从 /api/info 的 auth.token 读取（或按 AuthToken 算法自行计算）
+TOKEN=$(curl -s http://127.0.0.1:8092/api/info | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+
+curl -s -X POST http://127.0.0.1:8092/api/link/register \
+  -H 'Content-Type: application/json' \
+  -d "{\"protocol\":\"c11-link/1\",\"token\":\"$TOKEN\",
+       \"appId\":\"com.example.cam\",\"package\":\"com.example.cam\",\"name\":\"360 影像联动\",\"version\":\"1.0.0\",
+       \"subscriptions\":[
+         {\"topic\":\"signal.turn\",\"mode\":\"edge\"},
+         {\"topic\":\"signal.fault.*\",\"mode\":\"edge\"},
+         {\"topic\":\"telemetry.vehicle\",\"mode\":\"continuous\",\"rateHz\":10,\"fields\":[\"speed\",\"gear\",\"batteryVoltage\"]}
+       ],
+       \"callbacks\":[{\"method\":\"openCamera\",\"when\":\"signal.turn\"}]}"
+```
+成功响应字段：`clientId`、`sessionToken`、`leaseTtlMs:60000`、`warnBeforeMs:10000`、`renewAfterMs:15000`、`expiresAt`、`streamUrl`。保存 `clientId` 和 `sessionToken`（示例里记作 `CID`/`ST`）。
+
+### 7.2 打开 SSE 持久流（服务端→App，一对多推送）
+```bash
+curl -N "http://127.0.0.1:8092/api/link/stream?t=$TOKEN&clientId=$CID&sessionToken=$ST"
+```
+- 首帧 `data: {"type":"hello",...}`；之后 `event` / `telemetry` / `invoke` / `lease_expiring` / `lease_expired`，10s 无消息会有 `: ping` 注释心跳；
+- `event` 例：`{"type":"event","seq":2,"ts":...,"topic":"signal.turn","value":"left"}`；
+- `telemetry` 例：`{"type":"telemetry","seq":...,"topic":"telemetry.vehicle","data":{"speed":42,"gear":"2","batteryVoltage":392.6}}`；
+- `invoke` 例：`{"type":"invoke","id":"inv-3","method":"openCamera","params":{"topic":"signal.turn","value":"left",...}}`。
+
+### 7.3 续租 / 更新订阅（同一个 register 接口）
+```bash
+curl -s -X POST http://127.0.0.1:8092/api/link/register \
+  -H 'Content-Type: application/json' \
+  -d "{\"token\":\"$TOKEN\",\"appId\":\"com.example.cam\",\"clientId\":\"$CID\",\"sessionToken\":\"$ST\",
+       \"subscriptions\":[{\"topic\":\"signal.turn\",\"mode\":\"edge\"}]}"
+```
+- 带 `clientId+sessionToken` → 校验后更新订阅/回调并把租约重置为 **60s**，现有 SSE 不断开；
+- 建议客户端每 **15s** 自动续租一次；剩余 **10s** 服务端会推 `lease_expiring`（收到可立即续租）；
+- 到期未续 → 推 `lease_expired`、关闭 SSE、删除会话/队列；断线后 **5s** 内可用同 `clientId+sessionToken` 重连恢复；过期/404 则清空 clientId 重新首次注册；无持久化死注册。
+
+### 7.4 状态 / 注销 / 回执
+```bash
+curl -s "http://127.0.0.1:8092/api/link/status?t=$TOKEN"      # 活跃会话、剩余租约、限额、dropped 计数
+curl -s -X POST http://127.0.0.1:8092/api/link/unregister -H 'Content-Type: application/json' \
+  -d "{\"token\":\"$TOKEN\",\"clientId\":\"$CID\",\"sessionToken\":\"$ST\"}"
+curl -s -X POST http://127.0.0.1:8092/api/link/reply -H 'Content-Type: application/json' \
+  -d "{\"token\":\"$TOKEN\",\"clientId\":\"$CID\",\"sessionToken\":\"$ST\",\"id\":\"inv-3\",\"ok\":true,\"result\":{\"opened\":true}}"
+```
+
+### 7.5 车友 Android/Java 最小接入
+```java
+ActiveLinkClient link = new ActiveLinkClient(
+    "http://127.0.0.1:8092", TOKEN, "com.example.cam", "360 影像联动", "1.0.0",
+    msg -> {
+        // 处理事件/遥测/反向调用；如 msg 含 "type":"invoke" && "method":"openCamera" → 打开摄像头
+    });
+link.subscribeEdge("signal.turn");
+link.subscribeEdge("signal.fault.*");
+link.subscribeContinuous("telemetry.vehicle", 10, "speed", "gear", "batteryVoltage");
+link.callback("openCamera", "signal.turn");
+link.start();   // 自动注册/续租/重连/过期重注册
+```
+只需复制 [examples/ActiveLinkClient.java](examples/ActiveLinkClient.java)（纯 Java 无第三方依赖）并实现一个消息处理函数。
+
+### 7.6 当前状态与边界
+- 已实现并单测：注册/续租/TTL/宽限/限额、SSE 推送、invoke/reply、status、遥测字段过滤与限速；`VehicleSignalNormalizer` 已接 turn/hazard/fault.*/gear 原始值/部分遥测。
+- **未完成/待上机**：真实 vsomeip daemon→底座事件输入（当前需要发布源调用 normalizer/manager；HTTP 无任意事件注入接口，避免滥发）；WHEEL+CAN 媒体键抓取与去重；P/R/N/D 档位映射、`motorVoltage/regenPower/powerKw` 等缺失量不编造；旧接口统一 token 收口仍为 T-07；全量规格见 `ACTIVELINK_V1.md`。
+
+## 8. 相关文档
+- [ACTIVELINK_V1.md](ACTIVELINK_V1.md) —— C11 ActiveLink v1 主动接口标准（注册/租约/SSE/遥测/invoke）
 
 - [PROTOCOL.md](PROTOCOL.md) —— 全部 HTTP 协议
 - [SOMEIP_SIGNALS.md](SOMEIP_SIGNALS.md) —— 服务表与 1004/1005、方向盘等代表事件
