@@ -4,6 +4,7 @@ import com.c11.cartool.vehicle.SystemSdkBridge;
 import com.c11.cartool.link.ActiveLinkManager;
 import com.c11.cartool.link.ActiveLinkFeedServer;
 import com.c11.cartool.link.VehicleSignalNormalizer;
+import com.c11.cartool.link.LinkDaemonManager;
 import com.c11.cartool.link.MiniJson;
 
 import java.io.BufferedReader;
@@ -85,6 +86,7 @@ public final class PrivilegeWebServer {
                 @Override public void log(String msg) { Logger.info("LinkFeed", msg); }
             });
             this.feedServer = fs;
+            LinkDaemonManager.getInstance(appCtx).attachFeed(fs);
             Logger.ok(TAG, "ActiveLink feed 已启动，端口 " + fs.getPort());
         } catch (Throwable t) {
             Logger.info(TAG, "ActiveLink feed 启动失败: " + t);
@@ -179,6 +181,7 @@ public final class PrivilegeWebServer {
                         + "\"fuse\":\"熔断状态\","
                         + "\"adb-tn\":\"ADB客户端(实验)\","
                         + "\"link\":\"ActiveLink主动接口(注册/SSE/租约)\","
+                        + "\"linkFeed\":\"ActiveLink事件源(leap_link)启停/状态\","
                         + "\"update\":\"检查更新(GitHub+Gitee)\"}"
                         + "}";
             } else {
@@ -304,6 +307,29 @@ public final class PrivilegeWebServer {
     private void handleActiveLink(Socket sock, HttpRequest req) {
         try {
             String p = req.path;
+            if (p.startsWith("/api/link/feed")) {
+                Map<String, Object> fobj = null;
+                if ("POST".equalsIgnoreCase(req.method) && req.body != null && !req.body.isEmpty()) {
+                    try { fobj = MiniJson.parseObject(req.body); }
+                    catch (Throwable t) { send(sock, 400, linkError(400, "invalid json")); return; }
+                }
+                String jt = fobj != null && fobj.get("token") != null ? String.valueOf(fobj.get("token")) : null;
+                if (!linkTokenValid(req, jt)) { send(sock, 401, linkError(401, "invalid token")); return; }
+                String op = param(p, "op");
+                if ((op == null || op.isEmpty()) && fobj != null && fobj.get("op") != null) {
+                    op = String.valueOf(fobj.get("op"));
+                }
+                LinkDaemonManager dm = LinkDaemonManager.getInstance(appCtx);
+                if ("start".equalsIgnoreCase(op)) {
+                    if ("1".equals(param(p, "wait"))) dm.startSync();
+                    else dm.ensureRunningAsync();
+                } else if ("stop".equalsIgnoreCase(op)) {
+                    dm.stopSync();
+                }
+                Logger.info(TAG, "ActiveLink feed op=" + (op == null ? "status" : op));
+                send(sock, 200, dm.statusJson());
+                return;
+            }
             if (p.startsWith("/api/link/register")) {
                 if (!"POST".equalsIgnoreCase(req.method)) {
                     send(sock, 405, linkError(405, "POST required"));
@@ -317,6 +343,10 @@ public final class PrivilegeWebServer {
                 String resp = ActiveLinkManager.getInstance().register(req.body,
                         jt != null && !jt.isEmpty() ? jt : AuthToken.current());
                 Logger.info(TAG, "ActiveLink register via=" + (jt != null ? "body" : "query"));
+                if (resp != null && resp.contains("\"success\":true")) {
+                    // 有应用使用主动接口时，后台确保事件源运行（首次可能 pump 约 20s；不阻塞注册响应）
+                    try { LinkDaemonManager.getInstance(appCtx).ensureRunningAsync(); } catch (Throwable ignored) { }
+                }
                 send(sock, 200, resp);
             } else if (p.startsWith("/api/link/unregister")) {
                 if (!"POST".equalsIgnoreCase(req.method)) {

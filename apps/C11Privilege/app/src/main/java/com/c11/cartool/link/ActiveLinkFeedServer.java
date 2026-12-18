@@ -28,6 +28,7 @@ public final class ActiveLinkFeedServer {
     private volatile boolean running = true;
     private volatile LogSink logSink;
     private final AtomicLong connections = new AtomicLong(0);
+    private final AtomicLong active = new AtomicLong(0);
     private final AtomicLong lines = new AtomicLong(0);
     private final AtomicLong parsed = new AtomicLong(0);
     private final AtomicLong errors = new AtomicLong(0);
@@ -52,6 +53,9 @@ public final class ActiveLinkFeedServer {
     }
 
     public int getPort() { return server.getLocalPort(); }
+    public long getActiveConnections() { return active.get(); }
+    public long getConnections() { return connections.get(); }
+    public long getLines() { return lines.get(); }
     public void setLogSink(LogSink s) { this.logSink = s; }
 
     private void log(String msg) {
@@ -79,6 +83,7 @@ public final class ActiveLinkFeedServer {
     }
 
     private void readLoop(Socket c) {
+        active.incrementAndGet();
         try (Socket sock = c;
              BufferedReader br = new BufferedReader(
                      new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8))) {
@@ -96,12 +101,14 @@ public final class ActiveLinkFeedServer {
         } catch (Throwable ignored) {
             // daemon 断开/重启：等待下一次连接
         } finally {
+            active.decrementAndGet();
             log("daemon disconnected");
         }
     }
 
     public String statsJson() {
         return "{\"port\":" + getPort() + ",\"connections\":" + connections.get()
+                + ",\"active\":" + active.get()
                 + ",\"lines\":" + lines.get() + ",\"parsed\":" + parsed.get()
                 + ",\"errors\":" + errors.get() + "}";
     }
