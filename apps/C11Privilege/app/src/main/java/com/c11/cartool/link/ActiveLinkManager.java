@@ -66,6 +66,10 @@ public final class ActiveLinkManager {
     private final Map<String, ClientSession> sessions = new LinkedHashMap<>();
     private final Map<String, Object> latestTelemetry = new LinkedHashMap<>();
     private long telemetryUpdatedAt = 0L;
+    private final Map<String, Object> latestSignals = new LinkedHashMap<>();
+    private long signalsUpdatedAt = 0L;
+    private final Map<String, Long> telemetryFieldAt = new LinkedHashMap<>();
+    private final Map<String, Long> signalsAt = new LinkedHashMap<>();
     private volatile Sink sink;
     private Thread scheduler;
     private volatile boolean stopped = false;
@@ -336,6 +340,9 @@ public final class ActiveLinkManager {
         synchronized (lock) {
             long now = now();
             eventCount++;
+            latestSignals.put(topic, value == null ? "" : value);
+            signalsUpdatedAt = now;
+            signalsAt.put(topic, now);
             for (ClientSession s : new ArrayList<>(sessions.values())) {
                 if (s.closed || now >= s.expiresAt) continue;
                 boolean matched = false;
@@ -383,8 +390,50 @@ public final class ActiveLinkManager {
     public void updateTelemetry(Map<String, Object> values) {
         if (values == null || values.isEmpty()) return;
         synchronized (lock) {
+            long now = now();
             latestTelemetry.putAll(values);
-            telemetryUpdatedAt = now();
+            for (String k : values.keySet()) telemetryFieldAt.put(k, now);
+            telemetryUpdatedAt = now;
+        }
+    }
+
+    /** 更新语义信号快照（即使值没有变化也更新；供 /api/state 常驻快照快速路径使用）。 */
+    public void updateSignalSnapshot(String topic, Object value) {
+        if (topic == null) return;
+        synchronized (lock) {
+            long now = now();
+            latestSignals.put(topic, value == null ? "" : value);
+            signalsUpdatedAt = now;
+            signalsAt.put(topic, now);
+        }
+    }
+
+    /** 当前语义信号快照副本。 */
+    public Map<String, Object> snapshotSignals() {
+        synchronized (lock) { return new LinkedHashMap<>(latestSignals); }
+    }
+
+    /** 当前遥测快照副本。 */
+    public Map<String, Object> snapshotTelemetry() {
+        synchronized (lock) { return new LinkedHashMap<>(latestTelemetry); }
+    }
+
+    /** 最近一次信号/遥测快照更新时间（ms）。 */
+    public long snapshotUpdatedAt() {
+        synchronized (lock) { return Math.max(signalsUpdatedAt, telemetryUpdatedAt); }
+    }
+
+    public long signalUpdatedAt(String topic) {
+        synchronized (lock) {
+            Long v = signalsAt.get(topic);
+            return v == null ? 0L : v;
+        }
+    }
+
+    public long telemetryFieldUpdatedAt(String field) {
+        synchronized (lock) {
+            Long v = telemetryFieldAt.get(field);
+            return v == null ? 0L : v;
         }
     }
 

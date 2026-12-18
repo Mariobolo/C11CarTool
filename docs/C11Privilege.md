@@ -36,7 +36,7 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 |---|---|---|
 | 底座状态/今日 token | `GET /api/info` | 已有 |
 | Settings.Global 22 项只读 | `GET /api/state?source=settings` | 已有，零权限 |
-| 动态车辆状态（转向/车速/档位/方向盘/落锁） | `GET /api/state`（vsomeip 只读订阅） | 已有；当前一次采样约 20s，常驻化接入进行中 |
+| 动态车辆状态（转向/车速/档位/方向盘/落锁） | `GET /api/state`（vsomeip 只读订阅） | 已有；**2026-12-18 起优先走常驻 leap_link 实时快照（完整字段且新鲜时约 0.3–0.5s）**；daemon 活跃但字段不全时返回部分快照+Settings 兜底（缺失 unknown/-1/null，不抢槽位）；daemon 未运行时回退原 pump 采样（首约20–40s/后续约20s）。`source=live` 为只读调试快照 |
 | 氛围灯 RGB | `GET /api/state?light=R,G,B` | 已有（厂商 Binder） |
 | 车辆静态信息（VIN/车型/位置等） | `GET /api/vehicle?get=...` | 已有（SystemSdkBridge） |
 | SOME/IP 发布/采样/常驻 | `/api/someip` | 已有；发布需白名单/风险分级 |

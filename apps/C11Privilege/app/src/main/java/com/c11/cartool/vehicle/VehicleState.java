@@ -137,6 +137,14 @@ public final class VehicleState {
      */
     public static Snapshot read(boolean force) {
         long now = System.currentTimeMillis();
+        // [2026-12-18] 快路径：若常驻 leap_link → ActiveLinkFeedServer → SignalNormalizer 已给出
+        // 完整且新鲜的实时快照，直接返回（毫秒级，无需 pump）。任一核心字段缺失/过旧则回退原采样。
+        Snapshot live = liveSnapshot(now);
+        if (live != null) {
+            cache = live;
+            cacheAt = now;
+            return live;
+        }
         Snapshot c = cache;
         if (!force && c != null && (now - cacheAt) < CACHE_TTL_MS) {
             return c;
@@ -148,6 +156,97 @@ public final class VehicleState {
             cacheAt = System.currentTimeMillis();
         }
         return s != null ? s : (c != null ? c : new Snapshot());
+    }
+
+    private static final long LIVE_MAX_AGE_MS = 10_000L;
+
+    /**
+     * 从 ActiveLink 常驻事件流构造动态状态快照。
+     * 仅在 turn/gear/speed/steeringAngle/locked 全部存在且各自更新时间在 10s 内时返回；
+     * 否则返回 null（调用方回退原 vsomeip 采样）。原始值 raw 仅由已知字段重建（调试用）。
+     */
+    private static Snapshot liveSnapshot(long now) {
+        try {
+            com.c11.cartool.link.ActiveLinkManager mgr =
+                    com.c11.cartool.link.ActiveLinkManager.getInstance();
+            android.content.Context ctx = com.c11.cartool.Sh.app();
+            boolean daemonActive = false;
+            if (ctx != null) {
+                try {
+                    daemonActive = com.c11.cartool.link.LinkDaemonManager
+                            .getInstance(ctx).isActive();
+                } catch (Throwable ignored) { }
+            }
+            boolean turnFresh = fresh(mgr.signalUpdatedAt("signal.turn"), now);
+            boolean gearFresh = fresh(mgr.telemetryFieldUpdatedAt("gear"), now)
+                    || fresh(mgr.signalUpdatedAt("signal.gear"), now);
+            boolean speedFresh = fresh(mgr.telemetryFieldUpdatedAt("speed"), now);
+            boolean steerFresh = fresh(mgr.telemetryFieldUpdatedAt("steeringAngle"), now);
+            boolean lockFresh = fresh(mgr.telemetryFieldUpdatedAt("locked"), now);
+            boolean completeFresh = turnFresh && gearFresh && speedFresh && steerFresh && lockFresh;
+            // daemon 未运行/未连接时：只有完整新鲜的 live 快照才走快路径，否则回退原 pump 采样。
+            // daemon 活跃时：绝不回退 pump（会争用 car_main_sub 槽位并干扰 daemon），返回部分快照 +
+            // Settings.Global 兜底（档位/落锁），缺失字段保持 unknown/-1/null，不编造。
+            if (!daemonActive && !completeFresh) return null;
+            Map<String, Object> sig = mgr.snapshotSignals();
+            Map<String, Object> tel = mgr.snapshotTelemetry();
+            Object turnObj = sig.get("signal.turn");
+            Object gearObj = tel.get("gear");
+            if (gearObj == null) gearObj = sig.get("signal.gear");
+            Object speedObj = tel.get("speed");
+            Object steerObj = tel.get("steeringAngle");
+            Object lockObj = tel.get("locked");
+            Snapshot s = new Snapshot();
+            s.ts = now;
+            s.turn = turnFresh && turnObj != null ? String.valueOf(turnObj) : TURN_UNKNOWN;
+            s.gear = gearFresh && gearObj != null ? String.valueOf(gearObj) : "";
+            s.speed = speedFresh && speedObj instanceof Number
+                    ? (int) Math.round(((Number) speedObj).doubleValue()) : -1;
+            s.steeringAngle = steerFresh && steerObj instanceof Number
+                    ? ((Number) steerObj).doubleValue() : Double.NaN;
+            boolean lkKnown = false;
+            boolean lk = false;
+            if (lockFresh && lockObj instanceof Boolean) {
+                lk = ((Boolean) lockObj).booleanValue();
+                lkKnown = true;
+            } else if (lockFresh && sig.get("signal.locked") != null) {
+                lk = "on".equals(String.valueOf(sig.get("signal.locked")));
+                lkKnown = true;
+            }
+            if (!lkKnown && ctx != null) {
+                try {
+                    String v = android.provider.Settings.Global.getString(
+                            ctx.getContentResolver(), "strCarVehicleLock");
+                    if ("1".equals(v)) { lk = true; lkKnown = true; }
+                    else if ("0".equals(v)) { lk = false; lkKnown = true; }
+                } catch (Throwable ignored) { }
+            }
+            s.lock = lkKnown ? (lk ? "locked" : "unlocked") : "unknown";
+            if (s.gear.isEmpty() && ctx != null) {
+                try {
+                    String g = android.provider.Settings.Global.getString(
+                            ctx.getContentResolver(), "gear_level");
+                    if (g != null) s.gear = g;
+                } catch (Throwable ignored) { }
+            }
+            if (!TURN_UNKNOWN.equals(s.turn)) {
+                if ("left".equals(s.turn)) { s.raw.put(9106, "1"); s.raw.put(9107, "0"); }
+                else if ("right".equals(s.turn)) { s.raw.put(9106, "0"); s.raw.put(9107, "1"); }
+                else if ("hazard".equals(s.turn)) { s.raw.put(9108, "1"); }
+                else { s.raw.put(9106, "0"); s.raw.put(9107, "0"); s.raw.put(9108, "0"); }
+            }
+            if (!s.gear.isEmpty()) s.raw.put(1110, s.gear);
+            if (s.speed >= 0) s.raw.put(11166, String.valueOf(s.speed));
+            if (!Double.isNaN(s.steeringAngle)) s.raw.put(6106, String.valueOf(s.steeringAngle));
+            if (lkKnown) s.raw.put(9144, lk ? "1" : "0");
+            return s;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static boolean fresh(long at, long now) {
+        return at > 0 && now - at <= LIVE_MAX_AGE_MS;
     }
 
     /** 只读转向灯状态（最常用，可能走缓存）。 */

@@ -26,6 +26,12 @@ public final class VehicleSignalNormalizer {
     private String lastTurn = "off";
     private boolean lastHazardOn;
     private String lastGear;
+    private boolean lockedKnown;
+    private boolean locked;
+    private boolean speedKnown;
+    private double lastSpeed;
+    private boolean steeringKnown;
+    private double lastSteering;
     private final Map<String, Long> lastFault = new LinkedHashMap<>();
 
     public VehicleSignalNormalizer(ActiveLinkManager manager) {
@@ -83,10 +89,13 @@ public final class VehicleSignalNormalizer {
                     manager.publishSignal("signal.gear", gear, extra);
                 }
                 manager.updateTelemetry(single("gear", gear));
+                manager.updateSignalSnapshot("signal.gear", gear);
                 break;
             }
             case 11166: // ESCI_VEHICLESPEED, double km/h physical
-                manager.updateTelemetry(single("speed", round(dbl(data), 1)));
+                speedKnown = true;
+                lastSpeed = round(dbl(data), 1);
+                manager.updateTelemetry(single("speed", lastSpeed));
                 break;
             case 10105: // ICU_CCSVEHICLESPEEDCTL, double
                 manager.updateTelemetry(single("cruiseSpeed", round(dbl(data), 2)));
@@ -101,8 +110,23 @@ public final class VehicleSignalNormalizer {
                 manager.updateTelemetry(single("batteryCurrent", round(dbl(data), 3)));
                 break;
             case 6106: // EPS_STEERWHEELANGLE, double physical deg
-                manager.updateTelemetry(single("steeringAngle", round(dbl(data), 2)));
+                steeringKnown = true;
+                lastSteering = round(dbl(data), 2);
+                manager.updateTelemetry(single("steeringAngle", lastSteering));
                 break;
+            case 9144: { // BCM_VEHLOCKSTS: 1=locked, 0=unlocked
+                boolean lk = u32(data) != 0;
+                Map<String, Object> extra = new LinkedHashMap<>();
+                extra.put("raw", lk ? 1 : 0);
+                if (!lockedKnown || lk != locked) {
+                    lockedKnown = true;
+                    locked = lk;
+                    manager.publishSignal("signal.locked", lk ? "on" : "off", extra);
+                }
+                manager.updateSignalSnapshot("signal.locked", lk ? "on" : "off");
+                manager.updateTelemetry(single("locked", lk));
+                break;
+            }
             case 38129: // RMCU_PHASEU_CURRENT_SENSOR (raw uint; not yet scaled)
                 manager.updateTelemetry(single("motorCurrentURaw", u32(data)));
                 break;
@@ -141,23 +165,21 @@ public final class VehicleSignalNormalizer {
 
     private void updateTurn() {
         String turn = (hazardSwitch || (left && right)) ? "hazard" : left ? "left" : right ? "right" : "off";
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("left", left);
+        extra.put("right", right);
+        extra.put("hazardSwitch", hazardSwitch);
         if (!turn.equals(lastTurn)) {
             lastTurn = turn;
-            Map<String, Object> extra = new LinkedHashMap<>();
-            extra.put("left", left);
-            extra.put("right", right);
-            extra.put("hazardSwitch", hazardSwitch);
             manager.publishSignal("signal.turn", turn, extra);
         }
+        manager.updateSignalSnapshot("signal.turn", turn);
         boolean hz = hazardSwitch;
         if (hz != lastHazardOn) {
             lastHazardOn = hz;
-            Map<String, Object> extra = new LinkedHashMap<>();
-            extra.put("left", left);
-            extra.put("right", right);
-            extra.put("hazardSwitch", hazardSwitch);
             manager.publishSignal("signal.hazard", hz ? "on" : "off", extra);
         }
+        manager.updateSignalSnapshot("signal.hazard", hz ? "on" : "off");
     }
 
     private static Map<String, Object> single(String k, Object v) {

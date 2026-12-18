@@ -300,6 +300,10 @@ public final class PrivilegeWebServer {
         return cur != null && !cur.isEmpty() && tk != null && cur.equalsIgnoreCase(tk.trim());
     }
 
+    private static long ageOf(long at, long now) {
+        return at <= 0L ? -1L : Math.max(0L, now - at);
+    }
+
     private static String linkError(int code, String error) {
         return "{\"success\":false,\"code\":" + code + ",\"error\":\"" + esc(error) + "\"}";
     }
@@ -957,6 +961,33 @@ public final class PrivilegeWebServer {
                             + esc(what) + "\",\"value\":" + (v == null ? "null" : "\"" + esc(v) + "\"") + "}";
                 }
                 return com.c11.cartool.vehicle.SettingsVehicleSource.readAll(appCtx);
+            }
+            if ("live".equals(src)) {
+                // [2026-12-18] 只读调试：ActiveLink 常驻事件流的内存快照（不采样、不 pump）
+                try {
+                    ActiveLinkManager am = ActiveLinkManager.getInstance();
+                    Map<String, Object> r = new java.util.LinkedHashMap<>();
+                    r.put("success", true);
+                    r.put("source", "live-snapshot");
+                    r.put("ts", System.currentTimeMillis());
+                    r.put("daemonActive", LinkDaemonManager.getInstance(appCtx).isActive());
+                    Map<String, Object> sig = am.snapshotSignals();
+                    Map<String, Object> tel = am.snapshotTelemetry();
+                    long nowMs = System.currentTimeMillis();
+                    Map<String, Object> ages = new java.util.LinkedHashMap<>();
+                    ages.put("turnMs", ageOf(am.signalUpdatedAt("signal.turn"), nowMs));
+                    ages.put("gearMs", ageOf(Math.max(am.telemetryFieldUpdatedAt("gear"),
+                            am.signalUpdatedAt("signal.gear")), nowMs));
+                    ages.put("speedMs", ageOf(am.telemetryFieldUpdatedAt("speed"), nowMs));
+                    ages.put("steeringMs", ageOf(am.telemetryFieldUpdatedAt("steeringAngle"), nowMs));
+                    ages.put("lockedMs", ageOf(am.telemetryFieldUpdatedAt("locked"), nowMs));
+                    r.put("fieldAgeMs", ages);
+                    r.put("signals", sig);
+                    r.put("telemetry", tel);
+                    return MiniJson.stringify(r);
+                } catch (Throwable t) {
+                    return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t)) + "\"}";
+                }
             }
 
             String what = param(path, "what");

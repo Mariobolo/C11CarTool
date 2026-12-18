@@ -71,6 +71,12 @@ public final class LinkDaemonManager {
 
     public int getFeedPort() { return feedPort; }
 
+    /** daemon 是否已连接事件桥或正在启动（用于避免 /api/state 回退采样与 daemon 争用同一 vsomeip app 槽位）。 */
+    public boolean isActive() {
+        ActiveLinkFeedServer f = feed;
+        return starting || (f != null && f.getActiveConnections() > 0);
+    }
+
     /** 异步确保运行：首次注册/显式 start 调用；已连接或正在启动时直接返回。 */
     public void ensureRunningAsync() {
         if (starting) return;

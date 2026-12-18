@@ -14,7 +14,8 @@
 |---|---|---|---|
 | 底座状态 | `GET /api/info` | app、pid、port、linkFeedPort、今日 token、通道可用性、endpoints 清单 | ✅ |
 | Settings 22 项 | `GET /api/state?source=settings` | Settings.Global 的 22 个键（见下） | ✅ 零权限；系统 App 缓存值，可作兜底/快速读取 |
-| 动态车辆状态 | `GET /api/state`（可 `?what=turn\|speed\|gear\|steering\|locked&refresh=1`） | 转向、车速、档位、方向盘角、落锁 | ✅ vsomeip 只读订阅；**当前仍是 pump 一次采样，首次约 20–40s、后续刷新约 20s、缓存 15s**；常驻化接入进行中 |
+| 动态车辆状态 | `GET /api/state`（可 `?what=turn\|speed\|gear\|steering\|locked&refresh=1`） | 转向、车速、档位、方向盘角、落锁 | ✅ vsomeip 只读订阅；**优先常驻 leap_link 实时快照（完整字段新鲜时约 0.33–0.55s，已上机验证）**；daemon 活跃但休眠缺字段时返回部分快照+Settings兜底（turn unknown/speed -1/steering null；不回退 pump 避免抢槽位）；daemon 未运行时回退 pump（约20s/次） |
+| 常驻快照调试 | `GET /api/state?source=live` | `signals/telemetry/fieldAgeMs/daemonActive` 内存快照（只读诊断，不采样/不 pump） | ✅ 2026-12-18 上机验证 |
 | 车辆/系统信息 | `GET /api/vehicle?get=...` | `vin`、`model`、`location`、`address`、`audio`、`hwaudio`、`vmoslist`、`logenable`、`ktvplaying` | ✅ 走 `system_sdk_service`；部分已实测，具体方法可用性以返回为准；无参 `GET /api/vehicle` 可自描述 |
 | 方控状态 | `GET /api/wheel` | 当前模式、12 键列表、映射表 | ✅ 状态/映射可读；**真实物理按键事件源尚未接入** |
 | 录像生命周期（读） | `GET /api/record` | 录像用量、片段列表；`?clips=N` 等 | ✅ 配合 C11Dvr；只读查询安全 |

@@ -238,11 +238,17 @@ GET /api/exec?t=<token>&cmd=<urlencoded>&timeout=10000[&adb=1]
 GET /api/state[?what=turn|speed|gear|steering|lock][&refresh=1]   # 无 source：vsomeip 本地订阅 CAN（2026-12-17 打通）
 GET /api/state?source=settings[&what=<key>]                # Settings.Global 22 项（零权限，实测可用）
 GET /api/state?source=someip[&what=<evt>]                  # 读 SdCache（旧 SOME/IP-SD 订阅缓存，已非动态状态来源）
+GET /api/state?source=live[&what=...]                      # 只读调试：leap_link 常驻事件流的内存快照/字段年龄（不采样、不 pump）
 GET /api/state?light=r,g,b[,a]                             # 氛围灯
 ```
 - **2026-12-17 实测**：无 `source` 的动态状态改走 `VSomeipSampler`（pump 运行 `/dev/vsomeip_sub` → 通过 `/mnt/vsomeip/vsomeip-0` 订阅 vsomeip CAN 36931/36932/group 17424）。实测返回 `turn=off speed=0 gear="2" locked=true steeringAngle=-2.8 steeringTorque=null`（`what=lock` 可单独取 `locked`）。
   - 信号：9106/9107 转向开关、1110 档位、11166 车速（double 已是 km/h）、6106 方向盘角（double 已是°）、9144 落锁 bool；6108/14134 不在 351 表且实收不到，`steeringTorque` 暂为 null。
   - 性能：首次约 40s（含部署+pump），后续约 21s；缓存 15s，`refresh=1` 强制重采。依赖空闲 vsomeip 槽位 `car_main_sub(0x9003)`。
+- **2026-12-18 常驻快照快路径（已上机验证）**：`/api/state` 优先读 `leap_link → ActiveLinkFeedServer → VehicleSignalNormalizer → ActiveLinkManager` 的实时快照：
+  - 当 `turn / gear / speed / steeringAngle / locked` 全部存在且各自更新时间在 10s 内 → 直接返回实时值（实测单次约 **0.33–0.55s**，不再走 pump）。
+  - 当常驻 daemon 已连接/正在启动但字段不全（例如哨兵休眠时 ECU 不发转向/档位/车速/转向角/落锁）：返回**部分快照**，`gear/locked` 用 Settings.Global（`gear_level`/`strCarVehicleLock`）兜底；缺失字段保持 `turn=unknown`、`speed=-1`、`steeringAngle=null`（不编造），且**不回退 pump**，避免与 daemon 争用 `car_main_sub` 槽位。
+  - daemon 未运行/未启动时：回退原 vsomeip pump 采样（旧行为，约 20s/次，缓存 15s）。
+  - `GET /api/state?source=live` 只读诊断：返回当前 `signals/telemetry/fieldAgeMs/daemonActive`，不触发采样。
 - `source=settings` 返回 `{"success":true,"source":"Settings.Global","count":22,"values":{...}}`（gear_level / redlight_state / C11_MUSIC 等）。
 - `source=someip` 是旧纯 Java SD 缓存，当前不是动态状态实时来源；`SdCache` 旧路径未通。
 
