@@ -23,7 +23,7 @@
 
 - 仅普通权限：`INTERNET`、`ACCESS_NETWORK_STATE`；**无 root/DF/ADB/Shizuku/悬浮窗/无障碍/存储/通知监听权限**；
 - 只读演示、无危险按钮；ActiveLink 只订阅/展示，不发送车控；
-- **底座车控现状（2026-12-18）**：底座 C11Privilege 已有离线 dev 骨架 `/api/car/catalog`、`/api/car/control`（6 条固定 Settings.Global 单键原语：4 条舒适项按契约尝试，2 条受限仅登记返回 1203；未上机、未标定、未发布，`exp.5` 不含，详见 [reference/CAR_CONTROL.md](reference/CAR_CONTROL.md)）。**本参考客户端 `0.4.0-ref1` 尚未接入 `/api/car/*`，仍只读、未实现车控页面或演示**。
+- **底座车控现状（2026-12-18）**：底座 C11Privilege 已有 `/api/car/catalog`、`/api/car/control`（6 条固定 Settings.Global 单键原语：4 条舒适项按契约尝试，2 条受限仅登记返回 1203；已随 `v0.1.5-exp.6` 发布并上机受控验证，仍 `legacy-source` 未标定，详见 [reference/CAR_CONTROL.md](reference/CAR_CONTROL.md)）。**本参考客户端 `0.4.0-ref1` 尚未接入 `/api/car/*`，仍只读、未实现车控页面或演示**。
 - 客户端组件：
   - `com.c11.base.BaseClient`（与 `shared/C11Privilege/BaseClient.java` 同步）：自动获取并缓存今日 token（5 分钟），401 自动刷新重试；带 `X-C11-Client: com.c11.cartool` 供 ACL 观察；
   - `com.c11.linkclient.ActiveLinkClient`（与 shared 同步）：自动注册/续租/SSE 重连/事件处理。
@@ -31,7 +31,7 @@
 ## 3. 如何使用
 
 ### 3.1 前置
-1. 车机安装并启动 **C11Privilege**（`com.c11.privilege`，端口 8092）；建议使用包含 ACL v0 / `/api/state` 快路径的新版底座（开发中，待发 exp.6；exp.5 也可运行，但 ACL/feed 等接口可能显示未支持）；
+1. 车机安装并启动 **C11Privilege**（`com.c11.privilege`，端口 8092）；建议使用包含 ACL v0 / `/api/state` 快路径的新版底座（`v0.1.5-exp.6` 已发布；`exp.5` 也可运行，但 ACL/feed 等接口可能显示未支持）；
 2. 底座已部署 `leap_link`（首次 ActiveLink 注册会自动后台启动，约 20s；也可由底座 `/api/link/feed?op=start` 手动启停）。
 
 ### 3.2 安装与界面操作

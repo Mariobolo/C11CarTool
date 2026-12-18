@@ -1,6 +1,6 @@
 # C11 ActiveLink v1 —— 底座主动接口标准
 
-> 状态（2026-12-18）：**v1 规范 + 离线核心实现已完成/已通过离线单测**；真实 vsomeip daemon→底座事件接入、WHEEL/CAN 实车抓取、开机自启/防杀上机验证待进行。
+> 状态（2026-12-18）：**v1 规范 + 核心实现；随 `v0.1.5-exp.6` 发布（最早随 exp.4，续租/回环事件/feed 自动启停等于 exp.5 前上机验证）**。真实 vsomeip daemon→底座事件接入、WHEEL/CAN 实车按键抓取、开机自启/防杀上机验证仍待进行。
 > 目标：车友 App 只需「启动注册一次 + 一个消息处理函数」，即可接收底座推送的实时事件/持续遥测，也能被底座反向调用已注册 handler；不用直接碰 SOME/IP、CAN 原始帧或轮询 `/api/state`。
 
 ## 1. 角色与传输
@@ -17,7 +17,7 @@
 ```
 
 - 传输：车机本机回环 HTTP（默认 `127.0.0.1:8092`，若底座启动端口递增以 `/api/info` 的 `port` 为准）。
-- 所有 `/api/link/*` 接口强制校验**当前每日 token**（`AuthToken.current()`）；POST 放在 JSON `"token"`，GET/SSE 放在 `?t=<token>` 或 `X-C11-Token` 头。token 获取见 `GET /api/info`（开放引导入口返回今日 token；后期白名单授权制另行加上）。2026-12-18 起（下版生效）敏感/写入/执行接口也统一强制当前 token，只读查询暂开放，见 [PROTOCOL.md](PROTOCOL.md) §2.1。
+- 所有 `/api/link/*` 接口强制校验**当前每日 token**（`AuthToken.current()`）；POST 放在 JSON `"token"`，GET/SSE 放在 `?t=<token>` 或 `X-C11-Token` 头。token 获取见 `GET /api/info`（开放引导入口返回今日 token；后期白名单授权制另行加上）。2026-12-18 起（已随 exp.6 发布）敏感/写入/执行接口也统一强制当前 token，只读查询暂开放，见 [PROTOCOL.md](PROTOCOL.md) §2.1。
 - 注册表**只在内存**，不写盘；底座重启/被杀后自动清空，客户端重连时自动重注册。
 
 ## 2. 默认参数与限额
@@ -259,14 +259,14 @@ link.start();
 - **首次注册自动后台启动**：POST /api/link/register 返回 0.37s 成功（不阻塞）；/api/link/feed?op=status 期间 starting=true；约 21s 后 unning=true, connected=true, pid=7824, activeConnections=1, lines=302, lastError=""。随后打开 SSE 4s 收到 21 帧真实遥测：最后 {"batteryVoltage":345.5,"batteryCurrent":0.4,"motorCurrentURaw":0,"motorCurrentWRaw":0}（哨兵休眠下无转向/档位/车速/故障灯真实离散事件，未编造）。
 - **显式生命周期**：/api/link/feed?op=start&wait=1 约 20.1s → running=true/connected=true/pid=7530；op=stop 约 20.1s → running=false/connected=false/pid0，设备 ps 无 leap_link；再次 start&wait=1 约 20.0s → pid=7667、connected=true、lines 持续增长；再次 stop 约 20.1s → 进程与 /dev/leap_link、/dev/leap_link.pid 已清理。测试结束最终 unning=false, connected=false, pid0，/sdcard/.c/someip/leap_link* 临时文件已清理；底座 pid7427 保持运行。
 - **实测修复的 Bug**：首版 LinkDaemonManager 把 pid/日志放在 /sdcard/.c/someip/，第二次启动时 pump/root 删除 app/shell 归属的 pid/日志遇到 FUSE Permission denied，导致 daemon 已连接但 unning=false/pid=0。已改为 PID=/dev/leap_link.pid、daemon 日志 /dev/null（/dev tmpfs root 可写可删），stop 增加 killall leap_link 兜底；修复后重启/停止复测通过。
-- 备注：本次上机安装的是开发构建（versionName 仍为 0.1.3/code4，未发布）；已发布 exp.4 不包含自动启停；下个版本发布时带上。
+- 备注（历史开发期记录）：当时上机安装的是开发构建（versionName 仍为 0.1.3/code4，未发布）；自动启停随后已随 `v0.1.4-exp.5` 发布并上机验证。
 ### 9.5 /api/state 常驻快照快路径上机验证（2026-12-18 12:55–13:05）
 
 - 开发构建（含 ActiveLinkManager 快照、VehicleSignalNormalizer 9144 落锁等、VehicleState.liveSnapshot）：APK 2,659,858 B，SHA-256 FF950E1BAFB917DFF2BEDFBEB8BD25E18F82FE8AD1E673F49FF62FBFC1BEB00B；安装后 pid8812。
 - **真实休眠数据（核心字段不全）**：daemon 启动约 20.1s → running/connected/pid8677，真实遥测只有 atteryVoltage/ batteryCurrent/motorCurrent raw。/api/state 稳定约 **0.33–0.40s** 返回：{"success":true,"turn":"unknown","speed":-1,"gear":"2","locked":true,"steeringAngle":null,"steeringTorque":null,...}（gear/locked 由 Settings.Global gear_level/strCarVehicleLock 兜底；turn/speed/steering 缺失如实 unknown/-1/null，不编造）；调用 /api/state 后 eed status 仍 unning=true,connected=true,pid8677,lines174，daemon 未被干扰。
 - **完整核心字段（通过向 feed 注入合成原始事件验证快路径）**：注入 9106=1/9107=0/9108=0、1110=2、11166=0.0、6106=-2.8、9144=1 后，/api/state?source=live 显示 signals {signal.turn:left, signal.gear:2, signal.locked:on,...}、	elemetry {batteryVoltage,batteryCurrent,motorCurrentURaw,motorCurrentWRaw,gear,speed:0.0,steeringAngle:-2.8,locked:true}，字段年龄 1.0–2.8s；/api/state 约 **0.37s** 返回 {turn:"left",speed:0,gear:"2",locked:true,steeringAngle:-2.8,steeringTorque:null}；单字段 ?what= 均 0.38–0.55s；调用后 eed status 仍 unning/connected/pid8910/lines153。验证后停止 daemon 并 force-stop/start 底座（pid9063）清空内存中的合成数据；哨兵/锁车状态未变，未发车控。
 - **实测修复的冲突**：首版在 daemon 已连接时若实时字段不全，会回退 pump 启动 someip_sub 并争用同一 car_main_sub 槽位，导致 leap_link 断开。已改为：LinkDaemonManager.isActive()（connected 或 starting）为真时**绝不回退 pump**，返回部分快照+Settings兜底；仅 daemon 未运行时才走原 pump 采样。修复后复测通过。
-- 新增只读诊断 GET /api/state?source=live（signals/telemetry/fieldAgeMs/daemonActive）；正式版本发布时 planned 为下版（当前车机安装的是开发构建，versionName 仍 0.1.3/code4，未发布）。
+- 新增只读诊断 GET /api/state?source=live（signals/telemetry/fieldAgeMs/daemonActive）；（记录于开发期 0.1.3/code4）；实时快照快路径随后已随 `v0.1.4-exp.5` 发布并上机验证。
 
 ### 9.6 WHEEL 多服务订阅接入与上机验证（2026-12-18 13:05–13:12）
 

@@ -44,8 +44,9 @@ public final class CarControlManager {
     public static final int CODE_METHOD_NOT_ALLOWED = 1208;
     public static final int CODE_INTERNAL = 1299;
 
-    public static final String CALIBRATION_NOTE = "键名、取值范围与编码来自旧 CarTool 源码及历史记录；"
-            + "本底座尚未上机验证。verified 仅表示写入后回读与期望值严格一致，不证明执行器物理动作或整车语义已标定。";
+    public static final String CALIBRATION_NOTE = "键名、取值范围与编码来自旧 CarTool 源码及历史记录，仍标记 legacy-source 未标定；"
+            + "2026-12-18 已在车机完成受控写入与回读实测（只写当前值）。"
+            + "verified 仅表示写入后回读与期望值严格一致，不证明执行器物理动作或整车语义已标定。";
 
     /** 设置读写通道；由 Android 适配器或离线测试提供。只允许 Settings.Global，不得含隐藏回退。 */
     public interface SettingsGate {

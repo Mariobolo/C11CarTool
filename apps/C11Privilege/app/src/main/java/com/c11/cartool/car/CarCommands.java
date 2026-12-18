@@ -21,7 +21,8 @@ import java.util.Map;
  * </ul>
  *
  * <p>calibration 固定为 {@link #CALIBRATION_LEGACY}（"legacy-source"）：Settings 键名、取值范围与编码来自旧
- * CarTool 源码/历史标定记录；<b>本底座尚未上机标定/实测</b>，回读一致不等于执行器物理生效。</p>
+ * CarTool 源码/历史标定记录；<b>仍为 legacy-source 未标定</b>（2026-12-18 已上机做受控写入/回读实测，但未做值域与执行器标定），
+ * 回读一致不等于执行器物理生效。</p>
  */
 public final class CarCommands {
 
