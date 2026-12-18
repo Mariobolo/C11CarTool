@@ -11,7 +11,7 @@ C11Suite 是一套解耦的车机应用套件：**一个权限/整车总线底�
 
 | 应用 | 包名 | 定位 | 文档 | 示例代码 |
 |---|---|---|---|---|
-| **C11Privilege** | `com.c11.privilege` | 权限与整车总线接口底座（HTTP :8092）：动态状态、SOME/IP、方控、录像生命周期、ActiveLink 主动接口、更新中心（2026-12-18 仅离线 dev 固定车控骨架，未上机未发布） | [docs/C11Privilege.md](docs/C11Privilege.md) | [shared/C11Privilege/](shared/C11Privilege/) |
+| **C11Privilege** | `com.c11.privilege` | 权限与整车总线接口底座（HTTP :8092）：动态状态、SOME/IP、方控、录像生命周期、ActiveLink 主动接口、更新中心、固定车控目录（2026-12-18 上机受控验证，v0.1.5-exp.6） | [docs/C11Privilege.md](docs/C11Privilege.md) | [shared/C11Privilege/](shared/C11Privilege/) |
 | **C11CarTool** | `com.c11.cartool` | **C11Privilege 官方参考客户端 / 底座能力演示工作台**（0.4.0-ref1 重构版，仅调底座 API/ActiveLink；旧版已归档，独立 Git 仓库位于 `apps/C11CarTool/`） | [docs/C11CarTool.md](docs/C11CarTool.md) | [shared/C11CarTool/](shared/C11CarTool/) |
 | **C11Dvr** | `com.c11.dvr` | 多路行车记录 / 哨兵 / 环视（取帧、零拷贝编码、落盘与配额，开发中） | [docs/C11Dvr.md](docs/C11Dvr.md) | [shared/C11Dvr/](shared/C11Dvr/) |
 | **C11Media** | `com.c11.media` | 方控 / 媒体 / 通知监听与悬浮信息（去 Shizuku 化，开发中） | [docs/C11Media.md](docs/C11Media.md) | [shared/C11Media/](shared/C11Media/) |
@@ -59,11 +59,11 @@ C11Suite/
 
 ### C11Privilege（底座）
 - 统一 HTTP API（`127.0.0.1:8092`）：`/api/info`、`/api/state`（Settings 22 项 / vsomeip 动态状态）、`/api/vehicle`、`/api/wheel`、`/api/record`、`/api/someip`、`/api/exec`、`/api/adb-tn`、`/api/grant`、`/api/update`；
-- **固定车控 API（2026-12-18 仅离线 dev 骨架，未安装/未上机/未标定/未发布；exp.5 不含，CarTool `0.4.0-ref1` 尚未接入仍只读）**：`/api/car/catalog`（只读目录，仍需当前每日 token）与 `/api/car/control`（仅 GET）；6 条固定 `Settings.Global` 单键命令，4 条舒适项按契约尝试写入、2 条受限仅登记并返回 1203（不读写），严格回读验证与审计，无多通道/回退/自动连锁；`verified` 仅回读一致，不代表实际执行器生效。纯 JVM fake gate 自测 3201 项通过；详见 [docs/reference/CAR_CONTROL.md](docs/reference/CAR_CONTROL.md)；
+- **固定车控 API（2026-12-18 已上机受控验证，随 `v0.1.5-exp.6` 发布；CarTool `0.4.0-ref1` 尚未接入仍只读）**：`/api/car/catalog`（只读目录，仍需当前每日 token）与 `/api/car/control`（仅 GET）；6 条固定 `Settings.Global` 单键命令，4 条舒适项按契约尝试写入、2 条受限仅登记并返回 1203（不读写），严格回读验证与审计，无多通道/回退/自动连锁；`verified` 仅回读一致，不代表实际执行器生效。纯 JVM fake gate 自测 3201 项通过；车机实测覆盖 token 鉴权、目录、参数/方法/受限/无权限错误码与 4 条幂等写入回读；详见 [docs/reference/CAR_CONTROL.md](docs/reference/CAR_CONTROL.md)；
 - **ActiveLink v1 主动接口**：`/api/link/register|stream|unregister|reply|status`，注册租约（60s TTL / 15s 续租 / 提前 10s 提醒 / 5s 断线宽限）、SSE 推送事件与持续遥测、反向调用注册回调；支持应用只加“注册 + 消息处理”即可接入；
 - 动态状态已打通 CAN SOME/IP（vsomeip 本地订阅）；当前仍在把常驻 daemon 与事件桥纳入标准启停/缓存流程；
 - 更新中心：GitHub + Gitee 双源检查、下载校验、用户确认安装；
-- 已有实验版 Release：`c11privilege-v0.1.4-exp.5`（ActiveLink v1 + leap_link 常驻自动启停 + `/api/state` 实时快照 + WHEEL 原始订阅；详见 [docs/C11Privilege.md](docs/C11Privilege.md)）。
+- 已有实验版 Release：`c11privilege-v0.1.5-exp.6`（固定车控受控原语 + ACL v0/token 收口 + `/api/grant` 真实 ADB 通道 + 遥测派生量；详见 [docs/C11Privilege.md](docs/C11Privilege.md)）。上一版 `c11privilege-v0.1.4-exp.5` 为 leap_link 常驻自动启停 + `/api/state` 实时快照 + WHEEL 原始订阅。
 
 ### C11CarTool
 - **0.4.0-ref1 重构版**：只调用底座 HTTP API/ActiveLink 的官方参考客户端/工作台——底座状态、动态状态/live 快照、Settings 22、ACL 列表、feed 状态、ActiveLink 实时事件/遥测监视；仅普通网络权限，无 root/DF/ADB/Shizuku/本地车控代码。旧版功能已基本废除并归档在本地备份标签，后续按底座固定控制 API 再逐步演示安全车控。详见 [docs/C11CarTool.md](docs/C11CarTool.md)。

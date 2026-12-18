@@ -1,6 +1,6 @@
 # C11Privilege —— 权限与整车总线接口底座
 
-> 包名：`com.c11.privilege`　｜　HTTP：`127.0.0.1:8092`　｜　当前实验版：`0.1.4-exp.5`（ActiveLink v1 + leap_link 常驻自动启停 + `/api/state` 实时快照 + WHEEL 原始订阅）
+> 包名：`com.c11.privilege`　｜　HTTP：`127.0.0.1:8092`　｜　当前实验版：`0.1.5-exp.6`（固定车控受控原语上机验证；ACL v0/token 收口、`/api/grant` 真实 ADB 通道、遥测派生量随版交付）
 
 C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**：把跨域能力、只读车辆总线订阅、受限命令通道和更新中心收在一个应用里，其余应用只通过本机 HTTP 消费能力，避免每个功能 App 各自复制一套提权代码。
 
@@ -27,9 +27,9 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 | 2026-12-18 | **ActiveLink v1 主动接口** | 规范/服务端/语义归一化/最小客户端离线实现；设备上完成 SSE 推送、租约续租/过期、真实遥测验证；新增回环事件输入桥（18093） |
 | 2026-12-18 | `v0.1.3-exp.4` | 发布实验版：打包 ActiveLink v1 主动接口预览（注册/租约/SSE 推送/反向调用/回环事件输入桥/语义归一化）+ docs/shared 目录规范化；真实事件源常驻化/WHEEL 自动接入仍为后续 |
 | 2026-12-18 | `v0.1.4-exp.5` | `leap_link`（CAN+WHEEL）资产化、自动启停与 `/api/link/feed`；`/api/state` 实时快照快路径（完整字段约 0.3–0.5s；休眠部分快照+Settings 兜底；daemon 活跃不回退 pump）；WHEEL 12 键 + CAN 媒体键原始事件 `signal.wheel.key`/`signal.media.key`（真实按键语义/去重待标定）；`source=live` 诊断 |
-| 2026-12-18 | **固定车控 API 离线骨架（dev，未发布）** | 新增底座通用受控原语：`/api/car/catalog`、`/api/car/control`（仅 GET，需当前每日 token）；6 条固定 Settings.Global 单键命令（4 条 comfort 开放、2 条 restricted 仅登记返回 1203）、严格参数/权限/0/250/500ms 回读/审计。纯 JVM 自测 3201 项通过并编入离线 dev APK，**未上机、未标定、未发布；`v0.1.4-exp.5` 不含，CarTool `0.4.0-ref1` 仍只读未接入**。见 [reference/CAR_CONTROL.md](reference/CAR_CONTROL.md) |
+| 2026-12-18 | **固定车控 API 骨架（上机受控验证）** | 新增底座通用受控原语：`/api/car/catalog`、`/api/car/control`（仅 GET，需当前每日 token）；6 条固定 Settings.Global 单键命令（4 条 comfort 开放、2 条 restricted 仅登记返回 1203）、严格参数/权限/0/250/500ms 回读/审计。纯 JVM 自测 3201 项通过；车机实测：无/错 token 401、目录 6 条（4 开 2 受限）、非 GET 1208、缺参/越界 1202、受限 1203 不写、无权限 1204 不写、4 条幂等写入 `verified:true` 并独立 `settings get` 复核一致。**仍 `legacy-source` 未标定，`verified` 不代表执行器物理动作**；CarTool `0.4.0-ref1` 仍只读未接入。见 [reference/CAR_CONTROL.md](reference/CAR_CONTROL.md) |
 
-> 发布页：GitHub/Gitee 仓库 `Mariobolo/C11CarTool`（Gitee 为 `MarioBolo/C11CarTool`）的 Releases，tag 形如 `c11privilege-v0.1.4-exp.5`。各模块 Release 前缀：`c11privilege-v`、`c11dvr-v`、`c11cartool-v`、`c11media-v`。
+> 发布页：GitHub/Gitee 仓库 `Mariobolo/C11CarTool`（Gitee 为 `MarioBolo/C11CarTool`）的 Releases，tag 形如 `c11privilege-v0.1.5-exp.6`。各模块 Release 前缀：`c11privilege-v`、`c11dvr-v`、`c11cartool-v`、`c11media-v`。
 
 ## 3. 功能与当前状态
 
@@ -46,8 +46,8 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 | 录像生命周期 | `/api/record` | 已有（水位/清理/标记/目录） |
 | 通用命令 | `/api/exec` | 已有；pump 较慢，仅作低频/兜底 |
 | 内置 ADB 客户端 | `/api/adb-tn` | 标准 ADB 协议客户端已有（Tananaev）；连接需 adbd 监听且公钥获授权；开机自启/自动连接流程仍待完善 |
-| 能力授权 | `/api/grant` | **2026-12-18 离线修复（dev，待上机验证）**：只走真实已连接的 ADB（优先 `/api/adb-tn`，其次旧客户端），未连接返回 `code:1104`、绝不回退应用自身 shell；`nl/overlay/secure` 执行后分别回读 `settings`/`appops get`/`dumpsys package`，`ok=verified`，不再以退出码判成功；详见 [reference/GRANT.md](reference/GRANT.md) |
-| 固定车控 API（**离线 dev 骨架，未上机、未发布**） | `GET /api/car/catalog`、`GET /api/car/control`；核心 `com.c11.cartool.car`，Android 适配 `CarSettingsChannel` | **2026-12-18 离线新增，不代表已实车可用**：6 条固定命令，4 条 `comfort`（`ac.power`、`ac.fan`、`ac.temperature`、`ac.circulation`）`enabled=true` 可按契约尝试写入，**仅表示目录开放、非已标定**；2 条 `restricted`（`ac.defrost`、`mirror.heat`）仅登记不开放，调用一律 1203 不读写。仅写单个固定 `Settings.Global` 键一次、无多通道/回退/自动连锁；回读严格字符串一致才 `verified`，不代表执行器物理动作；全请求审计、结构化业务码。离线单测 3201 项、dev APK 编入；尚未上机/未发布，exp.5 不含；详见 [reference/CAR_CONTROL.md](reference/CAR_CONTROL.md) |
+| 能力授权 | `/api/grant` | **2026-12-18 修复已随 exp.6 发布（离线单测 156 项通过；尚未在车机实测 `/api/grant` 授权）**：只走真实已连接的 ADB（优先 `/api/adb-tn`，其次旧客户端），未连接返回 `code:1104`、绝不回退应用自身 shell；`nl/overlay/secure` 执行后分别回读 `settings`/`appops get`/`dumpsys package`，`ok=verified`，不再以退出码判成功；详见 [reference/GRANT.md](reference/GRANT.md) |
+| 固定车控 API（**2026-12-18 上机受控验证，随 exp.6 发布**） | `GET /api/car/catalog`、`GET /api/car/control`；核心 `com.c11.cartool.car`，Android 适配 `CarSettingsChannel` | **已上机，仍非实车标定**：6 条固定命令，4 条 `comfort`（`ac.power`、`ac.fan`、`ac.temperature`、`ac.circulation`）`enabled=true` 可按契约尝试写入，**仅表示目录开放、非已标定**；2 条 `restricted`（`ac.defrost`、`mirror.heat`）仅登记不开放，调用一律 1203 不读写。仅写单个固定 `Settings.Global` 键一次、无多通道/回退/自动连锁；回读严格字符串一致才 `verified`，不代表执行器物理动作；全请求审计、结构化业务码。离线单测 3201 项；车机实测鉴权/目录/错误码/无权限 1204/4 条幂等写入回读一致，权限已撤销恢复原状；详见 [reference/CAR_CONTROL.md](reference/CAR_CONTROL.md) |
 | 更新中心 | `/api/update` | 已有 |
 | **ActiveLink v1** | `/api/link/register\|stream\|unregister\|reply\|status`、`/api/link/feed`（事件源启停/状态） | 已实现并上机验证（含 feed 自动启停/手动 start/stop，2026-12-18）；强制当前每日 token |
 | 事件输入桥 | loopback `127.0.0.1:18093`（`ActiveLinkFeedServer`） | 已实现并上机验证；`leap_link` + 351 事件表已纳入 assets 与 `LinkDaemonManager` 标准启停（已上机验证） |
@@ -56,10 +56,10 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 - 底座对命令泵（pump）的依赖仍重：冷启动约 20s（首次部署更久），异常重启后 DF 熔断需人工恢复。**方案**：常驻 vsomeip 订阅 + 事件/快照缓存，pump 只保留为启动、部署与恢复通道；当前已打通 daemon 与 loopback 事件桥，正在把启停纳入底座标准流程。
 - **数据还不完整**：351 条 SOME/IP 释义表实测收到 277/351，74 条待补；哨兵休眠时 ECU 休眠，仅约 60 个唯一事件（电池电压/电流、电机相电流、周期量等）。`motorVoltage/regenPower/powerKw` 等缺失量**不编造**，接口返回缺省/`unavailable`，后续由 351 补全、UDS 网关（`192.168.1.1:30086`，补缺）或其它来源补全。
 - **ActiveLink v1** 已定义事件/遥测/反向调用与租约管理（TTL 60s、15s 续租、提前 10s `lease_expiring`、5s 断线宽限、最多 32 客户端等）；首批语义事件见下。真实按键/离散事件完整上机验证待车机唤醒或非远程上机。事件源 `leap_link` 已资产化：首次成功注册自动后台启动（或 `/api/link/feed?op=start`），**已上机验证自动启停/真实遥测**（约 20s 后台启动；哨兵休眠下仅真实电池/电流/电机相电流遥测，无 fake 数据）。
-- **安全（2026-12-18 离线收口，待下次上机验证发布）**：敏感/写入/执行接口统一强制当前每日 token（`/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-*`、`/api/leap-bridge`、`/api/logserver`、`/api/link/*`，以及带写入/动作参数的 `/api/wheel`、`/api/state?light`、`/api/vehicle?set|op`、`/api/record` 写操作、`/api/fuse?reset`）；只读接口与 `/api/info`（token 引导入口）暂保持开放。客户端 `BaseClient`/`DvrBase`/`MediaBase`/`Shell`/CarTool `BaseClient` 已改为自动从 `/api/info` 取并缓存每日 token（401 自动刷新重试）。白名单/调用方身份校验、SOME/IP 发布允许列表/风险分级仍为后续。
-- **ACL v0（离线实现，下版生效）**：所有 `/api/*` 调用按调用方（`X-C11-Client`/`?client=`/ActiveLink appId，无法识别为 unknown）与接口自动登记到 `acl.json`；默认 `observe` 全放行仅记录，`enforce` 只执行显式 deny，未知仍默认允许（不做默认拒绝）；管理接口 `/api/acl/status|list|set|remove|mode|clear` 需 token，最多 512 条自动淘汰最旧 observed；详见 [reference/ACL.md](reference/ACL.md)。后续正式版再做 Root 管理器式首次使用弹窗（人工点击、允许/拒绝一次 + 不显眼始终允许/始终拒绝）与白名单默认拒绝。
-- **ADB 授权链路（2026-12-18 离线修复，待上机验证发布）**：`/api/grant` 重写为真实 ADB shell 执行 + 回读校验，未连接时如实返回 `code:1104` 且不执行命令；离线单测 156 项通过、开发包构建通过，**未在车机上执行任何授权**。`/api/grant` 本身不设置 `wifiadb`、不自动连接 ADB；静默开启属性→自动连接 adbd→申请公钥授权→grant 的全自动闭环仍未打通，待实车验证（详见 [reference/GRANT.md](reference/GRANT.md)）。
-- **固定车控 API 仍是离线开发骨架（2026-12-18，待上机）**：`/api/car/catalog`、`/api/car/control` 仅是底座通用受限原语（6 条：4 条舒适条目可尝试写入、2 条受限仅登记返回 1203），**并非 CarTool 页面/专属业务演示已迁移，也不表示整车完整车控已固定化**。键名、范围与编码来自旧 CarTool 源码/历史记录（`legacy-source`），尚未实车标定；`verified:true` 只说明回读字符串与期望值严格相等，不证明空调/除霜等执行器物理生效或安全可用。只允许固定白名单单键写入，不自动开空调/改风量/改循环，不接受任意键，不回退 shell/ADB/广播/SOME-IP；未上机、未发布，当前 `v0.1.4-exp.5` 不含，独立参考客户端 `0.4.0-ref1` 尚未接入仍只读（详见 [reference/CAR_CONTROL.md](reference/CAR_CONTROL.md)）。
+- **安全（2026-12-18 已随 exp.6 发布）**：敏感/写入/执行接口统一强制当前每日 token（`/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-*`、`/api/leap-bridge`、`/api/logserver`、`/api/link/*`，以及带写入/动作参数的 `/api/wheel`、`/api/state?light`、`/api/vehicle?set|op`、`/api/record` 写操作、`/api/fuse?reset`）；只读接口与 `/api/info`（token 引导入口）暂保持开放；`/api/car/*` 全前缀强制，缺失/错误 token 已在车机实测 401。客户端 `BaseClient`/`DvrBase`/`MediaBase`/`Shell`/CarTool `BaseClient` 已改为自动从 `/api/info` 取并缓存每日 token（401 自动刷新重试）。白名单/调用方身份校验、SOME/IP 发布允许列表/风险分级仍为后续。
+- **ACL v0（已随 exp.6 发布；离线实现+单测通过，管理接口上机待逐项验证）**：所有 `/api/*` 调用按调用方（`X-C11-Client`/`?client=`/ActiveLink appId，无法识别为 unknown）与接口自动登记到 `acl.json`；默认 `observe` 全放行仅记录，`enforce` 只执行显式 deny，未知仍默认允许（不做默认拒绝）；管理接口 `/api/acl/status|list|set|remove|mode|clear` 需 token，最多 512 条自动淘汰最旧 observed；详见 [reference/ACL.md](reference/ACL.md)。后续正式版再做 Root 管理器式首次使用弹窗（人工点击、允许/拒绝一次 + 不显眼始终允许/始终拒绝）与白名单默认拒绝。
+- **ADB 授权链路（2026-12-18 修复已随 exp.6 发布，`/api/grant` 上机实测仍待）**：`/api/grant` 重写为真实 ADB shell 执行 + 回读校验，未连接时如实返回 `code:1104` 且不执行命令；离线单测 156 项通过。本轮车机验证中使用的 `pm grant/revoke` 是 PC 侧 ADB 临时命令，不是调用底座 `/api/grant`。`/api/grant` 本身不设置 `wifiadb`、不自动连接 ADB；静默开启属性→自动连接 adbd→申请公钥授权→grant 的全自动闭环仍未打通，待实车验证（详见 [reference/GRANT.md](reference/GRANT.md)）。
+- **固定车控 API 已上机受控验证（2026-12-18，随 exp.6 发布）**：`/api/car/catalog`、`/api/car/control` 仅是底座通用受限原语（6 条：4 条舒适条目可尝试写入、2 条受限仅登记返回 1203），**并非 CarTool 页面/专属业务演示已迁移，也不表示整车完整车控已固定化**。键名、范围与编码来自旧 CarTool 源码/历史记录（`legacy-source`），尚未实车标定；`verified:true` 只说明回读字符串与期望值严格相等，不证明空调/除霜等执行器物理生效或安全可用。只允许固定白名单单键写入，不自动开空调/改风量/改循环，不接受任意键，不回退 shell/ADB/广播/SOME-IP。车机实测：catalog/control 需当前 token（缺失/错误 401）；6 条目录 4 开 2 受限；非 GET 1208、缺参/越界 1202、受限 1203 且不写；未授予 `WRITE_SECURE_SETTINGS` 时 1204 且 `writeAttempted:false`；为验证临时授予该权限后 4 条幂等写入均 `verified:true`，独立 `settings get` 复核一致，随后撤销权限、全部键恢复原值。独立参考客户端 `0.4.0-ref1` 尚未接入仍只读（详见 [reference/CAR_CONTROL.md](reference/CAR_CONTROL.md)）。
 - 全功能 root **不是当前路线**；现有受限提权 + 静默 ADB 通道覆盖基本需求。DVR 存储红线：不自动降级写内部存储；外置卷优先，SAF 放开给用户选择并做空间不足警示。
 
 ### 3.3 ActiveLink 首批语义主题
@@ -129,7 +129,7 @@ link.start();
 
 ## 5. 相关文档与目录
 - 车友分享版能力清单：[reference/BASE_CAPABILITY_TABLE.md](reference/BASE_CAPABILITY_TABLE.md)
-- 接口参考：[reference/PROTOCOL.md](reference/PROTOCOL.md)、[reference/ACTIVELINK_V1.md](reference/ACTIVELINK_V1.md)、[reference/CAR_CONTROL.md](reference/CAR_CONTROL.md)（固定车控离线 dev 骨架）、[reference/BUILD_ENVIRONMENT.md](reference/BUILD_ENVIRONMENT.md)
+- 接口参考：[reference/PROTOCOL.md](reference/PROTOCOL.md)、[reference/ACTIVELINK_V1.md](reference/ACTIVELINK_V1.md)、[reference/CAR_CONTROL.md](reference/CAR_CONTROL.md)（固定车控受控原语）、[reference/BUILD_ENVIRONMENT.md](reference/BUILD_ENVIRONMENT.md)
 - 数据参考：[reference/SOMEIP_SIGNALS.md](reference/SOMEIP_SIGNALS.md)、[reference/SOMEIP_SIGNALS_351.csv](reference/SOMEIP_SIGNALS_351.csv)、[reference/SOMEIP_SIGNALS_351.json](reference/SOMEIP_SIGNALS_351.json)、[reference/SOMEIP_DATA_FORMAT.md](reference/SOMEIP_DATA_FORMAT.md)
 - 应用源码：`apps/C11Privilege/`（`app/src/main/java/com/c11/cartool/`，均为底座历史包名，非独立 `apps/C11CarTool/`；ActiveLink 在 `.../cartool/link/`；车控核心在 `.../cartool/car/`：`CarCommands.java`、`CarControlManager.java`，Android 适配 `.../cartool/CarSettingsChannel.java`）
 - 示例代码：`shared/C11Privilege/`

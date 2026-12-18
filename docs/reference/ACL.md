@@ -1,6 +1,6 @@
 # C11Privilege 调用方能力观察与可配置允许列表（ACL v0）
 
-> 状态（2026-12-18）：**离线实现 + 单元测试通过；已编译进开发包，尚未上机验证发布**。当前车机已发布的 `v0.1.4-exp.5` 仍只有 `/api/link/*` 强制 token，不包含本文件所述 ACL 与敏感接口 token 收口。
+> 状态（2026-12-18）：**离线实现 + 单元测试通过；随 `v0.1.5-exp.6` 发布。车控入口的 token 强制与业务边界已在车机上实测；ACL 管理接口与其余接口的 token/ACL 分层仍待逐项上机**。车机已不再运行 `v0.1.4-exp.5`。
 > 本阶段目标：**先观察、不默认拒绝**，让所有调用过的调用方/能力自动进入列表，逐步做列表内管理；面向普通用户的 Root 管理器式弹窗授权（人工点击）放到正式版阶段。
 
 ## 1. 设计原则
@@ -84,4 +84,4 @@ curl -s "http://127.0.0.1:8092/api/acl/clear?t=$TOKEN&observed=1"
 - 纯 Java 核心：`apps/C11Privilege/app/src/main/java/com/c11/cartool/acl/AclManager.java`（无 Android 依赖，可离线单测）。
 - 接入：`PrivilegeWebServer` 在 `handle()` 中对所有 `/api/*` 调用调用 `recordAndAllow()`；`/api/acl/*` 路由；`AuthToken.valid()` 用于敏感接口 token 门。
 - 离线单测（AclManagerTest）：默认 observe/default-allow、全量登记、observe 不拦截、enforce 仅拦显式 deny、未知/未列出默认允许、/api/info 与 /api/acl 豁免、显式 allow、文件持久化重载、列表 JSON 全部通过。
-- `C11Privilege`、`C11Dvr`、`C11Media` 离线构建通过；待下次上机验证管理接口、401/403、客户端 X-C11-Client 上报与 ACL 持久化后，随新实验版发布。
+- `C11Privilege`、`C11Dvr`、`C11Media` 离线构建通过，ACL v0 已随 `v0.1.5-exp.6` 发布；待后续上机验证管理接口、401/403、客户端 X-C11-Client 上报与 ACL 持久化。

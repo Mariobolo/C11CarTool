@@ -1,6 +1,6 @@
 # `/api/grant` 能力授权（ADB shell 执行 + 回读校验）
 
-> 状态（2026-12-18）：**离线实现 + 纯 JVM 单测通过（156 项断言）并编入开发包；尚未在车机上执行任何授权写入，未发布**。当前车机仍运行已发布的 `v0.1.4-exp.5`，不含本修复。
+> 状态（2026-12-18）：**离线实现 + 纯 JVM 单测通过（156 项断言），随 `v0.1.5-exp.6` 发布；`/api/grant` 的真实 ADB 通道与回读链路本身尚未在车机上执行过授权**（车机本轮仅用 PC 侧 ADB 做了车控权限测试，见 CAR_CONTROL.md）。
 > 相关：接口总表 [PROTOCOL.md](PROTOCOL.md) §3.13/§3.14、底座状态 [C11Privilege.md](../C11Privilege.md)、能力表 [BASE_CAPABILITY_TABLE.md](BASE_CAPABILITY_TABLE.md)。
 
 ## 1. 这个接口做什么
@@ -117,7 +117,7 @@ GET /api/grant?pkg=<包名>&what=nl,overlay,secure&t=<当前每日 token>
 
 ## 5. 仍待上机验证（车门/上电相关的测试继续延后）
 
-1. 安装含本修复的 dev 构建（下一步版本候选 `0.1.5-exp.6`，尚未 bump/发布）。
+1. 安装含本修复的构建（`v0.1.5-exp.6` 已发布，待上机实测 `/api/grant`）。
 2. 实测 `/api/adb-tn?op=connect&t=...`：是否一次成功、是否触发车机授权弹窗、`AdbTananaevChannel.available()` 是否稳定；记录指纹与 `adb_keys` 现状。
 3. 若连接成功，调用 `/api/grant?pkg=com.c11.media&what=nl,overlay,secure&t=...`，看 `channel:"adb-tn"`、`okCount:3`、三项 `verified:true`；再用 PC `adb shell` 独立复核 `settings get secure enabled_notification_listeners`、`appops get`、`dumpsys package`（不依赖底座自己的回读）。
 4. 验证幂等（重复调用仍 `verified:true`）、单项失败不影响其他项、`pm grant` 在 targetSdk 28 上对 `WRITE_SECURE_SETTINGS` 的实际效果（若系统不支持/拒绝，应如实 `ok:false`）。

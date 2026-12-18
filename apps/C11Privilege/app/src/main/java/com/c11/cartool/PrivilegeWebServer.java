@@ -233,7 +233,7 @@ public final class PrivilegeWebServer {
                         + "\"logserver\":\"日志服务\","
                         + "\"leap-bridge\":\"跨域Binder\","
                         + "\"grant\":\"能力授权\","
-                        + "\"car\":\"固定车控目录/控制(仅GET,需token; 骨架未上机)\","
+                        + "\"car\":\"固定车控目录/控制(仅GET,需token; 6条固定Settings单键,4开2受限)\","
                         + "\"df-probe\":\"注入探测(实验)\","
                         + "\"df-run\":\"注入执行(实验)\","
                         + "\"fuse\":\"熔断状态\","
