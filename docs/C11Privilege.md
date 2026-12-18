@@ -45,13 +45,13 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 | 通用命令 | `/api/exec` | 已有；pump 较慢，仅作低频/兜底 |
 | 静默 ADB 客户端 | `/api/adb-tn`、`/api/grant` | 代码已有；开机自启/连接流程修复进行中 |
 | 更新中心 | `/api/update` | 已有 |
-| **ActiveLink v1** | `/api/link/register\|stream\|unregister\|reply\|status`、`/api/link/feed`（事件源启停/状态） | 已实现并上机验证（feed 自动启停为下版离线新增，待上机验证）；强制当前每日 token |
-| 事件输入桥 | loopback `127.0.0.1:18093`（`ActiveLinkFeedServer`） | 已实现并上机验证；`leap_link` + 351 事件表已纳入 assets 与 `LinkDaemonManager` 标准启停（下版上机验证） |
+| **ActiveLink v1** | `/api/link/register\|stream\|unregister\|reply\|status`、`/api/link/feed`（事件源启停/状态） | 已实现并上机验证（含 feed 自动启停/手动 start/stop，2026-12-18）；强制当前每日 token |
+| 事件输入桥 | loopback `127.0.0.1:18093`（`ActiveLinkFeedServer`） | 已实现并上机验证；`leap_link` + 351 事件表已纳入 assets 与 `LinkDaemonManager` 标准启停（已上机验证） |
 
 ### 3.2 当前边界与待办（如实说明）
 - 底座对命令泵（pump）的依赖仍重：冷启动约 20s（首次部署更久），异常重启后 DF 熔断需人工恢复。**方案**：常驻 vsomeip 订阅 + 事件/快照缓存，pump 只保留为启动、部署与恢复通道；当前已打通 daemon 与 loopback 事件桥，正在把启停纳入底座标准流程。
 - **数据还不完整**：351 条 SOME/IP 释义表实测收到 277/351，74 条待补；哨兵休眠时 ECU 休眠，仅约 60 个唯一事件（电池电压/电流、电机相电流、周期量等）。`motorVoltage/regenPower/powerKw` 等缺失量**不编造**，接口返回缺省/`unavailable`，后续由 351 补全、UDS 网关（`192.168.1.1:30086`，补缺）或其它来源补全。
-- **ActiveLink v1** 已定义事件/遥测/反向调用与租约管理（TTL 60s、15s 续租、提前 10s `lease_expiring`、5s 断线宽限、最多 32 客户端等）；首批语义事件见下。真实按键/离散事件完整上机验证待车机唤醒或非远程上机。事件源 `leap_link` 已资产化：首次成功注册自动后台启动（或 `/api/link/feed?op=start`），下版上机验证自动启停。
+- **ActiveLink v1** 已定义事件/遥测/反向调用与租约管理（TTL 60s、15s 续租、提前 10s `lease_expiring`、5s 断线宽限、最多 32 客户端等）；首批语义事件见下。真实按键/离散事件完整上机验证待车机唤醒或非远程上机。事件源 `leap_link` 已资产化：首次成功注册自动后台启动（或 `/api/link/feed?op=start`），**已上机验证自动启停/真实遥测**（约 20s 后台启动；哨兵休眠下仅真实电池/电流/电机相电流遥测，无 fake 数据）。
 - **安全**：目前仅 `/api/link/*` 强制校验当前每日 token；其余旧接口暂为开放模式。后续统一所有 HTTP 接口 token，并加白名单、SOME/IP 发布允许列表/风险分级、`/api/exec` 调用方校验与审计。
 - 全功能 root **不是当前路线**；现有受限提权 + 静默 ADB 通道覆盖基本需求。DVR 存储红线：不自动降级写内部存储；外置卷优先，SAF 放开给用户选择并做空间不足警示。
 

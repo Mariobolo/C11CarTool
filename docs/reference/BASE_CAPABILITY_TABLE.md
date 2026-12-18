@@ -20,7 +20,7 @@
 | 录像生命周期（读） | `GET /api/record` | 录像用量、片段列表；`?clips=N` 等 | ✅ 配合 C11Dvr；只读查询安全 |
 | 更新检查 | `GET /api/update` | GitHub/Gitee 最新 Release、四模块安装/最新版本对比 | ✅ 只检查；安装由用户确认 |
 | ActiveLink 状态 | `GET /api/link/status?t=<token>` | 活跃会话、剩余租约、订阅/回调数、队列丢弃、限额/计数 | ✅ 需当前 token |
-| ActiveLink 事件源状态 | `GET /api/link/feed?t=<token>&op=start\|stop\|status`（`start&wait=1` 同步） | 查看/启停 `leap_link` CAN 事件源（running/connected/pid/lines/lastError） | 🔧 下版离线新增：首次成功注册自动后台启动；自动启停待上机验证；当前仅 CAN 36931/36932/17424 |
+| ActiveLink 事件源状态 | `GET /api/link/feed?t=<token>&op=start\|stop\|status`（`start&wait=1` 同步） | 查看/启停 `leap_link` CAN 事件源（running/connected/pid/lines/lastError） | ✅ 已上机验证（2026-12-18）：首次成功注册自动后台启动（约20s）；显式 start/stop/重启均通过；当前仅 CAN 36931/36932/17424 |
 | SOME/IP 采样/旧缓存 | `/api/someip?what=...` | 旧采样模式输出、旧 SD 缓存等 | ⚠️ 旧路径；动态状态已改用 vsomeip `/api/state` |
 | 事件输入桥统计 | `/api/info` 的 `linkFeedPort` | 回环事件桥端口（默认 18093）；daemon 连接/事件数看日志 | 🔧 开发/调试用；不是车友读取入口 |
 
@@ -57,7 +57,7 @@
 | 内置 ADB 客户端 | `/api/adb-tn?op=connect\|disconnect\|exec...` | 连接本机 adbd 5555（shell uid=2000）后可执行 ADB shell 权限内命令（`pm grant`/`appops set`/`am`/`input`/`settings` 等） | 🔧 标准 ADB 协议客户端已有；静默开启（`wifiadb` 属性）已验证但底座自动连接/开机流程仍在完善；高影响 |
 | 自动授权 | `/api/grant?pkg=<pkg>&what=nl,overlay,secure` | 设计用于通知监听/悬浮窗/WRITE_SECURE_SETTINGS 等授权 | 🔧 代码已有；之前失败是 ADB 通道没就绪，**底座接线修复进行中**；需授权后使用 |
 | 应用更新 | `GET /api/update` + App 内更新中心 | 检查更新；下载校验；用户确认后安装 | ✅ 非静默安装；官方更新链路要求底座 debug 签名证书匹配 |
-| ActiveLink 主动接口 | `/api/link/register\|stream\|unregister\|reply\|status` + `/api/link/feed` | 应用注册后接收底座推送的 `event`/`telemetry`/`invoke`；底座可反向调用 App 注册的 handler；feed 管理 `leap_link` 事件源启停 | ✅ 接口/租约已上机验证（60s/15s/提前10s/5s宽限）；**本身不是直接车控**；强制当前 token；`leap_link` 资产化/自动启停为下版开发中，待上机验证 |
+| ActiveLink 主动接口 | `/api/link/register\|stream\|unregister\|reply\|status` + `/api/link/feed` | 应用注册后接收底座推送的 `event`/`telemetry`/`invoke`；底座可反向调用 App 注册的 handler；feed 管理 `leap_link` 事件源启停 | ✅ 接口/租约/自动启停均已上机验证（60s/15s/提前10s/5s宽限）；**本身不是直接车控**；强制当前 token |
 
 ---
 
@@ -76,7 +76,7 @@
 
 1. **空调/车窗/童锁/后备箱/车门锁/灯光/哨兵等完整车控，目前不是底座固定 API**。CarTool 已经用 Settings.Global、广播、SOME/IP、Binder、ADB 等多通道实现了大部分车控；底座迁移仍在进行中。底座目前能直接做的是上面列出的氛围灯、通用 SOME/IP 发布、方控映射、SDK 写、录像生命周期等。
 2. **方控真实按键未接**：`/api/wheel` 目前能读状态、配映射、手动 `?test=` 触发；WHEEL 4353/20737/18176 与 CAN 媒体键 45102/45103/45108 的统一订阅/去重待后续完成。上机按键抓取要等车机唤醒/非远程上机。
-3. **`/api/state` 还是慢通道**：当前动态状态仍靠 pump 一次采样（约 20s/次，首次约 40s，缓存 15s）；常驻 vsomeip 订阅/事件总线已打通并验证，但 `/api/state` 切换为常驻缓存仍在进行中。ActiveLink 的真实遥测由 `leap_link` 桥接推送；`leap_link` 已纳入 assets/`LinkDaemonManager`，首次注册自动后台启动（下版上机验证；已发布 exp.4 仍不含自动启动）。
+3. **`/api/state` 还是慢通道**：当前动态状态仍靠 pump 一次采样（约 20s/次，首次约 40s，缓存 15s）；常驻 vsomeip 订阅/事件总线已打通并验证，但 `/api/state` 切换为常驻缓存仍在进行中。ActiveLink 的真实遥测由 `leap_link` 桥接推送；`leap_link` 已纳入 assets/`LinkDaemonManager`，首次注册自动后台启动（已上机验证；已发布 exp.4 仍不含自动启动，下个版本发布时带上）。
 4. **数据不是全量**：SOME/IP 351 条表实测收到 277 条，74 条尚未补齐；哨兵休眠时 ECU 休眠，实测仅约 60 个唯一事件（电池电压/电流、后电机相电流原始值、周期量等），转向/档位/车速/故障灯等休眠时可能不发；`motorVoltage/regenPower/powerKw` 等未确认来源，不输出、不编造；后续由 351 补全/UDS 网关补缺。
 5. **安全/鉴权仍是开放模式为主**：除 `/api/link/*` 外旧 HTTP 接口暂未强制 token；白名单、SOME/IP 发布允许列表/风险分级、`/api/exec` 调用方校验都还在后续计划中。分享版请提醒车友：**仅在可信的本机环境使用，不要把 8092/ADB 暴露给不可信网络或 App**。
 6. **DVR/自动哨兵未完成**：底座与 DVR 的哨兵状态机、自动锁车进哨兵、锁车自动录像尚未实现/未验证；DVR 存储红线：不自动降级写内部存储，外置卷优先，系统识别不到时 SAF 放开给用户选择，空间过小警示。`strCarSentinelMode` 实测不是实时状态位（开启哨兵时仍可能读到 0）。

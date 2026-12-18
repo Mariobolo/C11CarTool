@@ -322,7 +322,7 @@ GET /api/adb-tn?op=connect|disconnect|exec&...
 
 消息类型：`event`（edge，如 `signal.turn`、`signal.fault.*`、`signal.gear`）、`telemetry`（continuous，`telemetry.vehicle` 按订阅 rateHz 合并出口）、`invoke`（callbacks 反向调用）、`hello`/`lease_expiring`/`lease_expired`。首批语义归一化实现见 `VehicleSignalNormalizer`（已覆盖转向/双闪、故障灯、档位原始枚举、车速/电池电压电流/回收模式/方向盘角等；P/R/N/D 映射、`motorVoltage/regenPower/powerKw` 待确认来源，不编造）。
 
-状态：规范、核心、归一化层、最小客户端已离线实现并通过单测/mock；真实 vsomeip daemon→底座事件流、WHEEL+CAN 媒体键实车抓取待上机联调（BACKLOG T-10）。
+状态：规范、核心、归一化层、最小客户端、`leap_link` 回环事件输入桥及 `LinkDaemonManager` 自动启停均已实现并上机验证（2026-12-18，含首次注册自动拉起真实遥测）；WHEEL+CAN 媒体键实车抓取、`/api/state` 常驻缓存化待后续。
 
 ---
 

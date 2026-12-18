@@ -163,7 +163,7 @@ data: {"type":"event",...}\n\n
 ```
 管理员可据此确认无僵尸注册、TTL/丢弃情况；注册/续租/注销/过期/替换均写底座审计日志（`Audit`/`PrivWeb` tag）。
 
-### 6.1 事件源管理：`/api/link/feed`（下版离线开发中，待上机验证）
+### 6.1 事件源管理：`/api/link/feed`（已上机验证，2026-12-18）
 ```
 GET  /api/link/feed?t=<token>&op=status            # 查看 leap_link 事件源状态
 GET  /api/link/feed?t=<token>&op=start[&wait=1]    # 后台启动；wait=1 则同步等待 pump 完成（约20s）
@@ -172,7 +172,7 @@ POST /api/link/feed  {"token":"...","op":"start|stop|status"}
 ```
 - 首次成功 `POST /api/link/register` 会自动调用后台启动（不阻塞注册响应；受 20s 重试冷却与 pump/fuse 限制）；新版本应用注册后，后台会部署并拉起 `assets/someip/leap_link`（CAN 36931/36932/17424 订阅 → `127.0.0.1:<linkFeedPort>`），真实遥测即可流入 ActiveLink；**不需要再手动 pump 启动**。
 - 状态响应：`{success:true,running:boolean,connected:boolean,starting:boolean,pid,feedPort,activeConnections,connections,lines,lastStartAttemptAt,lastStartedAt,lastError}`。`connected=true` 表示 native daemon 已连上底座事件桥；`running=true` 表示最近一次启动拿到 pid。
-- 实现：`com.c11.cartool.link.LinkDaemonManager`；资产：`assets/someip/leap_link`、`assets/someip/events351.txt`。自动启停为离线新增逻辑，**尚未在车机验证**（测试期手动 pump 启动的同一 `leap_link` 已上机验证可连接/推真实遥测）；上线前需上机实测自动部署/启动/重连/停止。当前仅 CAN 服务；WHEEL 多服务与去重仍在后续。
+- 实现：`com.c11.cartool.link.LinkDaemonManager`；资产：`assets/someip/leap_link`、`assets/someip/events351.txt`。**已上机验证**（2026-12-18 12:35–12:45，哨兵休眠状态）：首次注册自动部署/启动成功（约 20s 后台完成），`running=true/connected=true/pid` 正确，真实遥测持续流入；`op=start&wait=1`、`op=stop`、再次启动/停止均通过。实测发现 `/sdcard` FUSE 下 root/pump 无法删除 app/shell 归属的 pid/日志文件，已将 PID/日志改到 `/dev/leap_link.pid`、daemon 日志 `/dev/null`（正式构建），修复后复测通过。当前仅 CAN 服务；WHEEL 多服务与去重仍在后续。
 
 ## 7. 最小客户端接入（车友开发只改几行）
 
@@ -207,14 +207,14 @@ link.start();
 - 语义归一化层：[VehicleSignalNormalizer.java](../../apps/C11Privilege/app/src/main/java/com/c11/cartool/link/VehicleSignalNormalizer.java)（首批已实现：turn/hazard、gear 原始枚举、fault.* 故障灯/告警边沿、telemetry 的 speed/cruiseSpeed/energyRecoveryMode/batteryVoltage/batteryCurrent/steeringAngle/motorCurrentURaw/motorCurrentWRaw；motorVoltage/regenPower/powerKw 因来源未确认暂不输出、不编造）
 - HTTP/SSE 接入：[PrivilegeWebServer.java](../../apps/C11Privilege/app/src/main/java/com/c11/cartool/PrivilegeWebServer.java)（`/api/link/register|stream|unregister|reply|status|feed`；强制 token（仅新 link 路由；全接口 token 收口待后续安全收尾））
 - 最小客户端：[shared/C11Privilege/ActiveLinkClient.java](../../shared/C11Privilege/ActiveLinkClient.java)
-- 事件源管理（下版离线开发中，待上机验证）：[LinkDaemonManager.java](../../apps/C11Privilege/app/src/main/java/com/c11/cartool/link/LinkDaemonManager.java)；`/api/link/feed`；资产 `someip/leap_link` + `someip/events351.txt`；首次成功注册自动后台拉起 daemon；状态可查 `running/connected/pid/lines/lastError`。
+- 事件源管理（已上机验证）：[LinkDaemonManager.java](../../apps/C11Privilege/app/src/main/java/com/c11/cartool/link/LinkDaemonManager.java)；`/api/link/feed`；资产 `someip/leap_link` + `someip/events351.txt`；首次成功注册自动后台拉起 daemon；状态可查 `running/connected/pid/lines/lastError`；PID 放 `/dev/leap_link.pid`（避开 `/sdcard` FUSE 删除权限问题）。
 - 离线单测（本机 JDK17，临时测试程序）：
   - `ActiveLinkManager`：注册/hello/turn 事件/故障通配/invoke/字段过滤遥测/租约缩短版（1.5s）的 `lease_expiring`→续租→再次过期→`lease_expired`→清理/替换旧会话关闭/断线宽限清理/限额与非法输入全部通过；
   - `VehicleSignalNormalizer`：9106/9107/9108 转向/双闪组合与边沿去重、故障灯 on/off/同值不重发、档位原始值、double 物理量（车速/电压/电流/转角）与能量回收模式解码、缺失量不编造全部通过；
   - `ActiveLinkClient`：对本地 mock HTTP/SSE 服务验证注册、SSE 收 hello/invoke、自动续租全部通过；
   - `gradle --offline assembleDebug` 通过（debug APK 2,609,284 B，SHA-256 `A3A9D296…49E7D8`，仅离线构建，**尚未安装上机**）。
 
-- 当前 `leap_link` 是测试期手动 pump 启动（单 CAN 服务）；后续已离线将 `leap_link` 纳入 assets 与 `LinkDaemonManager` 标准启停（`/api/link/feed` + 首次注册自动后台启动），待下版上机验证；仍需增加 WHEEL 多服务订阅/白名单、loopback 握手鉴权，并实车抓取按键。
+- `leap_link` 已纳入 assets 与 `LinkDaemonManager` 标准启停（`/api/link/feed` + 首次注册自动后台启动），并已完成上机验证；当前仍是单 CAN 服务；仍需增加 WHEEL 多服务订阅/白名单、loopback 握手鉴权，并实车抓取按键。
 
 待上机/后续：
 - 真实 vsomeip daemon→底座本地事件通道（目标 event-driven，非高频文件轮询）与 turn/gear/speed/故障灯实际来源映射；
@@ -244,3 +244,11 @@ link.start();
 ### 9.3 上机新发现/待办
 - 哨兵休眠时 SOME/IP 事件显著减少（约 60 个唯一事件/872 条，主要是电池与周期量），**自动哨兵状态机不能只依赖 CAN 转向/档位/落锁事件**；Settings.Global 的 `strCarVehicleLock=1`、`camera_acc_sts=0`、`gear_level=2` 可作为低功耗辅助输入（`strCarSentinelMode` 实测仍为 0，不能当实时状态位）。详见工作记录/上机纪要。
 - 当前 `leap_link` 还是测试期手动 pump 启动（单 CAN 服务）；下一步把它纳入底座启停流程、增加 WHEEL 多服务订阅/白名单、loopback 握手鉴权，并实车抓取按键。
+
+### 9.4 标准启停/自动启动上机实测（2026-12-18 12:35–12:47）
+
+- 开发构建（含 LinkDaemonManager + assets someip/leap_link、events351.txt）：修复后 APK 2,655,938 B，SHA-256 A492F951A11EC52ACA1CBDF8821BCC0BBBA3FD6C785D166F6A7C674834F163E7；安装后 pid7427，/api/info linkFeedPort=18093、endpoints 含 linkFeed；错误 token → 401。车机 strCarVehicleLock=1、camera_acc_sts=0、gear_level=2、strCarSentinelMode=0 未变，未发送任何控制命令。
+- **首次注册自动后台启动**：POST /api/link/register 返回 0.37s 成功（不阻塞）；/api/link/feed?op=status 期间 starting=true；约 21s 后 unning=true, connected=true, pid=7824, activeConnections=1, lines=302, lastError=""。随后打开 SSE 4s 收到 21 帧真实遥测：最后 {"batteryVoltage":345.5,"batteryCurrent":0.4,"motorCurrentURaw":0,"motorCurrentWRaw":0}（哨兵休眠下无转向/档位/车速/故障灯真实离散事件，未编造）。
+- **显式生命周期**：/api/link/feed?op=start&wait=1 约 20.1s → running=true/connected=true/pid=7530；op=stop 约 20.1s → running=false/connected=false/pid0，设备 ps 无 leap_link；再次 start&wait=1 约 20.0s → pid=7667、connected=true、lines 持续增长；再次 stop 约 20.1s → 进程与 /dev/leap_link、/dev/leap_link.pid 已清理。测试结束最终 unning=false, connected=false, pid0，/sdcard/.c/someip/leap_link* 临时文件已清理；底座 pid7427 保持运行。
+- **实测修复的 Bug**：首版 LinkDaemonManager 把 pid/日志放在 /sdcard/.c/someip/，第二次启动时 pump/root 删除 app/shell 归属的 pid/日志遇到 FUSE Permission denied，导致 daemon 已连接但 unning=false/pid=0。已改为 PID=/dev/leap_link.pid、daemon 日志 /dev/null（/dev tmpfs root 可写可删），stop 增加 killall leap_link 兜底；修复后重启/停止复测通过。
+- 备注：本次上机安装的是开发构建（versionName 仍为 0.1.3/code4，未发布）；已发布 exp.4 不包含自动启停；下个版本发布时带上。

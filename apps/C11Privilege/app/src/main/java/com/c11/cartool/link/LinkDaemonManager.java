@@ -25,8 +25,9 @@ public final class LinkDaemonManager {
     private static final String DIR = "/sdcard/.c/someip";
     private static final String TMP = DIR + "/leap_link.bin";
     private static final String EVENTS = DIR + "/events351.txt";
-    private static final String LOG = DIR + "/leap_link_daemon.log";
-    private static final String PIDFILE = DIR + "/leap_link.pid";
+    /* PID/日志放 /dev（tmpfs，root 可写可删）；/sdcard 经 FUSE，root/pump 删除他人文件会 Permission denied */
+    private static final String LOG = "/dev/null";
+    private static final String PIDFILE = "/dev/leap_link.pid";
     private static final String BIN = "/dev/leap_link";
     private static final String ASSET_BIN = "someip/leap_link";
     private static final String ASSET_EVENTS = "someip/events351.txt";
@@ -117,7 +118,7 @@ public final class LinkDaemonManager {
                 String cmd = "mkdir -p /dev/leaplibs ; "
                         + "ln -sf /system/lib64/libc++.so /dev/leaplibs/libc++_shared.so ; "
                         + "cp " + TMP + " " + BIN + " && chmod 755 " + BIN + " ; "
-                        + "rm -f " + PIDFILE + " " + LOG + " ; "
+                        + "rm -f " + PIDFILE + " /dev/leap_link.log ; "
                         + "LD_LIBRARY_PATH=/dev/leaplibs:/system/lib64:/vendor/lib64 setsid "
                         + BIN + " " + APP_NAME + " " + LOG + " "
                         + CAN_SVC + " " + CAN_INST + " " + CAN_GROUP + " 0 " + EVENTS
@@ -131,10 +132,13 @@ public final class LinkDaemonManager {
                 if (m.find()) {
                     try { pid = Integer.parseInt(m.group(1)); } catch (Throwable ignored) { pid = 0; }
                 }
-                if (pid > 0) {
+                boolean connectedNow = isConnected();
+                if (pid > 0 || connectedNow) {
                     running = true;
                     lastStartedAt = System.currentTimeMillis();
-                    Log.i(TAG, "leap_link 已启动 pid=" + pid + " exit=" + (r == null ? -1 : r.exit)
+                    if (pid <= 0) lastError = "connected but pid missing";
+                    Log.i(TAG, "leap_link 已启动 pid=" + pid + " connected=" + connectedNow
+                            + " exit=" + (r == null ? -1 : r.exit)
                             + " out=" + limit(out, 200));
                     return true;
                 }
@@ -159,7 +163,9 @@ public final class LinkDaemonManager {
         synchronized (startLock) {
             try {
                 String cmd = "if [ -f " + PIDFILE + " ]; then kill $(cat " + PIDFILE + ") 2>/dev/null ; fi ; "
-                        + "sleep 1 ; rm -f " + BIN + " " + PIDFILE + " ; echo __LINK_STOPPED__";
+                        + "sleep 1 ; killall leap_link 2>/dev/null ; "
+                        + "rm -f " + BIN + " " + PIDFILE + " " + DIR + "/leap_link.pid " + DIR + "/leap_link_daemon.log 2>/dev/null ; "
+                        + "echo __LINK_STOPPED__";
                 Sh.Result r = Sh.run(cmd, 60000);
                 boolean ok = r != null && r.exit == 0;
                 running = false;
