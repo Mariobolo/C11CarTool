@@ -109,7 +109,7 @@ data: {"type":"event",...}\n\n
 |---|---|---|
 | `hello` | 流接入成功首帧 | `protocol, clientId, serverTime, leaseTtlMs, warnBeforeMs, renewAfterMs, expiresAt, seq` |
 | `event` | 离散信号变化（edge 订阅匹配） | `type, seq, ts, topic, value, [extra]` |
-| `telemetry` | 持续量按会话连续订阅最高 `rateHz` 合并发送 | `type, seq, ts, topic:"telemetry.vehicle", data:{...}` |
+| `telemetry` | 持续量按会话连续订阅最高 `rateHz` 合并发送（事件驱动；接入先发当前快照；仅遥测更新时发，限速末尾兜底；旧未读遥测帧被最新帧覆盖） | `type, seq, ts, topic:"telemetry.vehicle", data:{...}` |
 | `invoke` | 信号匹配注册的 callback | `type, seq, id:"inv-<seq>", ts, method, params:{topic,value,ts,[extra]}` |
 | `lease_expiring` | 距到期只剩 `warnBeforeMs`（默认 10s），仅发一次 | `type, seq, ts, remainingMs, expiresAt, renewUrl:"/api/link/register"` |
 | `lease_expired` | TTL 到期仍无续租，随后服务端关闭 SSE、注销会话 | `type, seq, ts` |
@@ -132,7 +132,11 @@ data: {"type":"event",...}\n\n
   - `signal.wheel.key`：WHEEL 4353/20737/18176 的 12 个按键原始事件；`value` 为按键名：`volume_wheel/music/speech/custom/auto_parking/mute/low_speed_warning/unlock/rear_mirror/mute_lite/screen_off/view_360`；`extra={source:"wheel",evt:4105..4131,raw:"..."}`。每次收到原始事件即发布（尚未区分按下/抬起/长按；`raw` 当前按 4B 小端或 hex 文本输出，需按键标定）。
   - `signal.media.key`：CAN 媒体键 45102/45103/45108 → `value=prev|next|pause`；`extra={source:"can_media",evt,raw}`；同样为原始事件、尚未做去重/按下语义标定。
   - **尚未完成**：WHEEL/CAN 媒体键统一 canonical 动作与短窗口去重（待实车按键抓取后定主备）；`/api/wheel` 现有映射/`?test=` 尚未消费这些真实事件；不要把上述主题当作已完成标定的最终方控动作。
-- `telemetry.vehicle`：持续量快照，建议字段：`speed`, `gear`, `motorVoltage`, `regenPower`, `powerKw`, `batteryVoltage`, `batteryCurrent`, `motorCurrentU`, `motorCurrentW`, `energyRecoveryMode`, `steeringAngle` 等；仅发**已解码且可用**字段，缺失字段不出现（客户端按 null/缺省处理），不编造。
+- `telemetry.vehicle`：持续量快照。**已实现字段**：`speed`（km/h，11166）、`cruiseSpeed`（10105）、`energyRecoveryMode`（10109）、`gear`（1110 原始枚举字符串）、`locked`（9144）、`batteryVoltage`（3130，V）、`batteryCurrent`（3131，A）、`steeringAngle`（6106）、`motorCurrentURaw`/`motorCurrentWRaw`（38129/38130 原始值）；**2026-12-18 新增**：
+  - `batteryPowerKw`：由 `3130 × 3131 / 1000` 物理派生的电池功率（kW，保留 2 位小数），仅在电压/电流任一更新时重算；**不做符号方向猜测**（原始带符号乘积：负电流时为负值；充放电/回收方向待实车唤醒标定）。不是电机功率。
+  - 电池/充电原始量（351 表已有事件，原始枚举/数值，单位/有效范围待实车标定）：`remainingRangeRaw`（301）、`chargerStatusRaw`（3102）、`batteryPreheatStateRaw`（3146）、`chargerAcInputRaw`（3154）、`chargerDcInputRaw`（3155）、`remainChargeTimeRaw`（3158）、`batterySoeRaw`（3162）、`remainingEnergyRaw`（3163）、`dcdcWorkStatusRaw`（5100）、`chargingGunLockRaw`（9135）、`obcWorkStatusRaw`（18100）、`obcCcConnectRaw`（18116）。**均为原始值/未换算**（如 SoE 可能为 %、续航可能为 km、剩余能量/时间换算与 0xFFFFFF 无效值待确认），UI/应用不要直接当标定物理量显示。
+  - **未实现/不输出**：`motorVoltage`、`motorPowerKw`、`regenPower`、`chargingPowerKw`（来源未确认，等待唤醒实测/351 扩充/UDS 只读补缺；不猜测相电流系数）。
+  - 仅发**已解码且可用**字段，缺失字段不出现（客户端按 null/缺省处理），不编造；高频字段实际更新率受源事件频率约束（BMS 可能低于 50Hz）。
 - 其他主题由底座信号注册表扩展后写入本文件；未在表的主题可先按原始已验证事件映射后加入。
 
 ### 4.3 续租 / 断开语义

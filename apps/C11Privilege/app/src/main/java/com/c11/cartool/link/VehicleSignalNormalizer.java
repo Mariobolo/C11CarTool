@@ -32,6 +32,10 @@ public final class VehicleSignalNormalizer {
     private double lastSpeed;
     private boolean steeringKnown;
     private double lastSteering;
+    private boolean batteryVoltageKnown;
+    private double lastBatteryVoltage;
+    private boolean batteryCurrentKnown;
+    private double lastBatteryCurrent;
     private final Map<String, Long> lastFault = new LinkedHashMap<>();
 
     public VehicleSignalNormalizer(ActiveLinkManager manager) {
@@ -104,11 +108,30 @@ public final class VehicleSignalNormalizer {
                 manager.updateTelemetry(single("energyRecoveryMode", u32(data)));
                 break;
             case 3130: // BMS_BATTVOLT, double physical V
-                manager.updateTelemetry(single("batteryVoltage", round(dbl(data), 2)));
+                lastBatteryVoltage = round(dbl(data), 2);
+                batteryVoltageKnown = true;
+                manager.updateTelemetry(single("batteryVoltage", lastBatteryVoltage));
+                updateDerivedBatteryPower();
                 break;
             case 3131: // BMS_BATTCURR, double physical A
-                manager.updateTelemetry(single("batteryCurrent", round(dbl(data), 3)));
+                lastBatteryCurrent = round(dbl(data), 3);
+                batteryCurrentKnown = true;
+                manager.updateTelemetry(single("batteryCurrent", lastBatteryCurrent));
+                updateDerivedBatteryPower();
                 break;
+            /* ── 电池/充电/能量相关（351 表已有事件；多数为原始枚举/原始量，单位待唤醒实测标定） ── */
+            case 301:  manager.updateTelemetry(single("remainingRangeRaw", u32(data))); break;       // ICU_REMAINRANGE
+            case 3102: manager.updateTelemetry(single("chargerStatusRaw", u32(data))); break;       // BMS_BATTCHARGERSTS
+            case 3146: manager.updateTelemetry(single("batteryPreheatStateRaw", u32(data))); break; // BMS_PREHEATINGSTATE
+            case 3154: manager.updateTelemetry(single("chargerAcInputRaw", u32(data))); break;      // BMS_CHARGERACINPUT
+            case 3155: manager.updateTelemetry(single("chargerDcInputRaw", u32(data))); break;      // BMS_CHARGERDCINPUT
+            case 3158: manager.updateTelemetry(single("remainChargeTimeRaw", u32(data))); break;    // BMS_REMAINCHARGETIME
+            case 3162: manager.updateTelemetry(single("batterySoeRaw", u32(data))); break;          // BMS_BATTSOE
+            case 3163: manager.updateTelemetry(single("remainingEnergyRaw", u32(data))); break;     // BMS_REMAINENERGY
+            case 5100: manager.updateTelemetry(single("dcdcWorkStatusRaw", u32(data))); break;      // DCDC_WORKSTS
+            case 9135: manager.updateTelemetry(single("chargingGunLockRaw", u32(data))); break;     // BCM_ACCHGLOCKSTS
+            case 18100: manager.updateTelemetry(single("obcWorkStatusRaw", u32(data))); break;      // OBC_WORKSTS
+            case 18116: manager.updateTelemetry(single("obcCcConnectRaw", u32(data))); break;       // OBC_CCCONNECTSTS
             case 6106: // EPS_STEERWHEELANGLE, double physical deg
                 steeringKnown = true;
                 lastSteering = round(dbl(data), 2);
@@ -229,6 +252,17 @@ public final class VehicleSignalNormalizer {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put(k, v);
         return m;
+    }
+
+    /**
+     * 派生电池功率（kW）= 3130 电池电压(V) × 3131 电池电流(A) / 1000。
+     * 仅做物理乘法，不猜测充放电/回收符号方向；字段名 batteryPowerKw 表示原始带符号乘积，
+     * 方向/正负语义需实车唤醒标定后再解释；更新频率上限 = 源电压/电流事件频率。
+     */
+    private void updateDerivedBatteryPower() {
+        if (!batteryVoltageKnown || !batteryCurrentKnown) return;
+        double kw = round(lastBatteryVoltage * lastBatteryCurrent / 1000.0, 2);
+        manager.updateTelemetry(single("batteryPowerKw", kw));
     }
 
     private static long u32(byte[] d) {
