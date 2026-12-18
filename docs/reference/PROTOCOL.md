@@ -1,8 +1,8 @@
 # C11Suite 接口协议规范
 
-> 版本 v1.1 · 2026-12-16（v1.0 初版 2026-12-11）
+> 版本 v1.4 · 2026-12-18（v1.0 初版 2026-12-11）
 > **本文定义所有接口的格式、鉴权、错误码。加/改 API 必读。**
-> 2026-12-16 更新：补全实际路由（state/wheel/record/vehicle/someip/grant/adb-tn）、修正 `/api/exec` 标题、补 16 日实测与熔断/自启状态。
+> 2026-12-18 更新：v1.4 增补固定车控离线 dev 骨架 `/api/car/catalog|control`（§3.17；未上机、未发布）；v1.3 为 `/api/grant` 离线重写（[GRANT.md](GRANT.md)）；v1.2 补全路由、token 收口与 ActiveLink v1；v1.1 补 12-16 实测与熔断/自启状态。
 
 ---
 
@@ -44,18 +44,18 @@
 
 ---
 
-## 二、鉴权（2026-12-18：敏感接口统一每日 token；只读接口暂开放）
+## 二、鉴权（2026-12-18：敏感接口统一每日 token；只读接口暂开放，车控例外；车控离线 dev）
 
-### 2.1 敏感/写入/执行接口强制当前每日 token；只读查询暂开放
+### 2.1 敏感/写入/执行接口强制当前每日 token；只读查询暂开放，`/api/car/*` 全强制（离线 dev）
 
 > 用户原话："我不太想用 token 来限制第三方的权限使用，
 >  毕竟几个人都是有经验的技术人员，其他人不会编程的也不会乱用"
 
 > **2026-12-18 安全收口（代码已实现，待下次上机验证发布）**：
 > - **强制当前每日 token**（`?t=<token>` 或 `X-C11-Token`；ActiveLink POST 用 JSON `token`；缺失/错误 → HTTP 401）：
->   `/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-probe`、`/api/df-run`、`/api/leap-bridge`、`/api/logserver`；
+>   `/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-probe`、`/api/df-run`、`/api/leap-bridge`、`/api/logserver`、**整个 `/api/car` 前缀（仅 2026-12-18 离线 dev 骨架，下版生效；连只读 `/api/car/catalog` 也强制，见 §3.17；exp.5 不含）**；
 >   以及带写入/动作参数的 `/api/wheel`（mode/target/key/action/clear/test）、`/api/state?light=...`、`/api/vehicle?set=...|op=...`、`/api/record` 的 dir/high/low/clean/canrecord/mark/del/force 写操作、`/api/fuse?reset=...`；`/api/link/*`（含 `/api/link/feed`）继续强制 token。
-> - **只读查询暂保持开放**：`/api/info`（token 引导入口，返回今日 token）、无 `light` 的 `/api/state`（含 `source=settings|live`）、`/api/vehicle?get=...`、纯读 `/api/record`、纯读 `/api/wheel`、`/api/update`、纯读 `/api/fuse`。白名单/调用方身份校验仍为后续计划。
+> - **只读查询暂保持开放（不含 `/api/car/*`）**：`/api/info`（token 引导入口，返回今日 token）、无 `light` 的 `/api/state`（含 `source=settings|live`）、`/api/vehicle?get=...`、纯读 `/api/record`、纯读 `/api/wheel`、`/api/update`、纯读 `/api/fuse`。`/api/car/*` 单独全强制：服务端只认原始 query 中以 `t=` 开头的段或 `X-C11-Token` 头（不做 URL 解码），由 `AuthToken.valid` 校验当前每日 token；未知 car 子路无/错 token 也先 401。核心再要求原始 query 中 `t` 为 1–128 位十六进制；token 值不进入车控响应、事件或新结构化审计。其余白名单/调用方身份校验仍为后续计划。
 > - 客户端：`shared/C11Privilege/BaseClient.java`（以及 C11Dvr `DvrBase`、C11Media `MediaBase/Shell`、C11CarTool `BaseClient` 同步版）会从 `/api/info` 自动读取并缓存当前每日 token（5 分钟，401 自动刷新重试一次）；旧硬编码 `c11debug` 已移除/不再被服务端接受。
 
 **规则**：
@@ -347,6 +347,45 @@ GET /api/adb-tn?op=connect|disconnect|exec&...
 
 状态：规范、核心、归一化层、最小客户端、`leap_link` 回环事件输入桥及 `LinkDaemonManager` 自动启停均已实现并上机验证（2026-12-18，含首次注册自动拉起真实遥测）；WHEEL+CAN 媒体键实车抓取、`/api/state` 常驻缓存化待后续。
 
+### 3.17 `/api/car/*` — 固定车控目录与受控 Settings 写入（2026-12-18 离线新增，dev）
+
+> 完整规范、六命令参数/编码/禁用原因、事件字段、权限/回读中断/异常矩阵与示例见 **[CAR_CONTROL.md](CAR_CONTROL.md)**。本节仅摘要。
+> **状态**：底座通用固定受控原语层的**离线开发骨架**。2026-12-18 纯 JVM 自测通过（`checks=3201`，fake gate），离线 dev APK 已编入新类；**未安装、未上机、未写任何真实车机 Settings/执行器、未标定、未发布**。当前已发布 `v0.1.4-exp.5` **不含**本接口；独立参考客户端 CarTool `0.4.0-ref1` **未接入，仍只读**。
+
+**边界**：底座登记 6 条固定命令、仅限固定 `Settings.Global` 单键一次写入，无旧 CarTool 的广播/SOME-IP/shell/ADB/回退多通道，无自动连锁（开关空调不改风量/温度/循环/模式）。包名仍是历史 `com.c11.cartool`（applicationId `com.c11.privilege`）；新核心在 `car/` 子包，未触碰独立仓库 `apps/C11CarTool/`。它是底座原语，**不是** CarTool 专属页面或业务示例。键名、取值范围与编码来自旧源码/历史记录，`calibration:"legacy-source"`，尚未实车标定。
+
+| 方法与路径 | 作用 | 鉴权 |
+|---|---|---|
+| `GET /api/car/catalog` | 只读返回固定命令目录、风险级别与参数契约 | 强制当前每日 token（catalog 也不例外） |
+| `GET /api/car/control?…&cmd=<id>&…` | 按目录契约执行一条；受限项一律 1203 不写 | 强制当前每日 token |
+
+- 仅 `GET`（大小写敏感）；其它方法在核心返回业务失败 `1208`。读取目录也需 token；`/api/info` 的 `endpoints.car` 有说明。
+- 服务端对 `/api/car` 与 `/api/car/*` 先鉴权：只认原始 query 中 `t=` 段或 `X-C11-Token` 头，当前每日 token 缺失/错误 → HTTP 401（`code:401`）。父层 ACL 的显式 deny 更早判定 HTTP 403；有效 token 后未知 car 子路径 → HTTP 404；均不入核心。`X-C11-Token` 头属于父层鉴权；核心对 query 中原始 `t` 只做严格十六进制词法校验并丢弃值，**token 不进响应/事件/新结构化审计**；父层另有简版摘要日志。
+- 响应：`catalog` 成功是目录根；其核心审计是独立的基础事件（含 `verified:false`，不含 `commands`）。`control` 始终返回事件 JSON。业务失败为 HTTP 200 + `success:false` + `code`/`error`，与 HTTP 401/403/404 分层。
+
+**目录（固定顺序，共 6 条；`enabledCount=4`）**
+
+| `cmd` | `title` / `risk` / `enabled` | 参数（全部必需） | 写入目标与期望值 |
+|---|---|---|---|
+| `ac.power` | 空调开关 / `comfort` / `true` | `state=on\|off` | `strCarAirSwitch`：`on→"1"`，`off→"0"` |
+| `ac.fan` | 空调风量 / `comfort` / `true` | `speed` 整数 1–7 | `strCarAirWind`：`speed` 的规范十进制串；不自动开空调、不开放旧实现的 0 |
+| `ac.temperature` | 空调温度（主驾/副驾分区） / `comfort` / `true` | `zone=driver\|passenger`、`celsius` 整数 16–32 °C | `driver→strCar1409`、`passenger→strCar1410`；期望 `celsius×2`（32–64）；只写目标分区，不自动开空调，不接受小数 |
+| `ac.circulation` | 空调循环（仅已标定项） / `comfort` / `true` | `mode=out\|in` | `strCarAirInner`：`out→"0"`（外循环），`in→"1"`（内循环）；`auto`（raw=2）未标定不开放 |
+| `ac.defrost` | 前后除霜 / `restricted` / **`false`** | 契约登记 `position=front\|rear`、`state=on\|off` | 仅登记 `strCarFrontDefrost`/`strCarRearDefrost`；涉及视野/行车安全，**仅登记不开放，当前不写** |
+| `mirror.heat` | 后视镜加热 / `restricted` / **`false`** | 契约登记 `state=on\|off` | 仅登记 `strCarMirrorHeart`；涉及视野/热管理，**仅登记不开放，当前不写** |
+
+**control 校验与执行顺序摘要**
+1. 非 `GET` →1208，不解析不写。严格 query 词法 →1200；无 `cmd` →1200。
+2. `cmd` 未登记 →1201。已登记但 `enabled:false` →**1203**（先于业务参数校验、权限、读写；纯词法错误仍先 1200）。
+3. 已开放命令：未声明 key →1202；缺必需参数、enum 非允许值、整数非规范十进制/溢出/越界均 →1202，**拒绝不裁剪**；`verified` 仅写入后回读与期望字符串严格一致，不证明物理动作。
+4. 权限：`canWrite()` false 或异常 →1204 且 `writeAttempted:false`、不读写；开始写后异常/底层返回 `false` →1204（`SecurityException`）或 1205，均 `writeOk:false`，不回读、不重试、不回退其它通道。
+5. 仅 `write()` 返回 true（`writeOk:true`）才回读最多三轮，延迟 **0/250/500 ms**；成功仅严格 `expected.equals(readback)`（`"01"`、`" 1"`、`"1\n"`、`"true"`、`null` 均不算），`verified:true`；三轮耗尽 →**1206**，`writeOk:true, verified:false`；暂停或读取被中断 →**1207** 且恢复中断标志、`verified:false`。读异常记录最后轮 `readbackError`（异常简单类名）；绝不重写/追加第四轮。未预期异常 →**1299** `内部错误，未证实成功`。
+6. 每次到达核心的调用一条结构化审计（不可变快照），失败也记；审计 sink 异常不改变响应。
+
+**业务码**（新增于既有表之后，均 `success:false`/HTTP 200，除成功的 0；与 HTTP 401/403/404 区分）：`1200` query/token/client/cmd 词法非法、`1201` 未登记命令、`1202` 参数非法、`1203` 受限命令未开放、`1204` 权限不足或被拒、`1205` 写入失败、`1206` 回读三轮未证实、`1207` 回读/等待被中断、`1208` 方法不是 GET、`1299` 未预期内部错误。
+
+**验证与未做**：纯 JVM 自测（`%TEMP%\c11d1\CarControlManagerTest.java`，不入库）覆盖目录/词法/边界/权限/异常/中断/审计等 3201 项断言通过；离线 dev APK 2,708,066 B 已含 `CarCommands`、`CarControlManager`、`CarSettingsChannel`。**未在 Android 运行时、真实 HTTP/TCP/Settings 或实车上执行**；待上机标定、权限与真实回读验证。
+
 ---
 
 ## 四、Binder 接口
@@ -391,8 +430,20 @@ GET /api/adb-tn?op=connect|disconnect|exec&...
 | 2002 | DF 执行失败 | 200/`success:false` |
 | 3001 | 熔断已触发 | 200/`success:false` |
 | 3002 | 命令执行超时 | 200/`success:false` |
+| 1200 | `/api/car/*` 离线骨架：query/token/client/cmd 词法或结构非法 | 200/`success:false` |
+| 1201 | `/api/car/control`：未登记命令 | 200/`success:false` |
+| 1202 | `/api/car/control`：参数缺失/未声明/enum/整数/范围非法（不裁剪） | 200/`success:false` |
+| 1203 | `/api/car/control`：受限命令未开放（`enabled:false`；不读写） | 200/`success:false` |
+| 1204 | `/api/car/control`：权限不足或写入抛 `SecurityException`（见 `writeAttempted`） | 200/`success:false` |
+| 1205 | `/api/car/control`：写入返回 false 或抛其它异常 | 200/`success:false` |
+| 1206 | `/api/car/control`：写入报告成功但三轮回读未严格一致 | 200/`success:false` |
+| 1207 | `/api/car/control`：回读或等待被中断，已恢复中断标志、未证实 | 200/`success:false` |
+| 1208 | `/api/car/*`：方法不是 `GET` | 200/`success:false` |
+| 1299 | `/api/car/*`：未预期内部错误，未证实成功 | 200/`success:false` |
 
 **约定**：业务失败用 HTTP 200 + `success:false`；协议错误用 HTTP 4xx。
+
+> `1200–1208`、`1299` 为 2026-12-18 `/api/car/*` 离线 dev 骨架的业务码（`code` 在 JSON 内，不改变 HTTP 状态；HTTP 401/403/404 仍由父层返回）。详见 §3.17 与 [CAR_CONTROL.md](CAR_CONTROL.md)。
 
 ---
 
@@ -416,6 +467,23 @@ curl "http://127.0.0.1:8092/api/df-run?t=c11debug&dry=1"   # 先 dry
 curl "http://127.0.0.1:8092/api/df-run?t=c11debug"          # 再实跑
 ```
 
+### 6.1 固定车控离线骨架（2026-12-18，仅格式示意；dev 未上机，勿在行车中执行）
+
+```bash
+# 先取当前每日 token（仅放 shell 变量，不写入公开文件/日志）
+TOKEN='<当前每日token>'
+BASE=http://127.0.0.1:8092
+
+# catalog 只读（仍然需要 token；返回目录根）
+curl "$BASE/api/car/catalog?t=$TOKEN"
+
+# control 请求格式示意；以下均为底座离线 dev 骨架，未经实车验证，当前勿直接执行
+curl "$BASE/api/car/control?cmd=ac.power&state=on" -H "X-C11-Token: $TOKEN"
+curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
+```
+
+返回形态与完整事件字段见 [CAR_CONTROL.md](CAR_CONTROL.md) §4–§5（目录响应 ≠ 审计基础事件；业务失败是事件 JSON）。
+
 ---
 
 ## 七、性能基准（实测）
@@ -437,3 +505,4 @@ curl "http://127.0.0.1:8092/api/df-run?t=c11debug"          # 再实跑
 | 2026-12-16 | v1.1 | 补全实际路由（state/wheel/record/vehicle/someip/grant/adb-tn）；修正 `/api/exec` "待实现"标题→✅实测成功；补 12-16 实测（exec 20s、settings 22项、fused 熔断、c11sub 对齐已修待验）；补 §3.15 熔断与自启状态 |
 | 2026-12-18 | v1.2 | 新增 §3.16 ActiveLink v1 主动接口（`/api/link/register|stream|unregister|reply|status`，强制当前 token、租约/SSE/遥测/invoke）并链接 ACTIVELINK_V1.md；补充 §2.1 token 范围与 §3.13/3.14 静默 ADB/`adb-tn` 能力纠正（详见 BACKLOG T-07/T-10/T-11） |
 | 2026-12-18 | v1.3 | §3.13 `/api/grant` 离线重写为“真实已连接 ADB + 回读校验”（新增 [GRANT.md](GRANT.md)：code 1104 不回退本地 shell、三项 verified 口径、channel 如实回报；单测 156 项通过，上机/发布待验）；§3.14 同步说明 |
+| 2026-12-18 | v1.4 | §3.17 新增 `/api/car/catalog\|control` 固定车控离线 dev 骨架（6 条：4 条舒适项按契约单键写入、2 条受限仅登记 1203；仅 `Settings.Global`、0/250/500ms 严格回读、结构化审计、业务码 1200–1208/1299；新增 [CAR_CONTROL.md](CAR_CONTROL.md)）；§2.1 明确 `/api/car/*` 全强制 token 为下版离线行为（当前 exp.5 不含），核心不记 token；纯 JVM 自测 3201 项通过、离线 dev APK 编入；未上机、未标定、未发布，CarTool 仍只读未接入 |

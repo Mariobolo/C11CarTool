@@ -2,10 +2,10 @@
 
 > 日期：2026-12-18　｜　版本口径：C11Privilege `v0.1.4-exp.5` 实验版（ActiveLink v1 + leap_link 自动启停 + `/api/state` 实时快照 + WHEEL 原始订阅）
 > 基础信息：`com.c11.privilege`，HTTP `http://127.0.0.1:8092`（仅本机回环）。  
-> 鉴权现状（2026-12-18 离线收口，下版生效；当前发布 exp.5 仍仅 `/api/link/*` 强制）：**敏感/写入/执行接口统一强制当前每日 token**（`/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-*`、`/api/leap-bridge`、`/api/logserver`、`/api/link/*`、带写入/动作参数的 `/api/wheel`、`/api/state?light`、`/api/vehicle?set|op`、`/api/record` 写操作、`/api/fuse?reset`）；只读接口与 `/api/info`（token 引导入口）暂开放；白名单/调用方校验后续。不要把 8092 暴露到外部网络。
+> 鉴权现状（2026-12-18 离线收口，下版生效；当前发布 exp.5 仍仅 `/api/link/*` 强制）：**敏感/写入/执行接口统一强制当前每日 token**（`/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-*`、`/api/leap-bridge`、`/api/logserver`、`/api/link/*`、**整个 `/api/car/*` 前缀含只读 catalog——仅离线 dev 骨架，当前未上机未发布、exp.5 不含，见 [CAR_CONTROL.md](CAR_CONTROL.md)**、带写入/动作参数的 `/api/wheel`、`/api/state?light`、`/api/vehicle?set|op`、`/api/record` 写操作、`/api/fuse?reset`）；只读接口与 `/api/info`（token 引导入口）暂开放（`/api/car/*` 除外）；白名单/调用方校验后续。不要把 8092 暴露到外部网络。
 > ACL v0（下版离线实现）：所有 `/api/*` 调用按 `(client, capability)` 自动登记；默认 `observe` 全放行仅记录，`enforce` 仅拦显式 deny（未知仍默认允许）；管理接口 `/api/acl/*` 需 token；弹窗授权正式版再做；详见 [ACL.md](ACL.md)。
 
-> 定位说明：底座是**权限 / 整车数据与事件接口层**，不是全部车控的固定 API。空调、车窗、童锁、后备箱、车门锁、哨兵等完整车控目前仍主要在 CarTool 中通过多通道实现，向底座的迁移正在进行中。
+> 定位说明：底座是**权限 / 整车数据与事件接口层**，并逐步沉淀白名单/风险分级的受控原语。**不是全部车控的固定 API**：旧多功能 CarTool 车控代码已归档，新版参考客户端 `0.4.0-ref1` 只读、未接入车控。底座 2026-12-18 新增的 `/api/car/*` 只是**离线 dev 骨架**：仅 6 条低层 `Settings.Global` 固定条目（4 条舒适项按契约尝试写入、2 条受限仅登记返回 1203），未上机、未标定、未发布、`exp.5` 不含；车窗/童锁/后备箱/车门锁/哨兵、任意 SOME/IP 写入等仍不属底座固定车控，详见 [CAR_CONTROL.md](CAR_CONTROL.md)。
 
 ---
 
@@ -59,6 +59,7 @@
 | 通用命令执行 | `/api/exec?cmd=...` | pump（leapmotor 域 uid=0）跑 toybox/shell、读写 `/sdcard`、部署/运行我们的原生程序、抓日志等；返回带 `channel`、`dangerous` 标记 | ⚠️ 约 20s/次；**不是全功能 ADB**：pump 直接执行 `pm/appops/settings put/am/input` 受 Binder 限制；高权限，必须受控使用 |
 | 内置 ADB 客户端 | `/api/adb-tn?op=connect\|disconnect\|exec...` | 连接本机 adbd 5555（shell uid=2000）后可执行 ADB shell 权限内命令（`pm grant`/`appops set`/`am`/`input`/`settings` 等） | 🔧 标准 ADB 协议客户端已有；静默开启（`wifiadb` 属性）已验证但底座自动连接/开机流程仍在完善；高影响 |
 | 自动授权 | `/api/grant?pkg=<pkg>&what=nl,overlay,secure`（需当前 token） | 通知监听/悬浮窗/WRITE_SECURE_SETTINGS：用已连接的 ADB shell 执行，并回读 settings/appops get/dumpsys package 校验 | 🔧 2026-12-18 离线修复（dev，未发布）：未连 ADB 返回 code 1104、不回退本地 shell；`ok=verified`；单测 156 项通过；**静默自授权闭环与实车验证仍待**；详见 [GRANT.md](GRANT.md) |
+| 固定车控目录（离线骨架） | `GET /api/car/catalog?t=<token>` + `GET /api/car/control?…&cmd=…`（两入口均需当前 token，仅 GET） | 只读目录返回 6 条固定命令；控制仅对 4 条 `comfort`（`ac.power`/`ac.fan`/`ac.temperature`/`ac.circulation`）按契约尝试写单个固定 `Settings.Global` 键一次，严格参数校验，0/250/500ms 最多三次回读。2 条 `restricted`（`ac.defrost`/`mirror.heat`）**仅登记** `enabled=false`，调用 1203 不读写；无多通道/回退/自动连锁 | 🔧 2026-12-18 离线 dev 骨架（**未上机、未标定、未发布；exp.5 不含；不要当作车友可直接使用的车控**）：纯 JVM fake gate 自测 3201 项通过、dev APK 编入新类。`calibration:"legacy-source"`；`verified:true` 仅表示写入后 Settings 回读与期望字符串严格相等，**不证明执行器动作/温度风量/物理生效**；审计与结构化业务码 1200–1208/1299；详见 [CAR_CONTROL.md](CAR_CONTROL.md) |
 | 应用更新 | `GET /api/update` + App 内更新中心 | 检查更新；下载校验；用户确认后安装 | ✅ 非静默安装；官方更新链路要求底座 debug 签名证书匹配 |
 | ActiveLink 主动接口 | `/api/link/register\|stream\|unregister\|reply\|status` + `/api/link/feed` | 应用注册后接收底座推送的 `event`/`telemetry`/`invoke`；底座可反向调用 App 注册的 handler；feed 管理 `leap_link` 事件源启停 | ✅ 接口/租约/自动启停均已上机验证（60s/15s/提前10s/5s宽限）；**本身不是直接车控**；强制当前 token |
 
@@ -77,12 +78,13 @@
 
 ## 四、还没做 / 容易误解的地方（请一并说明）
 
-1. **空调/车窗/童锁/后备箱/车门锁/灯光/哨兵等完整车控，目前不是底座固定 API**。CarTool 已经用 Settings.Global、广播、SOME/IP、Binder、ADB 等多通道实现了大部分车控；底座迁移仍在进行中。底座目前能直接做的是上面列出的氛围灯、通用 SOME/IP 发布、方控映射、SDK 写、录像生命周期等。
+1. **完整车控仍不是底座固定 API**：旧多功能 CarTool 的车控为 Settings.Global/广播/SOME/IP/Binder/ADB 多通道，已归档仅作历史；新版参考客户端只读。底座 **2026-12-18 仅有离线 dev 骨架** `/api/car/catalog|control`：6 条固定目录，4 条舒适项（开关、风量、分区温度、循环已标定项）只写对应单键一次、不自动连锁、无回退，2 条受限（前后除霜、后视镜加热）仅登记不开放。车窗/童锁/后备箱/车门锁/哨兵等未纳入，不能把骨架外推为“完整车控已迁移”。
 2. **方控真实按键尚无标定/去重**：`leap_link` 已同时订阅 WHEEL 4353/20737/18176（12 键）与 CAN 媒体键 45102/45103/45108，并把原始事件归一化为 ActiveLink `signal.wheel.key` / `signal.media.key`；但 `/api/wheel` 的映射/动作尚未消费这些真实事件，按下/抬起语义、canonical 动作与短窗口去重仍需实车按键抓取（非远程上机）后完成。
 3. **`/api/state` 还是慢通道**：当前动态状态仍靠 pump 一次采样（约 20s/次，首次约 40s，缓存 15s）；常驻 vsomeip 订阅/事件总线已打通并验证，但 `/api/state` 切换为常驻缓存仍在进行中。ActiveLink 的真实遥测由 `leap_link` 桥接推送；`leap_link` 已纳入 assets/`LinkDaemonManager`，首次注册自动后台启动（已上机验证；已发布 exp.4 仍不含自动启动，下个版本发布时带上）。
 4. **数据不是全量**：SOME/IP 351 条表实测收到 277 条，74 条尚未补齐；哨兵休眠时 ECU 休眠，实测仅约 60 个唯一事件（电池电压/电流、后电机相电流原始值、周期量等），转向/档位/车速/故障灯等休眠时可能不发；`motorVoltage/regenPower/powerKw` 等未确认来源，不输出、不编造；后续由 351 补全/UDS 网关补缺。
-5. **安全/鉴权（分阶段收口）**：当前发布 exp.5 仅 `/api/link/*` 强制 token；下一版已离线实现敏感/写入/执行接口强制当前每日 token（只读与 `/api/info` 暂开放）；白名单、SOME/IP 发布允许列表/风险分级、`/api/exec` 调用方身份校验仍待后续。分享版请提醒车友：**仅在可信的本机环境使用，不要把 8092/ADB 暴露给不可信网络或 App**。
+5. **安全/鉴权（分阶段收口）**：当前发布 exp.5 仅 `/api/link/*` 强制 token；下一版已离线实现敏感/写入/执行接口强制当前每日 token（只读与 `/api/info` 暂开放；离线 dev 的 `/api/car/*` **全前缀强制，catalog 也不例外**，核心新响应与结构化审计不记 token）；白名单、SOME/IP 发布允许列表/风险分级、`/api/exec` 调用方身份校验仍待后续。分享版请提醒车友：**仅在可信的本机环境使用，不要把 8092/ADB 暴露给不可信网络或 App**。
 6. **DVR/自动哨兵未完成**：底座与 DVR 的哨兵状态机、自动锁车进哨兵、锁车自动录像尚未实现/未验证；DVR 存储红线：不自动降级写内部存储，外置卷优先，系统识别不到时 SAF 放开给用户选择，空间过小警示。`strCarSentinelMode` 实测不是实时状态位（开启哨兵时仍可能读到 0）。
 7. **更新中心不是静默安装**：`/api/update` 只检查；安装需用户在 App 内确认，且自编包要匹配签名证书。
+8. **固定车控只到离线骨架**：`/api/car/*` 尚未安装实机/上机标定/发布（exp.5 不含），CarTool `0.4.0-ref1` 尚未接入仍只读；`enabled:true` 仅是可尝试写入的目录开放状态，`verified:true` 仅 Settings 严格回读一致，不等于执行器动作或安全标定；先驻车/台架/有人条件逐项验权限、回读、物理执行与故障语义，勿据自测/构建通过宣称车控可用。
 
-**一句话版**：底座目前已经能提供**只读车辆动态/静态信息、Settings 22 项、录像生命周期、更新检查、ActiveLink 主动推送（事件/遥测/反向调用）**，并直接提供**氛围灯、方控映射、SOME/IP 发布、SDK 配置/操作、受限命令执行**等受控/实验接口；完整车控固定 API、真实方控事件、常驻化 `/api/state`、全量 signal 数据与统一鉴权/白名单仍在推进中。所有测试请在驻车/台架/有人在场条件下进行，勿在行车中依赖本工具替代原车仪表与安全告警。
+**一句话版**：底座已经能提供**只读车辆动态/静态信息、Settings 22 项、录像生命周期、更新检查、ActiveLink 主动推送（事件/遥测/反向调用）**，并直接提供**氛围灯、方控映射、SOME/IP 发布、SDK 配置/操作、受限命令执行**等受控/实验接口；车控方面 2026-12-18 仅有**离线 dev 的六条固定 Settings.Global 受控原语骨架**（4 条舒适项按契约尝试、2 条受限仅登记 1203；未上机、未标定、未发布），不是完整车控已落地。真实方控事件语义、全量 signal 数据、统一鉴权/白名单等仍在推进中。所有测试请在驻车/台架/有人在场条件下进行，勿在行车中依赖本工具替代原车仪表与安全告警。

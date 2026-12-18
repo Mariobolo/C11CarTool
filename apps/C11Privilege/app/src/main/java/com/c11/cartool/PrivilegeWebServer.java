@@ -157,7 +157,17 @@ public final class PrivilegeWebServer {
             }
             // [2026-12-18 安全收口] 敏感/写入/执行接口统一强制当前每日 token；
             // 只读查询与 /api/info（token 引导）暂保持开放；白名单/调用方校验后续再加。
-            if (tokenRequired(path) && !AuthToken.valid(tk)) {
+            boolean carPath = path.equals("/api/car") || path.startsWith("/api/car/");
+            if (carPath) {
+                // 车控只认精确的 t= 段或 X-C11-Token 头，避免 client= 等参数中 "t=" 的误匹配。
+                if (!AuthToken.valid(req.carToken())) {
+                    Logger.info("Audit", apiName + " 401 unauthorized ("
+                            + (req.carToken() == null ? "no-token" : "bad-token") + ")");
+                    send(sock, 401, "{\"success\":false,\"code\":401,"
+                            + "\"error\":\"invalid token: pass current daily token as ?t=<token> (see /api/info)\"}");
+                    return;
+                }
+            } else if (tokenRequired(path) && !AuthToken.valid(tk)) {
                 Logger.info("Audit", apiName + " 401 unauthorized ("
                         + (tk == null ? "no-token" : "bad-token") + ")");
                 send(sock, 401, "{\"success\":false,\"code\":401,"
@@ -182,6 +192,13 @@ public final class PrivilegeWebServer {
                 body = handleAdbTn(path);
             } else if (path.startsWith("/api/grant")) {
                 body = handleGrant(path);
+            } else if (carPath) {
+                // [2026-12-18 固定车控骨架] 仅两个固定 GET 端点；未知子路径不进入车控核心。
+                if (!"/api/car/catalog".equals(apiName) && !"/api/car/control".equals(apiName)) {
+                    send(sock, 404, "{\"success\":false,\"error\":\"not found\"}");
+                    return;
+                }
+                body = handleCar(req, apiName);
             } else if (path.startsWith("/api/vehicle")) {
                 body = handleVehicle(path);
             } else if (path.startsWith("/api/someip")) {
@@ -216,6 +233,7 @@ public final class PrivilegeWebServer {
                         + "\"logserver\":\"日志服务\","
                         + "\"leap-bridge\":\"跨域Binder\","
                         + "\"grant\":\"能力授权\","
+                        + "\"car\":\"固定车控目录/控制(仅GET,需token; 骨架未上机)\","
                         + "\"df-probe\":\"注入探测(实验)\","
                         + "\"df-run\":\"注入执行(实验)\","
                         + "\"fuse\":\"熔断状态\","
@@ -291,6 +309,35 @@ public final class PrivilegeWebServer {
             if (c == null || c.isEmpty()) c = header("x-c11-client");
             return c;
         }
+
+        /** 车控鉴权专用：只认原始 query 中精确的 t= 段，否则回落到 X-C11-Token 头；不做 URL 解码。 */
+        String carToken() {
+            String raw = rawQueryOf(path);
+            if (!raw.isEmpty()) {
+                for (String seg : raw.split("&", -1)) {
+                    if (seg.startsWith("t=")) return seg.substring(2);
+                }
+            }
+            return header("x-c11-token");
+        }
+    }
+
+    private static String rawQueryOf(String path) {
+        int i = path == null ? -1 : path.indexOf('?');
+        return i < 0 ? "" : path.substring(i + 1);
+    }
+
+    /** 固定车控路由：只把原始 query 交给纯 Java 核心；token 不进入核心或结构化审计。 */
+    private String handleCar(HttpRequest req, String carApi) {
+        String rawQuery = rawQueryOf(req.path);
+        String client = req.clientId();
+        if ("/api/car/catalog".equals(carApi)) {
+            return com.c11.cartool.car.CarControlManager.handleCatalog(
+                    req.method, rawQuery, client, CarSettingsChannel.auditSink());
+        }
+        return com.c11.cartool.car.CarControlManager.handleControl(
+                req.method, rawQuery, client, new CarSettingsChannel(appCtx), null,
+                CarSettingsChannel.auditSink());
     }
 
     private static String readHttpLine(InputStream in) throws IOException {
@@ -355,6 +402,7 @@ public final class PrivilegeWebServer {
         String p = apiOf(path);
         if (p.startsWith("/api/exec") || p.startsWith("/api/someip")
                 || p.startsWith("/api/adb-tn") || p.startsWith("/api/grant")
+                || p.equals("/api/car") || p.startsWith("/api/car/")
                 || p.startsWith("/api/df-run") || p.startsWith("/api/df-probe")
                 || p.startsWith("/api/leap-bridge") || p.startsWith("/api/logserver")
                 || p.startsWith("/api/acl")) {
