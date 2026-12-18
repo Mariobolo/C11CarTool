@@ -28,7 +28,7 @@
 | `pubinit` | 49,368 B | `04FC8EAEBBD27165BCEA660FF801A91818F62A6509C16B317DD25939EBA2C68F` | `leap_someip_pub` 原生发布器；`/api/someip?native=1` 用 |
 | `someip/vsomeip_sub` | 57,296 B | `2FCCF209A162CDF95436D68D05919E09481C5DFE4E90D102473D62F4D6B4CB56` | **新**vsomeip 本地订阅器；`/api/state` 动态状态用 |
 | `someip/c11sub` | 2,390,640 B | `81F0BB7D7B7D12981074E149A223EA867D516E00261212EDEC5C0A731E826D95` | 旧 SOME/IP-SD/UDP 订阅器；仅旧 `/api/someip` 采样路径兼容保留 |
-| `someip/leap_link` | 59,976 B | `14EF65DB0966AAF254732C1F0BB57EF629E469D60B02451216902D158B754398` | vsomeip CAN 常驻订阅 + 本地回环事件推送 daemon（`LinkDaemonManager` 启停；首版订 CAN 36931/36932/17424；自动启停已上机验证 2026-12-18） |
+| `someip/leap_link` | 65,048 B | `7C5D0B564BE16875D2B8139F5B14549DD35BB092B8E2D3E2C003F6DCD9A15D87` | vsomeip CAN(36931/36932/17424) + WHEEL(4353/20737/18176，12 键) 常驻只读订阅 + 本地回环事件推送 daemon（`LinkDaemonManager` 启停；自动启停已上机验证 2026-12-18；WHEEL 订阅成功，真实按键事件待标定） |
 | `someip/events351.txt` | 2,027 B | `3B30444F56B7EEB24A57F7D4DF5F83C530E642CB9073487CD1F4316073C6F443` | leap_link 订阅事件列表（351 个事件 ID，逗号分隔） |
 
 校验（PowerShell）：

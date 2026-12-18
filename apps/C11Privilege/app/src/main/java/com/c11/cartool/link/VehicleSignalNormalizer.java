@@ -133,6 +133,23 @@ public final class VehicleSignalNormalizer {
             case 38130: // RMCU_PHASEW_CURRENT_SENSOR (raw uint; not yet scaled)
                 manager.updateTelemetry(single("motorCurrentWRaw", u32(data)));
                 break;
+            /* ── WHEEL 方向盘按键（4353/20737/18176，只读；原始按键事件，按下/抬起语义待实车标定） ── */
+            case 4105: wheelKey("volume_wheel", 4105, data); break;
+            case 4112: wheelKey("music", 4112, data); break;
+            case 4114: wheelKey("speech", 4114, data); break;
+            case 4115: wheelKey("custom", 4115, data); break;
+            case 4116: wheelKey("auto_parking", 4116, data); break;
+            case 4118: wheelKey("mute", 4118, data); break;
+            case 4119: wheelKey("low_speed_warning", 4119, data); break;
+            case 4120: wheelKey("unlock", 4120, data); break;
+            case 4128: wheelKey("rear_mirror", 4128, data); break;
+            case 4129: wheelKey("mute_lite", 4129, data); break;
+            case 4130: wheelKey("screen_off", 4130, data); break;
+            case 4131: wheelKey("view_360", 4131, data); break;
+            /* ── CAN 媒体键（45102/45103/45108；原始媒体按键事件，合法值待按键标定） ── */
+            case 45102: mediaKey("prev", 45102, data); break;
+            case 45103: mediaKey("next", 45103, data); break;
+            case 45108: mediaKey("pause", 45108, data); break;
             case 11108: fault("esp", data); break;       // ESP_FAILURELAMP
             case 11109: fault("abs", data); break;       // ABS_FAILURELAMP
             case 11110: fault("ebd", data); break;       // EBD_FAILURELAMP
@@ -161,6 +178,32 @@ public final class VehicleSignalNormalizer {
         else if (raw == 1) value = "on";
         else value = String.valueOf(raw);
         manager.publishSignal(key, value, extra);
+    }
+
+    /** WHEEL 原始按键事件 → signal.wheel.key（value=按键名；extra 含 evt/source/raw）。 */
+    private void wheelKey(String name, int evt, byte[] data) {
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("source", "wheel");
+        extra.put("evt", evt);
+        extra.put("raw", rawText(data));
+        manager.publishSignal("signal.wheel.key", name, extra);
+    }
+
+    /** CAN 媒体键事件 → signal.media.key（value=prev|next|pause；extra 含 evt/source/raw）。 */
+    private void mediaKey(String name, int evt, byte[] data) {
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("source", "can_media");
+        extra.put("evt", evt);
+        extra.put("raw", rawText(data));
+        manager.publishSignal("signal.media.key", name, extra);
+    }
+
+    private static String rawText(byte[] d) {
+        if (d == null) return "";
+        if (d.length == 4) return String.valueOf(u32(d));
+        StringBuilder sb = new StringBuilder(d.length * 2);
+        for (byte b : d) sb.append(String.format("%02x", b & 0xFF));
+        return sb.toString();
     }
 
     private void updateTurn() {

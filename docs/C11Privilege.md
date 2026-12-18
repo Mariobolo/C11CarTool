@@ -59,6 +59,7 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 - `signal.turn`：`left | right | hazard | off`（9106/9107/9108 推导）；`signal.hazard`：`on | off`（9108）。
 - `signal.gear`：当前输出原始枚举字符串（如 `"2"`，待实车确认 P/R/N/D 映射后冻结）。
 - `signal.fault.<name>`：故障灯/告警边沿，如 `esp/abs/ebd/avh/esci/braking/vehicle/eps` 等。
+- `signal.wheel.key`：WHEEL 4353/20737/18176 的 12 键原始事件（value=`volume_wheel/music/speech/custom/auto_parking/mute/low_speed_warning/unlock/rear_mirror/mute_lite/screen_off/view_360`；extra 带 evt/source/raw）；`signal.media.key`：CAN 媒体键 45102/45103/45108 → `prev/next/pause`；**均为原始事件，按下/抬起语义与统一去重待实车按键标定，`/api/wheel` 映射尚未消费真实事件**。
 - `telemetry.vehicle`：`speed`、`cruiseSpeed`、`energyRecoveryMode`、`batteryVoltage`、`batteryCurrent`、`steeringAngle`、`motorCurrentURaw`、`motorCurrentWRaw` 等已解码字段；未确认来源的字段不输出。
 
 ## 4. 如何使用

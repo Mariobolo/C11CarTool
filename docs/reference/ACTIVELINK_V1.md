@@ -128,7 +128,10 @@ data: {"type":"event",...}\n\n
 - `signal.gear`：当前归一化层输出**原始枚举字符串**（如 `"2"`，额外带 `extra.raw`）；P/R/N/D 映射需实车/资料确认后冻结，未确认前不猜映射。遥测 `gear` 暂同样为原始字符串。
 - `signal.fault.<name>`：故障灯/告警（如 `signal.fault.esp`、`signal.fault.avh`、`signal.fault.braking`；从 351 表已收到的事件 11108/11112/1166/1130 等归一）。
 - `signal.hazard`（可用 9108 或组合推导；与 `signal.turn` 的 `hazard` 关系在归一化层固定，避免重复触发）。
-- `signal.wheel.*`：方向盘按键语义动作（WHEEL+CAN 媒体键去重后的规范结果，如 `wheel.prev/next/playpause/volume/...`）；具体键值待实车抓取后定表。
+- **WHEEL/CAN 媒体键原始事件（2026-12-18 已接入 native 订阅，语义/去重待实车按键标定）**：
+  - `signal.wheel.key`：WHEEL 4353/20737/18176 的 12 个按键原始事件；`value` 为按键名：`volume_wheel/music/speech/custom/auto_parking/mute/low_speed_warning/unlock/rear_mirror/mute_lite/screen_off/view_360`；`extra={source:"wheel",evt:4105..4131,raw:"..."}`。每次收到原始事件即发布（尚未区分按下/抬起/长按；`raw` 当前按 4B 小端或 hex 文本输出，需按键标定）。
+  - `signal.media.key`：CAN 媒体键 45102/45103/45108 → `value=prev|next|pause`；`extra={source:"can_media",evt,raw}`；同样为原始事件、尚未做去重/按下语义标定。
+  - **尚未完成**：WHEEL/CAN 媒体键统一 canonical 动作与短窗口去重（待实车按键抓取后定主备）；`/api/wheel` 现有映射/`?test=` 尚未消费这些真实事件；不要把上述主题当作已完成标定的最终方控动作。
 - `telemetry.vehicle`：持续量快照，建议字段：`speed`, `gear`, `motorVoltage`, `regenPower`, `powerKw`, `batteryVoltage`, `batteryCurrent`, `motorCurrentU`, `motorCurrentW`, `energyRecoveryMode`, `steeringAngle` 等；仅发**已解码且可用**字段，缺失字段不出现（客户端按 null/缺省处理），不编造。
 - 其他主题由底座信号注册表扩展后写入本文件；未在表的主题可先按原始已验证事件映射后加入。
 
@@ -170,9 +173,9 @@ GET  /api/link/feed?t=<token>&op=start[&wait=1]    # 后台启动；wait=1 则�
 GET  /api/link/feed?t=<token>&op=stop              # 同步停止（约20s），清理 /dev/leap_link 与 pid
 POST /api/link/feed  {"token":"...","op":"start|stop|status"}
 ```
-- 首次成功 `POST /api/link/register` 会自动调用后台启动（不阻塞注册响应；受 20s 重试冷却与 pump/fuse 限制）；新版本应用注册后，后台会部署并拉起 `assets/someip/leap_link`（CAN 36931/36932/17424 订阅 → `127.0.0.1:<linkFeedPort>`），真实遥测即可流入 ActiveLink；**不需要再手动 pump 启动**。
+- 首次成功 `POST /api/link/register` 会自动调用后台启动（不阻塞注册响应；受 20s 重试冷却与 pump/fuse 限制）；新版本应用注册后，后台会部署并拉起 `assets/someip/leap_link`（**CAN 36931/36932/17424 + WHEEL 4353/20737/18176 12 键** 只读订阅 → `127.0.0.1:<linkFeedPort>`），真实遥测/按键原始事件即可流入 ActiveLink；**不需要再手动 pump 启动**。
 - 状态响应：`{success:true,running:boolean,connected:boolean,starting:boolean,pid,feedPort,activeConnections,connections,lines,lastStartAttemptAt,lastStartedAt,lastError}`。`connected=true` 表示 native daemon 已连上底座事件桥；`running=true` 表示最近一次启动拿到 pid。
-- 实现：`com.c11.cartool.link.LinkDaemonManager`；资产：`assets/someip/leap_link`、`assets/someip/events351.txt`。**已上机验证**（2026-12-18 12:35–12:45，哨兵休眠状态）：首次注册自动部署/启动成功（约 20s 后台完成），`running=true/connected=true/pid` 正确，真实遥测持续流入；`op=start&wait=1`、`op=stop`、再次启动/停止均通过。实测发现 `/sdcard` FUSE 下 root/pump 无法删除 app/shell 归属的 pid/日志文件，已将 PID/日志改到 `/dev/leap_link.pid`、daemon 日志 `/dev/null`（正式构建），修复后复测通过。当前仅 CAN 服务；WHEEL 多服务与去重仍在后续。
+- 实现：`com.c11.cartool.link.LinkDaemonManager`；资产：`assets/someip/leap_link`（65,048 B，含 CAN+WHEEL 订阅）、`assets/someip/events351.txt`。**已上机验证**（2026-12-18 12:35–13:10）：自动/手动启停、真实 CAN 遥测、`/api/state` 快路径均通过；WHEEL 订阅在 13:09 手动验证：日志输出 `WHEEL subscribe done svc=4353 inst=20737 grp=18176 events=12`，94 条消息窗口内无 41xx 按键事件（未按物理键），待实车按键抓取标定语义/去重。`/sdcard` FUSE 删除权限问题已通过 PID=`/dev/leap_link.pid`、日志 `/dev/null` 修复。
 
 ## 7. 最小客户端接入（车友开发只改几行）
 
@@ -259,3 +262,16 @@ link.start();
 - **完整核心字段（通过向 feed 注入合成原始事件验证快路径）**：注入 9106=1/9107=0/9108=0、1110=2、11166=0.0、6106=-2.8、9144=1 后，/api/state?source=live 显示 signals {signal.turn:left, signal.gear:2, signal.locked:on,...}、	elemetry {batteryVoltage,batteryCurrent,motorCurrentURaw,motorCurrentWRaw,gear,speed:0.0,steeringAngle:-2.8,locked:true}，字段年龄 1.0–2.8s；/api/state 约 **0.37s** 返回 {turn:"left",speed:0,gear:"2",locked:true,steeringAngle:-2.8,steeringTorque:null}；单字段 ?what= 均 0.38–0.55s；调用后 eed status 仍 unning/connected/pid8910/lines153。验证后停止 daemon 并 force-stop/start 底座（pid9063）清空内存中的合成数据；哨兵/锁车状态未变，未发车控。
 - **实测修复的冲突**：首版在 daemon 已连接时若实时字段不全，会回退 pump 启动 someip_sub 并争用同一 car_main_sub 槽位，导致 leap_link 断开。已改为：LinkDaemonManager.isActive()（connected 或 starting）为真时**绝不回退 pump**，返回部分快照+Settings兜底；仅 daemon 未运行时才走原 pump 采样。修复后复测通过。
 - 新增只读诊断 GET /api/state?source=live（signals/telemetry/fieldAgeMs/daemonActive）；正式版本发布时 planned 为下版（当前车机安装的是开发构建，versionName 仍 0.1.3/code4，未发布）。
+
+### 9.6 WHEEL 多服务订阅接入与上机验证（2026-12-18 13:05–13:12）
+
+- native leap_link 扩展为同一 car_main_sub vsomeip application 同时只读订阅：
+  - CAN 36931/36932/17424（events351.txt 的 351 个事件）；
+  - **WHEEL 4353/20737/18176 的 12 个方向盘按键事件**：4105/4112/4114/4115/4116/4118/4119/4120/4128/4129/4130/4131；仍然只 register_message_handler/subscribe，不发送任何 WHEEL/SOME/IP 控制。
+- 资产更新：ssets/someip/leap_link 65,048 B，SHA-256 7C5D0B564BE16875D2B8139F5B14549DD35BB092B8E2D3E2C003F6DCD9A15D87；开发 APK（含 WHEEL 资产）2,659,858 B，SHA-256 B0670C773E9CE9546B31717FDEAD64A6C7AD26DDA8F2B07DDD02321F3E960912；安装后底座 pid9268。
+- 上机手动 pump 启动（日志 /sdcard/.c/someip/leap_link_wheel.log，测试后已拉回本地并清理）：
+  - link connected 127.0.0.1:18093、CAN 初始化/注册完成；
+  - **WHEEL subscribe done svc=4353 inst=20737 grp=18176 events=12**（订阅流程正常、无崩溃）；
+  - 日志窗口共 94 条 [MSG]（主要是 CAN 周期量如 22100/22109/22107/9112/9113 等），**无 41xx 按键事件**（期间没有按物理方向盘键），符合预期；日志已存档 补充资料/证据_20261218_WHEEL订阅leap_link.log。
+- 归一化层新增（离线单测通过）：WHEEL 12 键 → signal.wheel.key（value=volume_wheel/music/speech/custom/auto_parking/mute/low_speed_warning/unlock/rear_mirror/mute_lite/screen_off/view_360；extra={source:"wheel",evt,raw}）；CAN 媒体键 45102/45103/45108 → signal.media.key（prev/next/pause；extra={source:"can_media",evt,raw}）；每次原始事件即发布，未区分按下/抬起，未做去重。
+- **待完成/边界**：/api/wheel 的模式/映射动作尚未消费这些真实事件（当前仍为状态/映射/?test=）；WHEEL 与 CAN 媒体键统一 canonical 动作与短窗口去重需实车按键抓取后标定（下次非远程/有人按键时）；未按任何按键，未做车控；测试 daemon 已停止并清理 /dev/leap_link_wheel_test*、sdcard 临时文件；底座 dev pid9268 保留；哨兵/锁车状态未变（lock1/acc0/gear2/strCarSentinelMode=0）。
