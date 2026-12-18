@@ -674,136 +674,39 @@ public final class PrivilegeWebServer {
      * </pre>
      */
     /**
-     * [v0.9.0] 自动授权端点 —— 功能应用无需用户手工操作即可获得所需权限。
+     * [v0.9.0 / 2026-12-18 修复] 自动授权端点 —— 通过已连接的 ADB shell(uid=2000) 执行授权并回读校验。
      *
-     * <p>用法：
      * <pre>
-     *   /api/grant?pkg=com.c11.media&what=nl,overlay,secure
+     *   /api/grant?pkg=com.c11.media&what=nl,overlay,secure&t=&lt;token&gt;
      * </pre>
-     * what（逗号分隔，省略=全部）：
+     * what（逗号分隔，省略=全部；未知项报错不再静默忽略）：
      * <ul>
-     *   <li><b>nl</b>      —— 通知监听 cmd notification allow_listener</li>
-     *   <li><b>overlay</b> —— 悬浮窗 appops set ... SYSTEM_ALERT_WINDOW allow</li>
-     *   <li><b>secure</b>  —— WRITE_SECURE_SETTINGS pm grant</li>
+     *   <li><b>nl</b>      —— 从 dumpsys package 找 NotificationListenerService 组件
+     *                          → {@code cmd notification allow_listener <comp>}
+     *                          → 回读 settings 的 enabled_notification_listeners 确认；</li>
+     *   <li><b>overlay</b> —— {@code appops set pkg SYSTEM_ALERT_WINDOW allow}
+     *                          → 回读 {@code appops get} 确认为 allow；</li>
+     *   <li><b>secure</b>  —— {@code pm grant pkg android.permission.WRITE_SECURE_SETTINGS}
+     *                          → 回读 dumpsys package 确认为 granted=true。</li>
      * </ul>
      *
-     * <p>这些命令需要 shell(uid=2000)+，local 通道做不到，
-     * 因此强制走 ADB 通道；不可用时如实返回失败，不假装成功。
+     * <p>核心逻辑在 {@link com.c11.cartool.grant.GrantManager}（纯 Java，可离线单测）：
+     * 只使用真实已连接的 ADB（tananaev / 旧 AdbClient），未连接直接返回 code=1104，
+     * <b>不再经 Sh.run(..., true) 回退到应用自身 shell，也不再拿退出码冒充授权成功</b>。
+     * 每项 {@code ok} 仅当回读确认目标状态时为 true；{@code exit} 仅作诊断。</p>
      */
     private String handleGrant(String path) {
         try {
             String pkg = param(path, "pkg");
-            if (pkg == null || pkg.isEmpty()) {
-                return "{\"success\":false,\"error\":\"缺少 pkg 参数\",\"code\":1101}";
-            }
-            if (!pkg.matches("[A-Za-z0-9_.]+")) {
-                return "{\"success\":false,\"error\":\"pkg 非法\",\"code\":1102}";
-            }
-
             String what = param(path, "what");
-            if (what == null || what.isEmpty()) what = "nl,overlay,secure";
-            boolean doNl = what.contains("nl");
-            boolean doOverlay = what.contains("overlay");
-            boolean doSecure = what.contains("secure");
-
-            StringBuilder results = new StringBuilder("[");
-            boolean first = true;
-            int okCount = 0;
-            int total = 0;
-
-            if (doNl) {
-                total++;
-                String comp = findNlService(pkg);
-                if (comp == null) {
-                    results.append(first ? "" : ",");
-                    first = false;
-                    results.append("{\"what\":\"nl\",\"ok\":false,\"err\":\"未找到 NotificationListenerService 组件\"}");
-                } else {
-                    Sh.Result r = Sh.run("cmd notification allow_listener " + comp, 15000, true);
-                    boolean ok = r.exit == 0;
-                    if (ok) okCount++;
-                    results.append(first ? "" : ",");
-                    first = false;
-                    results.append("{\"what\":\"nl\",\"ok\":").append(ok)
-                           .append(",\"comp\":\"").append(esc(comp)).append("\"")
-                           .append(",\"exit\":").append(r.exit)
-                           .append(",\"out\":\"").append(esc(r.out)).append("\"")
-                           .append(",\"err\":\"").append(esc(r.err)).append("\"}");
-                }
-            }
-
-            if (doOverlay) {
-                total++;
-                Sh.Result r = Sh.run("appops set " + pkg + " SYSTEM_ALERT_WINDOW allow", 15000, true);
-                boolean ok = r.exit == 0;
-                if (ok) okCount++;
-                results.append(first ? "" : ",");
-                first = false;
-                results.append("{\"what\":\"overlay\",\"ok\":").append(ok)
-                       .append(",\"exit\":").append(r.exit)
-                       .append(",\"err\":\"").append(esc(r.err)).append("\"}");
-            }
-
-            if (doSecure) {
-                total++;
-                Sh.Result r = Sh.run("pm grant " + pkg + " android.permission.WRITE_SECURE_SETTINGS", 15000, true);
-                boolean ok = r.exit == 0;
-                if (ok) okCount++;
-                results.append(first ? "" : ",");
-                first = false;
-                results.append("{\"what\":\"secure\",\"ok\":").append(ok)
-                       .append(",\"exit\":").append(r.exit)
-                       .append(",\"err\":\"").append(esc(r.err)).append("\"}");
-            }
-
-            results.append("]");
-            Logger.info("PrivWeb", "grant " + pkg + " ok=" + okCount + "/" + total);
-            return "{\"success\":true,\"pkg\":\"" + esc(pkg) + "\""
-                    + ",\"okCount\":" + okCount
-                    + ",\"total\":" + total
-                    + ",\"results\":" + results
-                    + ",\"channel\":\"adb-forced\"}";
+            com.c11.cartool.grant.GrantManager.Shell shell = GrantChannel.current();
+            String json = com.c11.cartool.grant.GrantManager.handle(shell, pkg, what);
+            Logger.info("PrivWeb", "grant pkg=" + pkg + " what=" + what
+                    + " adbConnected=" + (shell != null) + " -> " + json);
+            return json;
         } catch (Throwable t) {
             return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t)) + "\",\"code\":1199}";
         }
-    }
-
-    /** 查某个包里的 NotificationListenerService 组件名（pkg/类全名），失败返回 null。 */
-    private String findNlService(String pkg) {
-        try {
-            Sh.Result r = Sh.run("dumpsys package " + pkg, 10000, true);
-            if (r.exit != 0 || r.out == null) return null;
-            String[] ls = r.out.split("\n");
-            String cur = null;
-            for (String raw : ls) {
-                String line = raw.trim();
-                int at = line.indexOf(pkg + "/");
-                if (at >= 0) {
-                    String tail = line.substring(at);
-                    int sp = tail.indexOf(' ');
-                    String comp = (sp > 0) ? tail.substring(0, sp) : tail;
-                    comp = comp.replace("}", "").trim();
-                    cur = normalizeComp(pkg, comp);
-                } else if (cur != null && line.startsWith("IntentFilter")
-                        || line.contains("android.service.notification.NotificationListenerService")) {
-                    if (line.contains("android.service.notification.NotificationListenerService")) {
-                        return cur;
-                    }
-                }
-            }
-        } catch (Throwable ignored) { }
-        return null;
-    }
-
-    /** com.pkg/.Svc -> com.pkg/com.pkg.Svc */
-    private String normalizeComp(String pkg, String comp) {
-        if (comp == null) return null;
-        int slash = comp.indexOf('/');
-        if (slash < 0) return comp;
-        String p = comp.substring(0, slash);
-        String c = comp.substring(slash + 1);
-        if (c.startsWith(".")) c = p + c;
-        return p + "/" + c;
     }
 
     /**

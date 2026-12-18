@@ -58,7 +58,7 @@
 | 日志服务 | `/api/logserver?op=open\|close\|cycle` | 启停/重启 `leap_logcat`（root 日志服务） | ⚠️ 维护/调试通道 |
 | 通用命令执行 | `/api/exec?cmd=...` | pump（leapmotor 域 uid=0）跑 toybox/shell、读写 `/sdcard`、部署/运行我们的原生程序、抓日志等；返回带 `channel`、`dangerous` 标记 | ⚠️ 约 20s/次；**不是全功能 ADB**：pump 直接执行 `pm/appops/settings put/am/input` 受 Binder 限制；高权限，必须受控使用 |
 | 内置 ADB 客户端 | `/api/adb-tn?op=connect\|disconnect\|exec...` | 连接本机 adbd 5555（shell uid=2000）后可执行 ADB shell 权限内命令（`pm grant`/`appops set`/`am`/`input`/`settings` 等） | 🔧 标准 ADB 协议客户端已有；静默开启（`wifiadb` 属性）已验证但底座自动连接/开机流程仍在完善；高影响 |
-| 自动授权 | `/api/grant?pkg=<pkg>&what=nl,overlay,secure` | 设计用于通知监听/悬浮窗/WRITE_SECURE_SETTINGS 等授权 | 🔧 代码已有；之前失败是 ADB 通道没就绪，**底座接线修复进行中**；需授权后使用 |
+| 自动授权 | `/api/grant?pkg=<pkg>&what=nl,overlay,secure`（需当前 token） | 通知监听/悬浮窗/WRITE_SECURE_SETTINGS：用已连接的 ADB shell 执行，并回读 settings/appops get/dumpsys package 校验 | 🔧 2026-12-18 离线修复（dev，未发布）：未连 ADB 返回 code 1104、不回退本地 shell；`ok=verified`；单测 156 项通过；**静默自授权闭环与实车验证仍待**；详见 [GRANT.md](GRANT.md) |
 | 应用更新 | `GET /api/update` + App 内更新中心 | 检查更新；下载校验；用户确认后安装 | ✅ 非静默安装；官方更新链路要求底座 debug 签名证书匹配 |
 | ActiveLink 主动接口 | `/api/link/register\|stream\|unregister\|reply\|status` + `/api/link/feed` | 应用注册后接收底座推送的 `event`/`telemetry`/`invoke`；底座可反向调用 App 注册的 handler；feed 管理 `leap_link` 事件源启停 | ✅ 接口/租约/自动启停均已上机验证（60s/15s/提前10s/5s宽限）；**本身不是直接车控**；强制当前 token |
 

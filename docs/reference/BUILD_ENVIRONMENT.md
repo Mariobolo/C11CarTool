@@ -126,7 +126,7 @@ curl -s --max-time 45 'http://127.0.0.1:8092/api/state'          # vsomeip 动�
 | 更新中心提示签名不一致 | 自编包 debug keystore 与官方不同；见第 4 节 |
 | `/api/someip?native=1` 返回失败 | 检查 pump/fuse、app 槽位是否被占用、`/dev/pubinit` 是否部署；详见 [docs/C11Privilege.md](../C11Privilege.md) |
 | `/api/state` 首次约 40s、之后约 20s | 当前动态状态每次 refresh 走 pump 采样；缓存 15s；常驻化优化列在 ROADMAP |
-| `/api/exec?cmd=pm grant...` 无效 | pump 直接执行受 Binder 限制；应走静默 ADB 通道：pump `setprop persist.sys.leap.wifiadb 1` → ADB client 连 `127.0.0.1:5555`（shell uid=2000）再执行 `pm grant/appops/am/settings`；底座这条流程仍在完善中，详见 [docs/C11Privilege.md](../C11Privilege.md) |
+| `/api/exec?cmd=pm grant...` 无效 | pump 直接执行受 Binder 限制；应走 ADB shell（uid=2000）：pump `setprop persist.sys.leap.wifiadb 1` → ADB client 连 `127.0.0.1:5555` 并获 adb_keys 授权 → 执行 `pm grant/appops/am/settings`。`/api/grant` 已离线改为只消费真实已连接 ADB 并回读校验（未连返回 1104，不回退本地 shell），但“静默开启→自动连接→授权”闭环仍待完善/上机，详见 [GRANT.md](GRANT.md) 与 [docs/C11Privilege.md](../C11Privilege.md) |
 
 ## 7. 相关文档
 

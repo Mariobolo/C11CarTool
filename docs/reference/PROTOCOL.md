@@ -295,14 +295,21 @@ GET /api/someip?what=<采样模式>&seconds=<n>
 - 通用发送（含 1004/1005 让位/撤遮罩）：整次 ~30s，触发本身 <1s。
 - 2026-12-16：`/api/someip` 发送未在本轮上机验证（12-15 已验证）。
 
-### 3.13 `/api/grant` — 能力授权
+### 3.13 `/api/grant` — 能力授权（ADB shell 执行 + 回读校验）
 
 ```
-GET /api/grant?pkg=<pkg>&what=nl,overlay,secure
+GET /api/grant?pkg=<pkg>&what=nl,overlay,secure&t=<当前每日 token>
 ```
-**2026-12-16 实测**：走 `adb-forced` 通道失败（`okCount:0/3`，adb 通道 available=false）——与当前无 ADB 授权一致。需 root/ADB 可用时才有意义。
 
-> **2026-12-18 纠正**：静默 ADB 能力本身已验证（pump 可 `setprop persist.sys.leap.wifiadb 1` 打开 adbd 5555；当前车机 `wifiadb=1`、`adbd` shell 运行）。上述失败是当时底座 ADB 通道尚未就绪/连接成功，不是“无权限/不可实现”；底座需把“开属性→ADB connect→`pm grant/appops`”流程串稳（BACKLOG T-11）。
+**2026-12-16 实测（旧实现）**：走 `adb-forced` 通道失败（`okCount:0/3`，adb 通道 available=false）——与当前无 ADB 授权一致。
+
+> **2026-12-18 能力纠正**：静默 ADB 能力本身已验证（pump 可 `setprop persist.sys.leap.wifiadb 1` 打开 adbd 5555；当前车机 `wifiadb=1`、`adbd` shell 运行）。上述失败是当时底座 ADB 通道尚未就绪/连接成功，不是“无权限/不可实现”；底座需把“开属性→ADB connect→`pm grant/appops`”流程串稳（BACKLOG T-11）。
+
+> **2026-12-18 离线修复（dev，待上机验证；详见 [GRANT.md](GRANT.md)）**：
+> - `handleGrant` 改为调用纯 Java `grant.GrantManager` + `GrantChannel` 适配器；**只使用真实已连接的 ADB**（优先 `/api/adb-tn` 的 Tananaev 会话，其次旧 `AdbClient`）。未连接返回 `success:false, code:1104, channel:"none", okCount:0`，**不再经 `Sh.run(..., true)` 回退到应用自身 shell**，也不再固定回报 `"channel":"adb-forced"`。
+> - 每项执行后**回读校验**，`ok = verified`：`nl` 查 `settings get secure enabled_notification_listeners` 含目标组件；`overlay` 查 `appops get pkg SYSTEM_ALERT_WINDOW` 为 `allow`；`secure` 查 `dumpsys package pkg` 中 `WRITE_SECURE_SETTINGS: granted=true`。`exit/out/err` 仅作诊断；Tananaev `shell:` 无真实退出码，不再以 `exit==0` 判成功。
+> - 顶层 `channel` 为实际通道（`adb-tn`/`adb`/`none`）；新增 `allVerified`；`nl` 仍带 `comp` + `readback`，`overlay` 增 `mode`/`readback`，`secure` 增 `granted`（`true/false/null` 未证实）。`what` 未知项返回 `code:1103`（不再静默忽略）；`pkg` 拒绝首尾点/连续点。
+> - **前提**：`/api/grant` 不自行开 `wifiadb`、不自动连接/不弹授权框；需先 `/api/adb-tn?op=connect&t=...` 成功或旧客户端已连接。“wifiadb→自动 connect→grant”的静默闭环仍待上机与后续实现；离线单测 156 项通过、dev 构建通过，未在车机写入任何授权。
 
 ### 3.14 `/api/adb-tn` — 内置 ADB 通道（实验）
 
@@ -311,7 +318,7 @@ GET /api/adb-tn?op=connect|disconnect|exec&...
 ```
 非主力通道；2026-12-16 `/api/info` 显示 `adb available=false`。
 
-> **2026-12-18 纠正**：`adb-tn` 是标准 ADB 协议客户端通道；连接 `127.0.0.1:5555` 后以 shell uid=2000 执行命令（`pm grant/appops set/settings/am/input` 等）。静默开启与开机自启接入、连接缓存/修复 `/api/grant` 见 BACKLOG T-11；不要再把 pump 直接执行的 Binder 限制误称“无 ADB 权限”。副屏 `Presentation`/固定副屏应用为系统原生能力，`am start --display` 走 ADB shell 可用。
+> **2026-12-18 纠正**：`adb-tn` 是标准 ADB 协议客户端通道；连接 `127.0.0.1:5555` 后以 shell uid=2000 执行命令（`pm grant/appops set/settings/am/input` 等）。静默开启与开机自启接入见 BACKLOG T-11；`/api/grant` 已改为优先消费本通道并回读校验（§3.13、[GRANT.md](GRANT.md)；离线完成，上机待验）。不要再把 pump 直接执行的 Binder 限制误称“无 ADB 权限”。副屏 `Presentation`/固定副屏应用为系统原生能力，`am start --display` 走 ADB shell 可用。
 
 ### 3.15 熔断与自启状态（重要，2026-12-16 实测）
 
@@ -429,3 +436,4 @@ curl "http://127.0.0.1:8092/api/df-run?t=c11debug"          # 再实跑
 | 2026-12-11 | v1.0 | 初版：通用约定、鉴权、六个 API、Binder 接口、错误码 |
 | 2026-12-16 | v1.1 | 补全实际路由（state/wheel/record/vehicle/someip/grant/adb-tn）；修正 `/api/exec` "待实现"标题→✅实测成功；补 12-16 实测（exec 20s、settings 22项、fused 熔断、c11sub 对齐已修待验）；补 §3.15 熔断与自启状态 |
 | 2026-12-18 | v1.2 | 新增 §3.16 ActiveLink v1 主动接口（`/api/link/register|stream|unregister|reply|status`，强制当前 token、租约/SSE/遥测/invoke）并链接 ACTIVELINK_V1.md；补充 §2.1 token 范围与 §3.13/3.14 静默 ADB/`adb-tn` 能力纠正（详见 BACKLOG T-07/T-10/T-11） |
+| 2026-12-18 | v1.3 | §3.13 `/api/grant` 离线重写为“真实已连接 ADB + 回读校验”（新增 [GRANT.md](GRANT.md)：code 1104 不回退本地 shell、三项 verified 口径、channel 如实回报；单测 156 项通过，上机/发布待验）；§3.14 同步说明 |

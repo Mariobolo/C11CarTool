@@ -44,7 +44,8 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 | 方控映射 | `/api/wheel`（12 键/模式/映射/`?test=`） | 接口已有；真实 WHEEL 事件源待接入 |
 | 录像生命周期 | `/api/record` | 已有（水位/清理/标记/目录） |
 | 通用命令 | `/api/exec` | 已有；pump 较慢，仅作低频/兜底 |
-| 静默 ADB 客户端 | `/api/adb-tn`、`/api/grant` | 代码已有；开机自启/连接流程修复进行中 |
+| 内置 ADB 客户端 | `/api/adb-tn` | 标准 ADB 协议客户端已有（Tananaev）；连接需 adbd 监听且公钥获授权；开机自启/自动连接流程仍待完善 |
+| 能力授权 | `/api/grant` | **2026-12-18 离线修复（dev，待上机验证）**：只走真实已连接的 ADB（优先 `/api/adb-tn`，其次旧客户端），未连接返回 `code:1104`、绝不回退应用自身 shell；`nl/overlay/secure` 执行后分别回读 `settings`/`appops get`/`dumpsys package`，`ok=verified`，不再以退出码判成功；详见 [reference/GRANT.md](reference/GRANT.md) |
 | 更新中心 | `/api/update` | 已有 |
 | **ActiveLink v1** | `/api/link/register\|stream\|unregister\|reply\|status`、`/api/link/feed`（事件源启停/状态） | 已实现并上机验证（含 feed 自动启停/手动 start/stop，2026-12-18）；强制当前每日 token |
 | 事件输入桥 | loopback `127.0.0.1:18093`（`ActiveLinkFeedServer`） | 已实现并上机验证；`leap_link` + 351 事件表已纳入 assets 与 `LinkDaemonManager` 标准启停（已上机验证） |
@@ -55,6 +56,7 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 - **ActiveLink v1** 已定义事件/遥测/反向调用与租约管理（TTL 60s、15s 续租、提前 10s `lease_expiring`、5s 断线宽限、最多 32 客户端等）；首批语义事件见下。真实按键/离散事件完整上机验证待车机唤醒或非远程上机。事件源 `leap_link` 已资产化：首次成功注册自动后台启动（或 `/api/link/feed?op=start`），**已上机验证自动启停/真实遥测**（约 20s 后台启动；哨兵休眠下仅真实电池/电流/电机相电流遥测，无 fake 数据）。
 - **安全（2026-12-18 离线收口，待下次上机验证发布）**：敏感/写入/执行接口统一强制当前每日 token（`/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-*`、`/api/leap-bridge`、`/api/logserver`、`/api/link/*`，以及带写入/动作参数的 `/api/wheel`、`/api/state?light`、`/api/vehicle?set|op`、`/api/record` 写操作、`/api/fuse?reset`）；只读接口与 `/api/info`（token 引导入口）暂保持开放。客户端 `BaseClient`/`DvrBase`/`MediaBase`/`Shell`/CarTool `BaseClient` 已改为自动从 `/api/info` 取并缓存每日 token（401 自动刷新重试）。白名单/调用方身份校验、SOME/IP 发布允许列表/风险分级仍为后续。
 - **ACL v0（离线实现，下版生效）**：所有 `/api/*` 调用按调用方（`X-C11-Client`/`?client=`/ActiveLink appId，无法识别为 unknown）与接口自动登记到 `acl.json`；默认 `observe` 全放行仅记录，`enforce` 只执行显式 deny，未知仍默认允许（不做默认拒绝）；管理接口 `/api/acl/status|list|set|remove|mode|clear` 需 token，最多 512 条自动淘汰最旧 observed；详见 [reference/ACL.md](reference/ACL.md)。后续正式版再做 Root 管理器式首次使用弹窗（人工点击、允许/拒绝一次 + 不显眼始终允许/始终拒绝）与白名单默认拒绝。
+- **ADB 授权链路（2026-12-18 离线修复，待上机验证发布）**：`/api/grant` 重写为真实 ADB shell 执行 + 回读校验，未连接时如实返回 `code:1104` 且不执行命令；离线单测 156 项通过、开发包构建通过，**未在车机上执行任何授权**。`/api/grant` 本身不设置 `wifiadb`、不自动连接 ADB；静默开启属性→自动连接 adbd→申请公钥授权→grant 的全自动闭环仍未打通，待实车验证（详见 [reference/GRANT.md](reference/GRANT.md)）。
 - 全功能 root **不是当前路线**；现有受限提权 + 静默 ADB 通道覆盖基本需求。DVR 存储红线：不自动降级写内部存储；外置卷优先，SAF 放开给用户选择并做空间不足警示。
 
 ### 3.3 ActiveLink 首批语义主题
