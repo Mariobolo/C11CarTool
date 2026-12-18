@@ -6,9 +6,11 @@ import com.c11.cartool.link.ActiveLinkFeedServer;
 import com.c11.cartool.link.VehicleSignalNormalizer;
 import com.c11.cartool.link.LinkDaemonManager;
 import com.c11.cartool.link.MiniJson;
+import com.c11.cartool.acl.AclManager;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -54,9 +56,14 @@ public final class PrivilegeWebServer {
     private final Thread serverThread;
     private final AtomicBoolean running = new AtomicBoolean(true);
     private ActiveLinkFeedServer feedServer;
+    private final AclManager acl;
 
     public PrivilegeWebServer(android.content.Context ctx) throws Exception {
         this.appCtx = ctx;
+        AclManager am;
+        try { am = AclManager.getInstance(new File(appCtx.getFilesDir(), "acl.json")); }
+        catch (Throwable t) { am = AclManager.getInstance(null); }
+        this.acl = am;
         ServerSocket ss = null;
         Exception last = null;
         // 8092 被占用时小幅递增（但优先用规划端口）
@@ -118,6 +125,27 @@ public final class PrivilegeWebServer {
             AuthToken.verify(tk);   // 内部只记日志，始终放行
             long reqStart = System.currentTimeMillis();
             String apiName = apiOf(path);
+            // [2026-12-18 ACL v0] 记录所有 /api 调用（默认全放行；列表用于后续白名单/授权弹窗）。
+            if (path.startsWith("/api/")) {
+                String aclClient = req.clientId();
+                if ((aclClient == null || aclClient.isEmpty())
+                        && path.startsWith("/api/link/register") && req.body != null) {
+                    try {
+                        Object v = MiniJson.parseObject(req.body).get("appId");
+                        if (v != null) aclClient = String.valueOf(v);
+                    } catch (Throwable ignored) { }
+                }
+                if (aclClient == null || aclClient.isEmpty()) aclClient = "unknown";
+                boolean aclOk = true;
+                try { aclOk = acl.recordAndAllow(aclClient, apiName, AuthToken.valid(tk)); }
+                catch (Throwable ignored) { }
+                if (!aclOk) {
+                    Logger.info("Audit", apiName + " 403 acl-denied client=" + aclClient);
+                    send(sock, 403, "{\"success\":false,\"code\":403,\"error\":\"denied by ACL\","
+                            + "\"client\":\"" + esc(aclClient) + "\",\"capability\":\"" + esc(apiName) + "\"}");
+                    return;
+                }
+            }
             // [ActiveLink v1] 主动接口：流式 SSE / 注册管理 / 状态
             if (path.startsWith("/api/link/stream")) {
                 handleLinkStream(sock, req);
@@ -167,6 +195,9 @@ public final class PrivilegeWebServer {
             } else if (path.startsWith("/api/update")) {
                 // [2026-12-17 更新中心 v1] 同步查询 GitHub+Gitee 最新 Release 与已安装模块状态
                 body = com.c11.cartool.update.UpdateManager.check(appCtx).toString();
+            } else if (path.startsWith("/api/acl")) {
+                // [2026-12-18 ACL v0] 调用方/能力观察列表（默认全放行；管理接口需 token）
+                body = handleAcl(req);
             } else if (path.startsWith("/api/info")) {
                 body = "{\"success\":true,\"app\":\"C11Privilege\",\"pid\":"
                         + android.os.Process.myPid() + ",\"port\":"
@@ -191,6 +222,7 @@ public final class PrivilegeWebServer {
                         + "\"adb-tn\":\"ADB客户端(实验)\","
                         + "\"link\":\"ActiveLink主动接口(注册/SSE/租约)\","
                         + "\"linkFeed\":\"ActiveLink事件源(leap_link)启停/状态\","
+                        + "\"acl\":\"调用方能力观察/允许列表(observe/enforce)\","
                         + "\"update\":\"检查更新(GitHub+Gitee)\"}"
                         + "}";
             } else {
@@ -252,6 +284,12 @@ public final class PrivilegeWebServer {
             String t = param(path, "t");
             if (t == null || t.isEmpty()) t = header("x-c11-token");
             return t;
+        }
+
+        String clientId() {
+            String c = param(path, "client");
+            if (c == null || c.isEmpty()) c = header("x-c11-client");
+            return c;
         }
     }
 
@@ -318,7 +356,8 @@ public final class PrivilegeWebServer {
         if (p.startsWith("/api/exec") || p.startsWith("/api/someip")
                 || p.startsWith("/api/adb-tn") || p.startsWith("/api/grant")
                 || p.startsWith("/api/df-run") || p.startsWith("/api/df-probe")
-                || p.startsWith("/api/leap-bridge") || p.startsWith("/api/logserver")) {
+                || p.startsWith("/api/leap-bridge") || p.startsWith("/api/logserver")
+                || p.startsWith("/api/acl")) {
             return true;
         }
         if (p.startsWith("/api/wheel")) {
@@ -350,6 +389,58 @@ public final class PrivilegeWebServer {
 
     private static String linkError(int code, String error) {
         return "{\"success\":false,\"code\":" + code + ",\"error\":\"" + esc(error) + "\"}";
+    }
+
+    private static String pick(Map<String, Object> o, String key, String fallback) {
+        if (o != null && o.get(key) != null) return String.valueOf(o.get(key));
+        return fallback;
+    }
+
+    /**
+     * ACL v0：调用方能力观察/可配置允许列表。
+     * GET/POST /api/acl/status | list | set(client,capability,state) | remove | mode(value|mode) | clear(observed=1)
+     * 管理接口必须带当前每日 token；默认 observe（全放行仅记录），enforce 只执行显式 deny，未知仍默认允许。
+     */
+    private String handleAcl(HttpRequest req) {
+        try {
+            String p = apiOf(req.path);
+            Map<String, Object> body = null;
+            if ("POST".equalsIgnoreCase(req.method) && req.body != null && !req.body.isEmpty()) {
+                try { body = MiniJson.parseObject(req.body); }
+                catch (Throwable t) { return linkError(400, "invalid json"); }
+            }
+            String client = pick(body, "client", paramDecoded(req.path, "client"));
+            String cap = pick(body, "capability", paramDecoded(req.path, "capability"));
+            String state = pick(body, "state", paramDecoded(req.path, "state"));
+            String value = pick(body, "value", paramDecoded(req.path, "value"));
+            String mode = pick(body, "mode", paramDecoded(req.path, "mode"));
+            if (p.equals("/api/acl/status")) return acl.statusJson();
+            if (p.equals("/api/acl/list")) return acl.listJson();
+            if (p.equals("/api/acl/set")) {
+                if (client == null || cap == null || state == null) {
+                    return linkError(400, "client, capability, state required");
+                }
+                return acl.setEntry(client, cap, state);
+            }
+            if (p.equals("/api/acl/remove")) {
+                if (client == null || cap == null) return linkError(400, "client, capability required");
+                return acl.removeEntry(client, cap);
+            }
+            if (p.equals("/api/acl/mode")) {
+                String m = value != null ? value : mode;
+                if (m == null) return linkError(400, "mode or value required");
+                return acl.setMode(m);
+            }
+            if (p.equals("/api/acl/clear")) {
+                if ("1".equals(param(req.path, "observed")) || "observed".equals(value)) {
+                    return acl.clearObserved();
+                }
+                return linkError(400, "observed=1 required");
+            }
+            return linkError(404, "unknown acl api");
+        } catch (Throwable t) {
+            return linkError(500, String.valueOf(t));
+        }
     }
 
     private void handleActiveLink(Socket sock, HttpRequest req) {

@@ -160,6 +160,7 @@ public final class Shell {
 
             String req = "GET " + path + " HTTP/1.0\r\n"
                     + "Host: 127.0.0.1\r\n"
+                    + "X-C11-Client: com.c11.media\r\n"
                     + "Connection: close\r\n\r\n";
             sock.getOutputStream().write(req.getBytes("UTF-8"));
             sock.getOutputStream().flush();

@@ -54,6 +54,7 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 - **数据还不完整**：351 条 SOME/IP 释义表实测收到 277/351，74 条待补；哨兵休眠时 ECU 休眠，仅约 60 个唯一事件（电池电压/电流、电机相电流、周期量等）。`motorVoltage/regenPower/powerKw` 等缺失量**不编造**，接口返回缺省/`unavailable`，后续由 351 补全、UDS 网关（`192.168.1.1:30086`，补缺）或其它来源补全。
 - **ActiveLink v1** 已定义事件/遥测/反向调用与租约管理（TTL 60s、15s 续租、提前 10s `lease_expiring`、5s 断线宽限、最多 32 客户端等）；首批语义事件见下。真实按键/离散事件完整上机验证待车机唤醒或非远程上机。事件源 `leap_link` 已资产化：首次成功注册自动后台启动（或 `/api/link/feed?op=start`），**已上机验证自动启停/真实遥测**（约 20s 后台启动；哨兵休眠下仅真实电池/电流/电机相电流遥测，无 fake 数据）。
 - **安全（2026-12-18 离线收口，待下次上机验证发布）**：敏感/写入/执行接口统一强制当前每日 token（`/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-*`、`/api/leap-bridge`、`/api/logserver`、`/api/link/*`，以及带写入/动作参数的 `/api/wheel`、`/api/state?light`、`/api/vehicle?set|op`、`/api/record` 写操作、`/api/fuse?reset`）；只读接口与 `/api/info`（token 引导入口）暂保持开放。客户端 `BaseClient`/`DvrBase`/`MediaBase`/`Shell`/CarTool `BaseClient` 已改为自动从 `/api/info` 取并缓存每日 token（401 自动刷新重试）。白名单/调用方身份校验、SOME/IP 发布允许列表/风险分级仍为后续。
+- **ACL v0（离线实现，下版生效）**：所有 `/api/*` 调用按调用方（`X-C11-Client`/`?client=`/ActiveLink appId，无法识别为 unknown）与接口自动登记到 `acl.json`；默认 `observe` 全放行仅记录，`enforce` 只执行显式 deny，未知仍默认允许（不做默认拒绝）；管理接口 `/api/acl/status|list|set|remove|mode|clear` 需 token，最多 512 条自动淘汰最旧 observed；详见 [reference/ACL.md](reference/ACL.md)。后续正式版再做 Root 管理器式首次使用弹窗（人工点击、允许/拒绝一次 + 不显眼始终允许/始终拒绝）与白名单默认拒绝。
 - 全功能 root **不是当前路线**；现有受限提权 + 静默 ADB 通道覆盖基本需求。DVR 存储红线：不自动降级写内部存储；外置卷优先，SAF 放开给用户选择并做空间不足警示。
 
 ### 3.3 ActiveLink 首批语义主题

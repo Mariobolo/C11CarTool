@@ -3,6 +3,7 @@
 > 日期：2026-12-18　｜　版本口径：C11Privilege `v0.1.4-exp.5` 实验版（ActiveLink v1 + leap_link 自动启停 + `/api/state` 实时快照 + WHEEL 原始订阅）
 > 基础信息：`com.c11.privilege`，HTTP `http://127.0.0.1:8092`（仅本机回环）。  
 > 鉴权现状（2026-12-18 离线收口，下版生效；当前发布 exp.5 仍仅 `/api/link/*` 强制）：**敏感/写入/执行接口统一强制当前每日 token**（`/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-*`、`/api/leap-bridge`、`/api/logserver`、`/api/link/*`、带写入/动作参数的 `/api/wheel`、`/api/state?light`、`/api/vehicle?set|op`、`/api/record` 写操作、`/api/fuse?reset`）；只读接口与 `/api/info`（token 引导入口）暂开放；白名单/调用方校验后续。不要把 8092 暴露到外部网络。
+> ACL v0（下版离线实现）：所有 `/api/*` 调用按 `(client, capability)` 自动登记；默认 `observe` 全放行仅记录，`enforce` 仅拦显式 deny（未知仍默认允许）；管理接口 `/api/acl/*` 需 token；弹窗授权正式版再做；详见 [ACL.md](ACL.md)。
 
 > 定位说明：底座是**权限 / 整车数据与事件接口层**，不是全部车控的固定 API。空调、车窗、童锁、后备箱、车门锁、哨兵等完整车控目前仍主要在 CarTool 中通过多通道实现，向底座的迁移正在进行中。
 
@@ -22,6 +23,7 @@
 | 更新检查 | `GET /api/update` | GitHub/Gitee 最新 Release、四模块安装/最新版本对比 | ✅ 只检查；安装由用户确认 |
 | ActiveLink 状态 | `GET /api/link/status?t=<token>` | 活跃会话、剩余租约、订阅/回调数、队列丢弃、限额/计数 | ✅ 需当前 token |
 | ActiveLink 事件源状态 | `GET /api/link/feed?t=<token>&op=start\|stop\|status`（`start&wait=1` 同步） | 查看/启停 `leap_link` 事件源（CAN+WHEEL 只读订阅；running/connected/pid/lines/lastError） | ✅ 已上机验证（2026-12-18）：自动/手动 start/stop/重启均通过；当前订阅 CAN 36931/36932/17424 与 WHEEL 4353/20737/18176（12 键原始事件）；WHEEL 订阅成功、真实按键/语义待标定 |
+| ACL 观察/允许列表 | `GET /api/acl/status\|list`、`POST /api/acl/set\|remove\|mode\|clear`（均需 token） | 查看所有调用过的 `(client, capability)` 及计数；配置 allow/deny/observed；切换 observe/enforce | 🔧 下版离线新增（默认 observe 全放行仅记录；enforce 仅拦显式 deny，未知默认允许）；弹窗授权正式版再做；详见 [ACL.md](ACL.md) |
 | SOME/IP 采样/旧缓存 | `/api/someip?what=...` | 旧采样模式输出、旧 SD 缓存等 | ⚠️ 旧路径；动态状态已改用 vsomeip `/api/state` |
 | 事件输入桥统计 | `/api/info` 的 `linkFeedPort` | 回环事件桥端口（默认 18093）；daemon 连接/事件数看日志 | 🔧 开发/调试用；不是车友读取入口 |
 

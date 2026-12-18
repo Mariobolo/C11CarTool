@@ -34,6 +34,12 @@ public final class BaseClient {
     /** 当前每日 token 缓存（从开放引导接口 /api/info 获取；敏感接口必须携带） */
     private static volatile String sToken;
     private static volatile long sTokenAt;
+    /** 调用方标识（X-C11-Client；用于底座 ACL 观察/允许列表；默认 generic） */
+    private static volatile String sClientId = "c11-shared-client";
+
+    public static void setClientId(String id) {
+        if (id != null && !id.trim().isEmpty()) sClientId = id.trim();
+    }
 
     /** 常用超时 */
     public static final long T_QUICK   = 1_500;    // 状态探测
@@ -372,6 +378,7 @@ public final class BaseClient {
             c.setConnectTimeout((int) Math.min(3000, timeoutMs));
             c.setReadTimeout((int) timeoutMs);
             c.setUseCaches(false);
+            c.setRequestProperty("X-C11-Client", sClientId);
             int code = c.getResponseCode();
             res.code = code;
             if (code != 200) return res;

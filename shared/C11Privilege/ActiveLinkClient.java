@@ -207,6 +207,7 @@ public final class ActiveLinkClient {
                 conn.setConnectTimeout(5000);
                 conn.setReadTimeout(0);
                 conn.setRequestProperty("Accept", "text/event-stream");
+                conn.setRequestProperty("X-C11-Client", appId);
                 int code = conn.getResponseCode();
                 if (code != 200) {
                     if (code == 404 || code == 401) {
@@ -249,6 +250,7 @@ public final class ActiveLinkClient {
             c.setRequestMethod("POST");
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            c.setRequestProperty("X-C11-Client", appId);
             byte[] b = body.getBytes(StandardCharsets.UTF_8);
             c.setFixedLengthStreamingMode(b.length);
             try (OutputStream os = c.getOutputStream()) { os.write(b); os.flush(); }

@@ -28,6 +28,7 @@ import java.net.URLEncoder;
 public final class MediaBase {
 
     public static final String BASE = "http://127.0.0.1:8092";
+    private static final String CLIENT_ID = "com.c11.media";
 
     // ══════════════════════════════════════════════════════
     // 健康检查
@@ -209,6 +210,7 @@ public final class MediaBase {
             c.setConnectTimeout((int) Math.min(3000, timeoutMs));
             c.setReadTimeout((int) timeoutMs);
             c.setUseCaches(false);
+            c.setRequestProperty("X-C11-Client", CLIENT_ID);
             int code = c.getResponseCode();
             res.code = code;
             if (code != 200) return res;

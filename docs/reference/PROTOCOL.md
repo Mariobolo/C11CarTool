@@ -73,6 +73,8 @@
 5. 真正风险是 DF 页缓存写 —— 已有熔断 + 需人工确认
 
 > **仍待完成**：白名单/申请方身份校验（当前只靠每日 token，且 `/api/info` 开放可读）、SOME/IP 发布允许列表/风险分级、`/api/exec` 调用方限制、`/api/grant`/ADB 通道修复与高影响授权确认。不要把 8092 暴露到外部网络。
+>
+> **ACL v0（同批离线实现，下版生效）**：所有 `/api/*` 调用按 `(client, capability)` 自动记录到可配置允许列表（默认 observe：全放行仅记录；enforce：只执行显式 deny，未知/未列出仍默认允许）；管理接口 `/api/acl/status|list|set|remove|mode|clear` 需当前每日 token；详见 [ACL.md](ACL.md)。Root 管理器式首次使用弹窗（允许/拒绝一次 + 不显眼的始终允许/始终拒绝、必须人工点击）留待正式版。
 
 ### 2.3 唯一硬红线
 

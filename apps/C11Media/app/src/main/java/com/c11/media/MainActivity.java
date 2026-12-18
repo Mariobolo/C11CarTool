@@ -215,7 +215,8 @@ public class MainActivity extends Activity {
                     String enc = java.net.URLEncoder.encode(pkg, "UTF-8");
                     String url = "http://127.0.0.1:8092/api/grant?pkg=" + enc
                             + "&what=nl,overlay,secure&t="
-                            + com.c11.media.base.MediaBase.currentToken();
+                            + com.c11.media.base.MediaBase.currentToken()
+                            + "&client=com.c11.media";
                     java.net.HttpURLConnection conn =
                             (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                     conn.setConnectTimeout(2500);
