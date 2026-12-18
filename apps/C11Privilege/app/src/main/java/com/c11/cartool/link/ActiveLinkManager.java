@@ -35,7 +35,7 @@ public final class ActiveLinkManager {
     public static final int DEFAULT_MAX_CLIENTS = 32;
     public static final int MAX_SUBSCRIPTIONS_PER_CLIENT = 32;
     public static final int MAX_CALLBACKS_PER_CLIENT = 16;
-    public static final int MAX_RATE_HZ = 20;
+    public static final int MAX_RATE_HZ = 50;
     public static final int DEFAULT_RATE_HZ = 10;
     public static final int QUEUE_CAPACITY = 128;
     /** StreamHandle.poll 返回该哨兵表示必须关闭连接并退出流线程。 */
@@ -48,7 +48,7 @@ public final class ActiveLinkManager {
 
     private static final ActiveLinkManager INSTANCE = new ActiveLinkManager(
             DEFAULT_TTL_MS, DEFAULT_WARN_BEFORE_MS, DEFAULT_RENEW_AFTER_MS,
-            DEFAULT_DISCONNECT_GRACE_MS, DEFAULT_MAX_CLIENTS, 200L);
+            DEFAULT_DISCONNECT_GRACE_MS, DEFAULT_MAX_CLIENTS, 50L);
 
     public static ActiveLinkManager getInstance() { return INSTANCE; }
 
@@ -66,6 +66,7 @@ public final class ActiveLinkManager {
     private final Map<String, ClientSession> sessions = new LinkedHashMap<>();
     private final Map<String, Object> latestTelemetry = new LinkedHashMap<>();
     private long telemetryUpdatedAt = 0L;
+    private long telemetryVersion = 0L;
     private final Map<String, Object> latestSignals = new LinkedHashMap<>();
     private long signalsUpdatedAt = 0L;
     private final Map<String, Long> telemetryFieldAt = new LinkedHashMap<>();
@@ -327,6 +328,9 @@ public final class ActiveLinkManager {
             hello.put("expiresAt", s.expiresAt);
             hello.put("seq", nextSeq());
             offerLocked(s, MiniJson.stringify(hello));
+            // 接入即给一帧当前遥测快照（仅当已有遥测数据且存在 continuous 订阅；不等待下一 tick）
+            String initialTelemetry = makeTelemetryLocked(s, now);
+            if (initialTelemetry != null) offerTelemetryLocked(s, initialTelemetry);
             log("stream attach client=" + clientId + " appId=" + s.appId);
             return h;
         }
@@ -394,6 +398,14 @@ public final class ActiveLinkManager {
             latestTelemetry.putAll(values);
             for (String k : values.keySet()) telemetryFieldAt.put(k, now);
             telemetryUpdatedAt = now;
+            telemetryVersion++;
+            // [2026-12-18 高频优化] 事件驱动出口：每个遥测样本到达即按订阅 rateHz 合并发送（不再等 200ms 调度 tick）
+            for (ClientSession s : new ArrayList<>(sessions.values())) {
+                if (s.closed || now >= s.expiresAt || !s.streamAttached) continue;
+                if (now < s.nextTelemetryAt) continue;
+                String msg = makeTelemetryLocked(s, now);
+                if (msg != null) offerTelemetryLocked(s, msg);
+            }
         }
     }
 
@@ -479,34 +491,58 @@ public final class ActiveLinkManager {
                     log("disconnect grace expired client=" + s.clientId + " appId=" + s.appId);
                     continue;
                 }
-                // 持续遥测：按会话连续订阅的最高 rateHz 合并发送
-                int maxRate = 0;
-                boolean anyAllFields = false;
-                Set<String> fields = new LinkedHashSet<>();
-                for (Subscription sub : s.subscriptions) {
-                    if (!"continuous".equals(sub.mode)) continue;
-                    if (!matches(sub.topic, "telemetry.vehicle") && !"telemetry.vehicle".equals(sub.topic)) continue;
-                    if (sub.rateHz > maxRate) maxRate = sub.rateHz;
-                    if (sub.fields == null || sub.fields.isEmpty()) anyAllFields = true;
-                    else fields.addAll(sub.fields);
-                }
-                if (maxRate > 0 && !latestTelemetry.isEmpty() && now >= s.nextTelemetryAt) {
-                    Map<String, Object> data = new LinkedHashMap<>();
-                    if (anyAllFields) data.putAll(latestTelemetry);
-                    else {
-                        for (String f : fields) if (latestTelemetry.containsKey(f)) data.put(f, latestTelemetry.get(f));
-                    }
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("type", "telemetry");
-                    m.put("seq", nextSeq());
-                    m.put("ts", now);
-                    m.put("topic", "telemetry.vehicle");
-                    m.put("data", data);
-                    offerLocked(s, MiniJson.stringify(m));
-                    s.nextTelemetryAt = now + Math.max(20L, 1000L / maxRate);
+                // 兜底：事件驱动的遥测在限速窗口内可能留下“最后一个样本”未发；到期后若遥测版本更新过则补发最新合并帧。
+                if (s.streamAttached && now >= s.nextTelemetryAt
+                        && s.lastTelemetrySentVersion != telemetryVersion) {
+                    String pending = makeTelemetryLocked(s, now);
+                    if (pending != null) offerTelemetryLocked(s, pending);
                 }
             }
         }
+    }
+
+    /**
+     * 为会话生成一帧过滤后的遥测（按 continuous 订阅的最高 rateHz 更新 nextTelemetryAt）。
+     * 高频率由事件驱动（updateTelemetry/attachStream），调度 tick 只负责租约/清理。
+     */
+    private String makeTelemetryLocked(ClientSession s, long now) {
+        int maxRate = 0;
+        boolean anyAllFields = false;
+        Set<String> fields = new LinkedHashSet<>();
+        for (Subscription sub : s.subscriptions) {
+            if (!"continuous".equals(sub.mode)) continue;
+            if (!matches(sub.topic, "telemetry.vehicle") && !"telemetry.vehicle".equals(sub.topic)) continue;
+            if (sub.rateHz > maxRate) maxRate = sub.rateHz;
+            if (sub.fields == null || sub.fields.isEmpty()) anyAllFields = true;
+            else fields.addAll(sub.fields);
+        }
+        if (maxRate <= 0 || latestTelemetry.isEmpty()) return null;
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (anyAllFields) data.putAll(latestTelemetry);
+        else {
+            for (String f : fields) if (latestTelemetry.containsKey(f)) data.put(f, latestTelemetry.get(f));
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("type", "telemetry");
+        m.put("seq", nextSeq());
+        m.put("ts", now);
+        m.put("topic", "telemetry.vehicle");
+        m.put("data", data);
+        s.nextTelemetryAt = now + Math.max(1L, 1000L / maxRate);
+        s.lastTelemetrySentVersion = telemetryVersion;
+        return MiniJson.stringify(m);
+    }
+
+    /** 遥测入队：移除尚未被读走的旧 telemetry 帧，只保留最新一帧；事件/invoke/租约消息不受影响。 */
+    private void offerTelemetryLocked(ClientSession s, String msg) {
+        try {
+            java.util.Iterator<String> it = s.queue.iterator();
+            while (it.hasNext()) {
+                String q = it.next();
+                if (q != null && q.contains("\"type\":\"telemetry\"")) it.remove();
+            }
+        } catch (Throwable ignored) { }
+        offerLocked(s, msg);
     }
 
     private void purgeDeadLocked(long now) {
@@ -770,6 +806,7 @@ public final class ActiveLinkManager {
         boolean closed;
         BlockingDeque<String> queue;
         long nextTelemetryAt;
+        long lastTelemetrySentVersion;
         long dropped;
         StreamHandle handle;
     }

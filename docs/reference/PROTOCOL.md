@@ -334,7 +334,7 @@ GET /api/adb-tn?op=connect|disconnect|exec&...
 | `POST /api/link/reply` | 可选 invoke 回执（v1 校验会话并 ack） | 强制 token |
 | `GET /api/link/status` | 活跃会话/租约剩余/订阅数/队列溢出/限额等可观测信息 | 强制 token |
 
-默认租约与限额：TTL **60s**；建议 **15s** 用同一 register 续租；到期前剩余 **10s** 推 `lease_expiring`；到期未续推 `lease_expired` 后关闭并清理；SSE 断线 **5s** 重连宽限；仅内存注册表、不持久化死注册；同 appId 新注册替换旧会话；最多 32 活跃客户端/每客户端 32 订阅/16 callback/rateHz 1–20/队列 128 条。
+默认租约与限额：TTL **60s**；建议 **15s** 用同一 register 续租；到期前剩余 **10s** 推 `lease_expiring`；到期未续推 `lease_expired` 后关闭并清理；SSE 断线 **5s** 重连宽限；仅内存注册表、不持久化死注册；同 appId 新注册替换旧会话；最多 32 活跃客户端/每客户端 32 订阅/16 callback/rateHz 1–**50**（事件驱动出口，接入发初始快照）/队列 128 条（旧 telemetry 帧被最新覆盖）。
 
 消息类型：`event`（edge，如 `signal.turn`、`signal.fault.*`、`signal.gear`）、`telemetry`（continuous，`telemetry.vehicle` 按订阅 rateHz 合并出口）、`invoke`（callbacks 反向调用）、`hello`/`lease_expiring`/`lease_expired`。首批语义归一化实现见 `VehicleSignalNormalizer`（已覆盖转向/双闪、故障灯、档位原始枚举、车速/电池电压电流/回收模式/方向盘角等；P/R/N/D 映射、`motorVoltage/regenPower/powerKw` 待确认来源，不编造）。
 

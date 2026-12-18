@@ -78,7 +78,7 @@ public final class ActiveLinkClient {
         return this;
     }
 
-    /** 订阅持续遥测；fields 为空表示全部可用字段。rateHz 会被服务端限制到 1..20。 */
+    /** 订阅持续遥测；fields 为空表示全部可用字段。rateHz 会被服务端限制到 1..50（事件驱动出口；实际受源频率约束）。 */
     public ActiveLinkClient subscribeContinuous(String topic, int rateHz, String... fields) {
         StringBuilder b = new StringBuilder();
         b.append("{\"topic\":\"").append(esc(topic)).append("\",\"mode\":\"continuous\",\"rateHz\":")

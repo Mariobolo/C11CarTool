@@ -31,7 +31,7 @@
 | 最大活跃客户端 (`maxClients`) | **32** | 超出返回 429；同一 appId 新注册会替换旧会话 |
 | 每客户端订阅数上限 | **32** | 超出注册返回 400 |
 | 每客户端 callbacks 上限 | **16** | 同上 |
-| 持续遥测 `rateHz` | 默认 **10 Hz**，范围 1–20 | 超过 20 截断到 20；出口按订阅限速合并 |
+| 持续遥测 `rateHz` | 默认 **10 Hz**，范围 1–**50** | 超过 50 截断到 50；**事件驱动出口**（每个遥测样本到达即按订阅 rateHz 合并；不是定时轮询/重采样）；接入时先给一帧当前快照；限速窗口内最后一个样本由调度兜底补发；实际频率受源事件频率上限约束 |
 | 每客户端队列容量 | **128 条** | 慢客户端丢最旧消息（保留最新），计入 `dropped`；不影响其他客户端 |
 
 实现中可通过构造参数覆盖 TTL/提醒/宽限/上限用于测试；生产默认值如上。
@@ -157,7 +157,7 @@ data: {"type":"event",...}\n\n
 {
   "success": true, "protocol": "c11-link/1", "serverTime": 1797562740000,
   "clients": 1,
-  "limits": {"maxClients":32,"maxSubscriptionsPerClient":32,"maxCallbacksPerClient":16,"maxRateHz":20,"queueCapacity":128},
+  "limits": {"maxClients":32,"maxSubscriptionsPerClient":32,"maxCallbacksPerClient":16,"maxRateHz":50,"queueCapacity":128},
   "lease": {"leaseTtlMs":60000,"warnBeforeMs":10000,"renewAfterMs":15000,"disconnectGraceMs":5000},
   "telemetryUpdatedAt": 1797562740000,
   "counters": {"register":2,"events":3,"invokes":1,"evictions":0,"dropped":0},
@@ -214,7 +214,8 @@ link.start();
 - 离线单测（本机 JDK17，临时测试程序）：
   - `ActiveLinkManager`：注册/hello/turn 事件/故障通配/invoke/字段过滤遥测/租约缩短版（1.5s）的 `lease_expiring`→续租→再次过期→`lease_expired`→清理/替换旧会话关闭/断线宽限清理/限额与非法输入全部通过；
   - `VehicleSignalNormalizer`：9106/9107/9108 转向/双闪组合与边沿去重、故障灯 on/off/同值不重发、档位原始值、double 物理量（车速/电压/电流/转角）与能量回收模式解码、缺失量不编造全部通过；
-  - `ActiveLinkClient`：对本地 mock HTTP/SSE 服务验证注册、SSE 收 hello/invoke、自动续租全部通过；
+- `ActiveLinkClient`：对本地 mock HTTP/SSE 服务验证注册、SSE 收 hello/invoke、自动续租全部通过；
+- **高频遥测（2026-12-18 修复）**：旧实现由 200ms 调度 tick 驱动遥测，实际出口被限制在约 5Hz（即使订阅 10–20Hz）。现改为 `updateTelemetry()` 事件驱动 + 接入即发初始快照 + 到期兜底补发，`MAX_RATE_HZ` 提到 **50**；离线 `HighRateTest`（50Hz 订阅、约 100–200Hz 源更新）实测有效约 **43.9–44.1Hz**，字段过滤/初始快照/最新值合并通过；租约/清理仍由 50ms 轻量调度负责。真实车速/电机功率/动能回收/充电等能否达到该频率取决于源 SOME/IP/CAN 事件频率与数据源（待 ECU 唤醒实测）。
   - `gradle --offline assembleDebug` 通过（debug APK 2,609,284 B，SHA-256 `A3A9D296…49E7D8`，仅离线构建，**尚未安装上机**）。
 
 - `leap_link` 已纳入 assets 与 `LinkDaemonManager` 标准启停（`/api/link/feed` + 首次注册自动后台启动），并已完成上机验证；当前仍是单 CAN 服务；仍需增加 WHEEL 多服务订阅/白名单、loopback 握手鉴权，并实车抓取按键。
