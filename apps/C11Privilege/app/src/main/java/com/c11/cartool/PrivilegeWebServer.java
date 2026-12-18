@@ -2,6 +2,8 @@ package com.c11.cartool;
 
 import com.c11.cartool.vehicle.SystemSdkBridge;
 import com.c11.cartool.link.ActiveLinkManager;
+import com.c11.cartool.link.ActiveLinkFeedServer;
+import com.c11.cartool.link.VehicleSignalNormalizer;
 import com.c11.cartool.link.MiniJson;
 
 import java.io.BufferedReader;
@@ -50,6 +52,7 @@ public final class PrivilegeWebServer {
     private final ServerSocket serverSocket;
     private final Thread serverThread;
     private final AtomicBoolean running = new AtomicBoolean(true);
+    private ActiveLinkFeedServer feedServer;
 
     public PrivilegeWebServer(android.content.Context ctx) throws Exception {
         this.appCtx = ctx;
@@ -71,6 +74,21 @@ public final class PrivilegeWebServer {
         this.serverSocket = ss;
         this.serverThread = new Thread(this::loop, "priv-web");
         this.serverThread.start();
+        // [ActiveLink v1] 事件输入桥：native vsomeip daemon → loopback TCP → 语义归一化 → 主动接口
+        try {
+            ActiveLinkManager.getInstance().setLogSink(new ActiveLinkManager.Sink() {
+                @Override public void log(String msg) { Logger.info("ActiveLink", msg); }
+            });
+            VehicleSignalNormalizer normalizer = new VehicleSignalNormalizer(ActiveLinkManager.getInstance());
+            ActiveLinkFeedServer fs = new ActiveLinkFeedServer(ActiveLinkFeedServer.DEFAULT_PORT, normalizer);
+            fs.setLogSink(new ActiveLinkFeedServer.LogSink() {
+                @Override public void log(String msg) { Logger.info("LinkFeed", msg); }
+            });
+            this.feedServer = fs;
+            Logger.ok(TAG, "ActiveLink feed 已启动，端口 " + fs.getPort());
+        } catch (Throwable t) {
+            Logger.info(TAG, "ActiveLink feed 启动失败: " + t);
+        }
     }
 
     private void loop() {
@@ -142,6 +160,7 @@ public final class PrivilegeWebServer {
                 body = "{\"success\":true,\"app\":\"C11Privilege\",\"pid\":"
                         + android.os.Process.myPid() + ",\"port\":"
                         + serverSocket.getLocalPort()
+                        + ",\"linkFeedPort\":" + (feedServer == null ? 0 : feedServer.getPort())
                         + ",\"auth\":" + AuthToken.statusJson(appCtx)
                         + ",\"channels\":" + Sh.channelsJson()
                         + ",\"endpoints\":{"
@@ -1724,6 +1743,7 @@ public final class PrivilegeWebServer {
     public void stop() {
         running.set(false);
         try { serverSocket.close(); } catch (Throwable ignored) { }
+        try { if (feedServer != null) feedServer.stop(); } catch (Throwable ignored) { }
         try { ActiveLinkManager.getInstance().shutdown(); } catch (Throwable ignored) { }
     }
 }

@@ -207,3 +207,26 @@ link.start();
 - WHEEL+CAN 媒体键实车抓取 + 规范动作去重（下次非远程上机）；
 - `debounceMs`/服务端边沿去抖归一化层（当前 manager 仅按 publish 事件匹配订阅；由信号层保证只在变化时发布）；
 - 全 HTTP 接口统一 token/白名单（T-07）、开机静默 ADB/防杀（T-11/T-12）。
+
+## 9. 上机实测记录（2026-12-18 11:20–11:45，哨兵休眠状态）
+
+> 车机远程连接可用后，安装离线构建的新 APK（2,610,492 B，SHA-256 `1B7E1FA6D2AAF1565272F6E917C0DE27DBD0194F48CFF138196F06986C8509A0`，`pid=5224`，port=8092，`linkFeedPort=18093`）。测试全程未发送任何车辆控制命令，未改动哨兵/锁车状态。
+
+### 9.1 HTTP/SSE/租约实测（全部通过）
+- 无 token / 错误 token → HTTP 401；`/api/link/status` 错 token → 401。
+- 注册 `com.c11.activlink.test`（3 个订阅 + 1 callback）成功，返回 TTL 60000ms / renewAfter 15000ms / clientId / sessionToken / streamUrl。
+- SSE：HTTP 200 `text/event-stream`；首帧 `hello`；每 10s `: ping`；连接稳定保持。
+- 续租：T+16.3s 用**同一个 register 接口**带 clientId+sessionToken 续租 → success，TTL 重置到约 60s，SSE 不断开。
+- 到期：续租后剩余约 10s 收到 `lease_expiring`（remainingMs≈9829 @ T+66.6s）；继续不续租 → T+76.4s 收到 `lease_expired`，SSE 关闭；`/status` clients=0，会话已清理。
+- `unregister` 正常，`/status` clients 回到 0；`counters` 显示 register=2；无 dropped/evictions。
+
+### 9.2 native daemon → loopback → 归一化 → ActiveLink 实时链路
+- 新增 `ActiveLinkFeedServer`（底座内，监听 `127.0.0.1:18093`，`/api/info` 返回 `linkFeedPort`）与 native `leap_link`（基于已验证的 `leap_final.cpp` 增加 loopback TCP 推送；内部路径 `_someip_build/leap_link.cpp`、`leap_link` 59,976 B SHA-256 `14EF65DB0966AAF254732C1F0BB57EF629E469D60B02451216902D158B754398`）。
+- `leap_link` 用 pump 以 `setsid` 启动（PID 5435 root，leapmotor 域，订阅 CAN 36931/36932/17424 的 351 事件列表），启动日志显示 `link connected 127.0.0.1:18093`；pump 退出后 daemon 存活。
+- **真实 CAN 遥测**：哨兵休眠期间 daemon 收到 872 条 `[MSG]` / **60 个唯一事件**（主要是 3130 电池电压、3131 电流、38129/38130 电机相电流原始值、22100/22107/22109 等周期量；ECU 休眠，唤醒时才有的转向/档位/车速/故障灯等大部分未发）。订阅者通过 SSE 9s 收到 46 帧真实 `telemetry`（约 5Hz），最后一条示例：`{"gear":"2","batteryVoltage":345.5,"batteryCurrent":0.4,"motorCurrentURaw":0,"motorCurrentWRaw":0}`（gear 来自此前测试注入；电池电压/电流等为真实 CAN 解码）。
+- **实时事件/反向调用**：哨兵休眠时没有真实的离散变化事件可触发；为验证完整链路，通过 adb shell `toybox nc` 向 feed 注入合成原始事件行：`9106=01000000`（左转）→ SSE 收到 `event signal.turn=left` + `invoke onTurn`；`11108=01000000` → `signal.fault.esp=on`；复位后收到 `turn=off`、`fault.esp=off`。真实按键/信号变化的实车验证留待唤醒/非远程上机。
+- 测试结束后已通过 pump 停止 `leap_link` 并清理 `/dev/leap_link`、`/dev/leaplibs`、sdcard 临时文件；底座新 APK 保持运行，DVR/哨兵未动。
+
+### 9.3 上机新发现/待办
+- 哨兵休眠时 SOME/IP 事件显著减少（约 60 个唯一事件/872 条，主要是电池与周期量），**自动哨兵状态机不能只依赖 CAN 转向/档位/落锁事件**；Settings.Global 的 `strCarVehicleLock=1`、`camera_acc_sts=0`、`gear_level=2` 可作为低功耗辅助输入（`strCarSentinelMode` 实测仍为 0，不能当实时状态位）。详见工作记录/上机纪要。
+- 当前 `leap_link` 还是测试期手动 pump 启动（单 CAN 服务）；下一步把它纳入底座启停流程、增加 WHEEL 多服务订阅/白名单、loopback 握手鉴权，并实车抓取按键。

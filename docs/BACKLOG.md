@@ -419,3 +419,7 @@ car3d/     3D 车模
 - ✅ 服务端核心 com.c11.cartool.link.ActiveLinkManager（租约/续租/宽限/限额/事件+通配+invoke/遥测过滤/状态）+ MiniJson + HTTP/SSE 路由 /api/link/*（强制当前 token）；离线单测 + mock 客户端测试通过，debug APK 构建通过（未安装）。
 - ✅ 语义归一化 VehicleSignalNormalizer：turn/hazard/fault.*/gear 原始值/遥测解码首批已实现，待真实 daemon 桥接与实车确认（P/R/N/D、双闪组合）。
 - 🟡 待上机/后续：native daemon→底座 loopback 事件传输、常驻 vsomeip 接 WHEEL、开机静默 ADB/防杀、全接口 token/白名单收口。
+### ActiveLink 上机实测进度（2026-12-18 11:45）
+- ✅ 新 APK 已装车并验证：token 401/注册/SSE hello/ping/15s 续租(重置60s)/lease_expiring(剩余10s)/lease_expired+清理/unregister/status；设备实测记录见 docs/ACTIVELINK_V1.md §9。
+- ✅ 新增 ActiveLinkFeedServer（127.0.0.1:18093，/api/info 返回 linkFeedPort）+ native leap_link（内部 _someip_build/leap_link.cpp，pump setsid 常驻，订阅 CAN 36931/36932/17424 351 事件并回环推送）：哨兵休眠下 872 MSG/60 unique（电池电压/电流/电机相电流/周期量），ActiveLink 9s 收到 46 帧真实遥测；合成原始事件注入验证 event(signal.turn left/off、signal.fault.esp on/off)+invoke onTurn 实时推送均通过；测试后已停 daemon 并清理 /dev 与 sdcard 临时文件。
+- 🟡 待办：leap_link 纳入底座启停流程/开机受控自启；WHEEL 多服务订阅与真实按键抓取（唤醒/非远程上机）；loopback 握手鉴权；哨兵休眠期真实离散事件/自动哨兵状态机与原生哨兵触发需后续受控验证。
