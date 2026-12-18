@@ -147,6 +147,7 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 ### 深入参考（`docs/reference/`）
 - [PROTOCOL.md](docs/reference/PROTOCOL.md) —— HTTP API 协议总表（`/api/*`、错误码、示例）
 - [ACTIVELINK_V1.md](docs/reference/ACTIVELINK_V1.md) —— ActiveLink v1 主动接口规范（注册/租约/SSE/遥测/invoke）
+- [BASE_CAPABILITY_TABLE.md](docs/reference/BASE_CAPABILITY_TABLE.md) —— 底座能力清单（车友分享版：全部只读信息/控制/实验接口与当前边界，2026-12-18）
 - [BUILD_ENVIRONMENT.md](docs/reference/BUILD_ENVIRONMENT.md) —— 编译环境、预编译资产清单、签名与构建 FAQ
 - [SOMEIP_SIGNALS.md](docs/reference/SOMEIP_SIGNALS.md)、[SOMEIP_SIGNALS_351.csv](docs/reference/SOMEIP_SIGNALS_351.csv)、[SOMEIP_SIGNALS_351.json](docs/reference/SOMEIP_SIGNALS_351.json)、[SOMEIP_SERVICES.json](docs/reference/SOMEIP_SERVICES.json)、[SOMEIP_DATA_FORMAT.md](docs/reference/SOMEIP_DATA_FORMAT.md) —— SOME/IP 服务/信号与数据格式参考
 

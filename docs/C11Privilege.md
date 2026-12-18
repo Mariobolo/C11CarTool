@@ -119,6 +119,7 @@ link.start();
 注意：ActiveLink 强制当前每日 token（`/api/info` 的 `auth.token`；POST JSON `token`，GET/SSE 用 `?t=` 或 `X-C11-Token`）；不要把 token 写入公开日志。
 
 ## 5. 相关文档与目录
+- 车友分享版能力清单：[reference/BASE_CAPABILITY_TABLE.md](reference/BASE_CAPABILITY_TABLE.md)
 - 接口参考：[reference/PROTOCOL.md](reference/PROTOCOL.md)、[reference/ACTIVELINK_V1.md](reference/ACTIVELINK_V1.md)、[reference/BUILD_ENVIRONMENT.md](reference/BUILD_ENVIRONMENT.md)
 - 数据参考：[reference/SOMEIP_SIGNALS.md](reference/SOMEIP_SIGNALS.md)、[reference/SOMEIP_SIGNALS_351.csv](reference/SOMEIP_SIGNALS_351.csv)、[reference/SOMEIP_SIGNALS_351.json](reference/SOMEIP_SIGNALS_351.json)、[reference/SOMEIP_DATA_FORMAT.md](reference/SOMEIP_DATA_FORMAT.md)
 - 应用源码：`apps/C11Privilege/`（`app/src/main/java/com/c11/cartool/`，ActiveLink 在 `.../cartool/link/`）

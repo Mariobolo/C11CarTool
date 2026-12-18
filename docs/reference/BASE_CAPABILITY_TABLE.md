@@ -1,0 +1,84 @@
+# C11Privilege 底座能力清单（车友分享版）
+
+> 日期：2026-12-18　｜　版本口径：C11Privilege `v0.1.2-exp.3` 实验版 + 开发中的 ActiveLink v1  
+> 基础信息：`com.c11.privilege`，HTTP `http://127.0.0.1:8092`（仅本机回环）。  
+> 鉴权现状：**仅新 `/api/link/*` 强制校验当前每日 token**；其余旧接口当前仍为开放模式（只审计），后续计划统一 token + 白名单。不要把 8092 暴露到外部网络。
+
+> 定位说明：底座是**权限 / 整车数据与事件接口层**，不是全部车控的固定 API。空调、车窗、童锁、后备箱、车门锁、哨兵等完整车控目前仍主要在 CarTool 中通过多通道实现，向底座的迁移正在进行中。
+
+---
+
+## 一、信息读取类（只读，已实现）
+
+| 类别 | 接口 | 能拿到什么 | 状态/说明 |
+|---|---|---|---|
+| 底座状态 | `GET /api/info` | app、pid、port、linkFeedPort、今日 token、通道可用性、endpoints 清单 | ✅ |
+| Settings 22 项 | `GET /api/state?source=settings` | Settings.Global 的 22 个键（见下） | ✅ 零权限；系统 App 缓存值，可作兜底/快速读取 |
+| 动态车辆状态 | `GET /api/state`（可 `?what=turn\|speed\|gear\|steering\|locked&refresh=1`） | 转向、车速、档位、方向盘角、落锁 | ✅ vsomeip 只读订阅；**当前仍是 pump 一次采样，首次约 20–40s、后续刷新约 20s、缓存 15s**；常驻化接入进行中 |
+| 车辆/系统信息 | `GET /api/vehicle?get=...` | `vin`、`model`、`location`、`address`、`audio`、`hwaudio`、`vmoslist`、`logenable`、`ktvplaying` | ✅ 走 `system_sdk_service`；部分已实测，具体方法可用性以返回为准；无参 `GET /api/vehicle` 可自描述 |
+| 方控状态 | `GET /api/wheel` | 当前模式、12 键列表、映射表 | ✅ 状态/映射可读；**真实物理按键事件源尚未接入** |
+| 录像生命周期（读） | `GET /api/record` | 录像用量、片段列表；`?clips=N` 等 | ✅ 配合 C11Dvr；只读查询安全 |
+| 更新检查 | `GET /api/update` | GitHub/Gitee 最新 Release、四模块安装/最新版本对比 | ✅ 只检查；安装由用户确认 |
+| ActiveLink 状态 | `GET /api/link/status?t=<token>` | 活跃会话、剩余租约、订阅/回调数、队列丢弃、限额/计数 | ✅ 需当前 token |
+| SOME/IP 采样/旧缓存 | `/api/someip?what=...` | 旧采样模式输出、旧 SD 缓存等 | ⚠️ 旧路径；动态状态已改用 vsomeip `/api/state` |
+| 事件输入桥统计 | `/api/info` 的 `linkFeedPort` | 回环事件桥端口（默认 18093）；daemon 连接/事件数看日志 | 🔧 开发/调试用；不是车友读取入口 |
+
+### `/api/state?source=settings` 的 22 项
+`gear_level`、`camera_overspeed`、`redlight_state`、`redlight_remaining_second`、`C11CarFault`、`C11AdasCarFault`、`C11NapTireFault`、`Car_batteryChangeStatus`、`strCarSlowChargeLockSts`、`strCarSeat1216`、`strCarSeat1217`、`strCarSeat1505`、`strCarSeat1517`、`C11_MUSIC`、`C11_NAVI`、`C11_BT`、`C11_CALL`、`C11_ALARM`、`C11_VOLUME_CONTROL`、`C11_MIC_STATE`、`C11_SPEECH`、`C11_AutoSREENMODE`
+
+（不同车辆/系统版本上的值含义需结合实测；`C11_MUSIC` 在旧研究中是音量而非当前播放器类型。）
+
+### `/api/state` 动态字段
+| 字段 | 对应信号/说明 |
+|---|---|
+| `turn` | `9106/9107` 转向开关 → off/left/right/hazard/unknown |
+| `speed` | `11166` 车速 double（已是 km/h） |
+| `gear` | `1110` 档位原始枚举（当前返回如 `"2"`；P/R/N/D 映射待实车确认，不猜） |
+| `locked` | `9144` 落锁 bool |
+| `steeringAngle` | `6106` 方向盘角 double（已是度） |
+| `steeringTorque` | 暂无可靠来源，返回 `null`（不编造） |
+| `raw` | 其它已订阅原始值（如 9101/9102/9103/10105/21400 等） |
+
+---
+
+## 二、控制 / 写入 / 执行类（底座已直接提供）
+
+| 类别 | 接口 | 能做什么 | 状态/风险 |
+|---|---|---|---|
+| 氛围灯 | `GET /api/state?light=r,g,b[,a]` | RGB 颜色/亮度，经 `leap_light_service` Binder | ✅ 已实现/验证；属车灯控制 |
+| 通用 SOME/IP 发布 | `GET /api/someip?native=1&app=&service=&instance=&group=&event=&value=[&prestop=]` | 任意 service/event/value 发布（含 1004/1005 让位/撤遮罩等历史验证） | ⚠️ **实验性/高影响**；整次约 30s（触发本身 <1s）；目前未设白名单，禁止随意使用；后续加允许列表 + 风险分级 |
+| 方控接管/映射 | `GET /api/wheel?mode=pass\|forward\|custom[&target=pkg]`；`?key=<evt>&action=...`；`?clear=1`；`?test=<evt>` | 切换模式、绑定 12 键动作：`launch:`/`media:`/`publish:`/`exec:`；`?test=` 模拟触发 | ⚠️ 映射/模式/测试可调用；**真实按键事件源待接入**；`exec:` 等高风险，慎用 |
+| 录像生命周期（写） | `/api/record?dir=`、`?high=&low=`、`?canrecord=1`、`?clean=1`、`?mark=<clip>&keep=`、`?del=<clip>&force=` | 设录像目录/水位、判断能否继续录、清理、标记重要、删除片段 | ✅ 存储管理（不是录像引擎）；删除/清理有破坏性 |
+| 车辆 SDK 写入 | `/api/vehicle?set=location\|address&value=<值>` | 写位置/地址信息（system SDK） | ✅ 可用性以 SDK 返回为准；属信息配置，不是行驶控制 |
+| 车辆 SDK 操作 | `/api/vehicle?op=logopen\|logclose\|ktvopen\|ktvclose` | 开/关日志服务、KTV 播放 | ✅ 系统操作；非驾驶控制 |
+| 日志服务 | `/api/logserver?op=open\|close\|cycle` | 启停/重启 `leap_logcat`（root 日志服务） | ⚠️ 维护/调试通道 |
+| 通用命令执行 | `/api/exec?cmd=...` | pump（leapmotor 域 uid=0）跑 toybox/shell、读写 `/sdcard`、部署/运行我们的原生程序、抓日志等；返回带 `channel`、`dangerous` 标记 | ⚠️ 约 20s/次；**不是全功能 ADB**：pump 直接执行 `pm/appops/settings put/am/input` 受 Binder 限制；高权限，必须受控使用 |
+| 内置 ADB 客户端 | `/api/adb-tn?op=connect\|disconnect\|exec...` | 连接本机 adbd 5555（shell uid=2000）后可执行 ADB shell 权限内命令（`pm grant`/`appops set`/`am`/`input`/`settings` 等） | 🔧 标准 ADB 协议客户端已有；静默开启（`wifiadb` 属性）已验证但底座自动连接/开机流程仍在完善；高影响 |
+| 自动授权 | `/api/grant?pkg=<pkg>&what=nl,overlay,secure` | 设计用于通知监听/悬浮窗/WRITE_SECURE_SETTINGS 等授权 | 🔧 代码已有；之前失败是 ADB 通道没就绪，**底座接线修复进行中**；需授权后使用 |
+| 应用更新 | `GET /api/update` + App 内更新中心 | 检查更新；下载校验；用户确认后安装 | ✅ 非静默安装；官方更新链路要求底座 debug 签名证书匹配 |
+| ActiveLink 主动接口 | `/api/link/register\|stream\|unregister\|reply\|status` | 应用注册后接收底座推送的 `event`/`telemetry`/`invoke`；底座可反向调用 App 注册的 handler | ✅ 已实现并上机验证（租约 60s/15s 续租/提前 10s 提醒/5s 断线宽限）；**本身不是直接车控**；强制当前 token |
+
+---
+
+## 三、实验 / 维护接口（不建议普通车友使用）
+
+| 接口 | 作用 | 风险提示 |
+|---|---|---|
+| `/api/df-probe`、`/api/df-run` | DF 页缓存写/命令泵前提检测与执行（底座提权的底层） | 极高风险；仅维护者研究/恢复用，勿分享为普通操作 |
+| `/api/leap-bridge` | 跨域 Binder 调用（`sync`、`svc`、`code`、`args`） | 实验接口；可能影响系统服务 |
+| `/api/fuse` | 查看/重置安全熔断（`?reset=1`） | 恢复用途；异常重启熔断时需人工处理，不要自动循环执行 DF |
+| `/api/wheel?test=...`、`?action=exec:`、`/api/exec` 的危险命令 | 调试/执行高权限动作 | 可能导致车机异常/被滥用，仅在受控环境使用 |
+
+---
+
+## 四、还没做 / 容易误解的地方（请一并说明）
+
+1. **空调/车窗/童锁/后备箱/车门锁/灯光/哨兵等完整车控，目前不是底座固定 API**。CarTool 已经用 Settings.Global、广播、SOME/IP、Binder、ADB 等多通道实现了大部分车控；底座迁移仍在进行中。底座目前能直接做的是上面列出的氛围灯、通用 SOME/IP 发布、方控映射、SDK 写、录像生命周期等。
+2. **方控真实按键未接**：`/api/wheel` 目前能读状态、配映射、手动 `?test=` 触发；WHEEL 4353/20737/18176 与 CAN 媒体键 45102/45103/45108 的统一订阅/去重待后续完成。上机按键抓取要等车机唤醒/非远程上机。
+3. **`/api/state` 还是慢通道**：当前动态状态仍靠 pump 一次采样（约 20s/次，首次约 40s，缓存 15s）；常驻 vsomeip 订阅/事件总线已打通并验证，但 `/api/state` 切换为常驻缓存仍在进行中。ActiveLink 的真实遥测目前由测试期 native `leap_link` 桥接推送（手动启动），尚未标准化自动启停。
+4. **数据不是全量**：SOME/IP 351 条表实测收到 277 条，74 条尚未补齐；哨兵休眠时 ECU 休眠，实测仅约 60 个唯一事件（电池电压/电流、后电机相电流原始值、周期量等），转向/档位/车速/故障灯等休眠时可能不发；`motorVoltage/regenPower/powerKw` 等未确认来源，不输出、不编造；后续由 351 补全/UDS 网关补缺。
+5. **安全/鉴权仍是开放模式为主**：除 `/api/link/*` 外旧 HTTP 接口暂未强制 token；白名单、SOME/IP 发布允许列表/风险分级、`/api/exec` 调用方校验都还在后续计划中。分享版请提醒车友：**仅在可信的本机环境使用，不要把 8092/ADB 暴露给不可信网络或 App**。
+6. **DVR/自动哨兵未完成**：底座与 DVR 的哨兵状态机、自动锁车进哨兵、锁车自动录像尚未实现/未验证；DVR 存储红线：不自动降级写内部存储，外置卷优先，系统识别不到时 SAF 放开给用户选择，空间过小警示。`strCarSentinelMode` 实测不是实时状态位（开启哨兵时仍可能读到 0）。
+7. **更新中心不是静默安装**：`/api/update` 只检查；安装需用户在 App 内确认，且自编包要匹配签名证书。
+
+**一句话版**：底座目前已经能提供**只读车辆动态/静态信息、Settings 22 项、录像生命周期、更新检查、ActiveLink 主动推送（事件/遥测/反向调用）**，并直接提供**氛围灯、方控映射、SOME/IP 发布、SDK 配置/操作、受限命令执行**等受控/实验接口；完整车控固定 API、真实方控事件、常驻化 `/api/state`、全量 signal 数据与统一鉴权/白名单仍在推进中。所有测试请在驻车/台架/有人在场条件下进行，勿在行车中依赖本工具替代原车仪表与安全告警。
