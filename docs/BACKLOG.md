@@ -407,3 +407,10 @@ car3d/     3D 车模
 | T-11 | P1 | 🟡 | **静默 ADB / 自授权通道恢复**：按用户确认纳入底座开机启动序列（SafetyFuse 一次性/延迟/失败不重试下 pump `setprop persist.sys.leap.wifiadb 1`）→ 标准 ADB 客户端连接 `127.0.0.1:5555`（shell uid=2000，复用持久 key，一次授权长期记住）→ 修复 `/api/grant`/`AdbTananaevChannel`；支持 `pm grant`/`appops`/`settings`/`am`/`input` 等 ADB 权限内命令；底座新增 `/api/settings` 写（利用 WRITE_SECURE_SETTINGS 等） | 纠正：静默 ADB 已验证（属性 exported_system_prop；08:57 复查 wifiadb=1、adbd shell 运行）；pump 直接执行 pm/appops 失败≠ADB 通道不可用；重启后 init 会重置 wifiadb=0，由开机启动流程重新启用；高风险命令需 token/确认/白名单；ADB 客户端为标准协议（AdbClient/AdbClientTananaev） |
 | T-12 | P1 | 🟡 | **底座防杀/自启/存活**：WebServer/事件总线迁入前台 Service（持续通知、START_STICKY、stopWithTask=false）；BootReceiver 开机拉起（受 SafetyFuse 约束）；引导加入电池优化白名单；AlarmManager/JobScheduler/原生 daemon 心跳监控；底座被杀后由 daemon 通过静默 ADB 尝试 `am start-foreground-service` 拉起 | 用户手动清理器测试会杀 App；原生 vsomeip daemon（setsid/PPID=1）可继续采集；普通 App 无法对抗系统 force-stop，需三层防护并实机验证 |
 | T-13 | P1 | 🟡 | **统一信号注册表/数据覆盖与 UDS 补缺**：建立 canonical signal registry（source/quality/stale/verified 状态），明确 351 表收到的 277 条与未收到的 74 条、Settings 22 项兜底、UDS 网关（192.168.1.1:30086）补缺范围；行动：实车抓 WHEEL+CAN 媒体键对比决定去重/主备；核查电机电压/动能回收功率等持续量来源 | 当前接口数据**不保证完整**：不编造缺失值，返回 null/unavailable+原因；SOME/IP 优先，Settings 缓存/兜底，UDS/Binder 仅补缺；写入按实测最短可用路径（SOME 优先的既有结论） |
+
+### ActiveLink 注册/租约默认值（2026-12-18 定稿）
+- **租约 TTL 默认 60s**；客户端 **每 15s 重新 POST 同一个 /api/link/register** 即续租（带 clientId+sessionToken；不带则新建）；响应返回最新 expiresAt/leaseTtlMs/nextRenewMs，TTL 重置为 60s；同一个接口兼顾新注册/续租/更新 subscriptions+callbacks。
+- 剩余 **10s** 时服务端经当前 SSE 发 lease_expiring 通知（带 remainingMs、renewUrl）；若到 TTL 仍未续租：发 lease_expired 并关闭流、注销、释放队列与回调（不保留死注册）。
+- SSE 断线给 **5s 重连宽限**（同 clientId+sessionToken 可在宽限内重连续租恢复）；超过宽限或 TTL 先到即清理；主动退出可 POST /api/link/unregister。
+- 仅内存登记；总客户端默认上限 32、每 appId 1 个活跃会话、每客户端订阅数上限 32、连续流 ateHz 默认 5~10Hz、上限 20Hz；超限拒绝并审计；/api/link/status 可查 TTL/队列/丢弃数。
+- 实车抓 WHEEL+CAN 媒体键动作：下次非远程上机再做；先按统一事件总线 + 底座去重方案实现。
