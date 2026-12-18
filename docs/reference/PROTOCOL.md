@@ -44,27 +44,35 @@
 
 ---
 
-## 二、鉴权（v1.1 开放模式）
+## 二、鉴权（2026-12-18：敏感接口统一每日 token；只读接口暂开放）
 
-### 2.1 ★ 最终决策：不限制，只审计
+### 2.1 敏感/写入/执行接口强制当前每日 token；只读查询暂开放
 
 > 用户原话："我不太想用 token 来限制第三方的权限使用，
 >  毕竟几个人都是有经验的技术人员，其他人不会编程的也不会乱用"
 
-> **2026-12-18 补充（ActiveLink v1）**：新增的 `/api/link/*`（ActiveLink 主动接口：register/stream/unregister/reply/status）**强制校验当前每日 token**（POST JSON `token`；GET/SSE 用 `?t=<token>` 或 `X-C11-Token` 头），未带或错误返回 HTTP 401。其余旧接口当前暂维持开放模式；全接口统一 token/白名单收口见 BACKLOG T-07。
+> **2026-12-18 安全收口（代码已实现，待下次上机验证发布）**：
+> - **强制当前每日 token**（`?t=<token>` 或 `X-C11-Token`；ActiveLink POST 用 JSON `token`；缺失/错误 → HTTP 401）：
+>   `/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-probe`、`/api/df-run`、`/api/leap-bridge`、`/api/logserver`；
+>   以及带写入/动作参数的 `/api/wheel`（mode/target/key/action/clear/test）、`/api/state?light=...`、`/api/vehicle?set=...|op=...`、`/api/record` 的 dir/high/low/clean/canrecord/mark/del/force 写操作、`/api/fuse?reset=...`；`/api/link/*`（含 `/api/link/feed`）继续强制 token。
+> - **只读查询暂保持开放**：`/api/info`（token 引导入口，返回今日 token）、无 `light` 的 `/api/state`（含 `source=settings|live`）、`/api/vehicle?get=...`、纯读 `/api/record`、纯读 `/api/wheel`、`/api/update`、纯读 `/api/fuse`。白名单/调用方身份校验仍为后续计划。
+> - 客户端：`shared/C11Privilege/BaseClient.java`（以及 C11Dvr `DvrBase`、C11Media `MediaBase/Shell`、C11CarTool `BaseClient` 同步版）会从 `/api/info` 自动读取并缓存当前每日 token（5 分钟，401 自动刷新重试一次）；旧硬编码 `c11debug` 已移除/不再被服务端接受。
 
 **规则**：
-- ❌ **不做 token 拦截** —— 任何调用都放行
-- ✅ **token 参数可选** —— 传了会记录到审计日志
-- ✅ **审计日志** —— 记录每次调用的接口/耗时/结果
+- ✅ 敏感/写入/执行接口缺少或传入错误 token → HTTP 401 `{success:false,code:401,error:"invalid token..."}`，写审计日志；
+- ✅ 只读接口 token 仍可选/记录审计；`/api/info` 开放以便调用方获取今日 token（因此 token 目前只是统一入口凭证，不是强隔离；后续白名单/调用方校验再加强）；
+- ✅ 审计日志记录每次调用的接口/耗时/结果/token 情况；
+- ⚠️ 历史 `c11debug` 兼容 token 不再被严格校验通过；旧客户端请使用更新后的 BaseClient 或自行从 `/api/info` 取 `auth.token`。
 
-### 2.2 为什么这样是安全的
+### 2.2 当前边界说明（历史开放模式 + 2026-12-18 token 收口）
 
 1. 能装第三方 APK 到车机的人，技术能力本身足够
 2. 不会编程的人不会装我们的 App
 3. 车机不是生产环境，最坏重启恢复
 4. 审计日志留痕，出问题可追溯
 5. 真正风险是 DF 页缓存写 —— 已有熔断 + 需人工确认
+
+> **仍待完成**：白名单/申请方身份校验（当前只靠每日 token，且 `/api/info` 开放可读）、SOME/IP 发布允许列表/风险分级、`/api/exec` 调用方限制、`/api/grant`/ADB 通道修复与高影响授权确认。不要把 8092 暴露到外部网络。
 
 ### 2.3 唯一硬红线
 

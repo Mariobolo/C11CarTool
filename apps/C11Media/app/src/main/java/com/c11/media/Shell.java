@@ -14,7 +14,7 @@ import android.util.Log;
  *
  * <p>现在改为调用我们自己的权限底座 HTTP 接口（端口 8092）：</p>
  * <pre>
- *   GET http://127.0.0.1:8092/api/exec?t=c11debug&cmd=&lt;urlencoded&gt;
+ *   GET http://127.0.0.1:8092/api/exec?t=&lt;当前每日token&gt;&amp;cmd=&lt;urlencoded&gt;
  * </pre>
  *
  * <h3>为什么不用 Shizuku</h3>
@@ -35,8 +35,11 @@ public final class Shell {
 
     /** 权限底座端口（规范固定，见 docs/PROTOCOL.md） */
     private static final int PRIV_PORT = 8092;
-    /** 底座 token（debug 版固定） */
-    private static final String PRIV_TOKEN = "c11debug";
+    /** 当前每日 token（从 /api/info 引导，经 MediaBase 缓存；敏感接口必须携带）。 */
+    private static String privToken() {
+        String t = com.c11.media.base.MediaBase.currentToken();
+        return t == null ? "" : t;
+    }
 
     private Shell() { }
 
@@ -58,7 +61,7 @@ public final class Shell {
         // 1. 底座可用？
         try {
             String r = httpGet(PRIV_PORT,
-                    "/api/info?t=" + PRIV_TOKEN, 1500);
+                    "/api/info?t=" + privToken(), 1500);
             if (r != null && r.contains("\"success\":true")) {
                 return true;
             }
@@ -88,7 +91,7 @@ public final class Shell {
         try {
             String enc = java.net.URLEncoder.encode(cmd, "UTF-8");
             String body = httpGet(PRIV_PORT,
-                    "/api/exec?t=" + PRIV_TOKEN + "&cmd=" + enc + "&timeout=15000",
+                    "/api/exec?t=" + privToken() + "&cmd=" + enc + "&timeout=15000",
                     20000);
             if (body != null) {
                 // 从 JSON 里取 out 字段
@@ -112,7 +115,7 @@ public final class Shell {
      */
     public static String channel(Context ctx) {
         try {
-            String r = httpGet(PRIV_PORT, "/api/info?t=" + PRIV_TOKEN, 1500);
+            String r = httpGet(PRIV_PORT, "/api/info?t=" + privToken(), 1500);
             if (r != null && r.contains("\"success\":true")) {
                 return "C11Privilege 底座";
             }

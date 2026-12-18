@@ -53,7 +53,7 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 - 底座对命令泵（pump）的依赖仍重：冷启动约 20s（首次部署更久），异常重启后 DF 熔断需人工恢复。**方案**：常驻 vsomeip 订阅 + 事件/快照缓存，pump 只保留为启动、部署与恢复通道；当前已打通 daemon 与 loopback 事件桥，正在把启停纳入底座标准流程。
 - **数据还不完整**：351 条 SOME/IP 释义表实测收到 277/351，74 条待补；哨兵休眠时 ECU 休眠，仅约 60 个唯一事件（电池电压/电流、电机相电流、周期量等）。`motorVoltage/regenPower/powerKw` 等缺失量**不编造**，接口返回缺省/`unavailable`，后续由 351 补全、UDS 网关（`192.168.1.1:30086`，补缺）或其它来源补全。
 - **ActiveLink v1** 已定义事件/遥测/反向调用与租约管理（TTL 60s、15s 续租、提前 10s `lease_expiring`、5s 断线宽限、最多 32 客户端等）；首批语义事件见下。真实按键/离散事件完整上机验证待车机唤醒或非远程上机。事件源 `leap_link` 已资产化：首次成功注册自动后台启动（或 `/api/link/feed?op=start`），**已上机验证自动启停/真实遥测**（约 20s 后台启动；哨兵休眠下仅真实电池/电流/电机相电流遥测，无 fake 数据）。
-- **安全**：目前仅 `/api/link/*` 强制校验当前每日 token；其余旧接口暂为开放模式。后续统一所有 HTTP 接口 token，并加白名单、SOME/IP 发布允许列表/风险分级、`/api/exec` 调用方校验与审计。
+- **安全（2026-12-18 离线收口，待下次上机验证发布）**：敏感/写入/执行接口统一强制当前每日 token（`/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-*`、`/api/leap-bridge`、`/api/logserver`、`/api/link/*`，以及带写入/动作参数的 `/api/wheel`、`/api/state?light`、`/api/vehicle?set|op`、`/api/record` 写操作、`/api/fuse?reset`）；只读接口与 `/api/info`（token 引导入口）暂保持开放。客户端 `BaseClient`/`DvrBase`/`MediaBase`/`Shell`/CarTool `BaseClient` 已改为自动从 `/api/info` 取并缓存每日 token（401 自动刷新重试）。白名单/调用方身份校验、SOME/IP 发布允许列表/风险分级仍为后续。
 - 全功能 root **不是当前路线**；现有受限提权 + 静默 ADB 通道覆盖基本需求。DVR 存储红线：不自动降级写内部存储；外置卷优先，SAF 放开给用户选择并做空间不足警示。
 
 ### 3.3 ActiveLink 首批语义主题

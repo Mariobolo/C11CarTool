@@ -116,7 +116,7 @@ public final class ExecChannels {
                 Sh.writeTextFile(outFile, "");
 
                 // 2. 打 hook（幂等）
-                String r1 = Sh.httpGetLocal(PORT, "/api/df-run?t=c11debug", 90000);
+                String r1 = Sh.httpGetLocal(PORT, "/api/df-run?t=" + AuthToken.current(), 90000);
                 Log.i(TAG, "pump[1] df-run -> " + trunc(r1));
 
                 /*
@@ -167,15 +167,15 @@ public final class ExecChannels {
                  *
                  * 所以改成无条件重建进程。多花约 10 秒，但可靠。
                  */
-                Sh.httpGetLocal(PORT, "/api/logserver?op=close&t=c11debug", 15000);
+                Sh.httpGetLocal(PORT, "/api/logserver?op=close&t=" + AuthToken.current(), 15000);
                 Thread.sleep(1800);
-                String r3open = Sh.httpGetLocal(PORT, "/api/logserver?op=open&t=c11debug", 30000);
+                String r3open = Sh.httpGetLocal(PORT, "/api/logserver?op=open&t=" + AuthToken.current(), 30000);
                 Log.i(TAG, "pump[3] close+open -> " + trunc(r3open));
                 Thread.sleep(9000);   // 等进程真正启动并加载 hook 后的库
 
                 // 4. 触发
                 String r4 = Sh.httpGetLocal(PORT,
-                        "/api/leap-bridge?sync=system_log_service&t=c11debug", 60000);
+                        "/api/leap-bridge?sync=system_log_service&t=" + AuthToken.current(), 60000);
                 Log.i(TAG, "pump[4] trigger -> " + trunc(r4));
 
                 // 5. 轮询输出

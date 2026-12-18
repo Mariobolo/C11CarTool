@@ -127,6 +127,15 @@ public final class PrivilegeWebServer {
                 handleActiveLink(sock, req);
                 return;
             }
+            // [2026-12-18 安全收口] 敏感/写入/执行接口统一强制当前每日 token；
+            // 只读查询与 /api/info（token 引导）暂保持开放；白名单/调用方校验后续再加。
+            if (tokenRequired(path) && !AuthToken.valid(tk)) {
+                Logger.info("Audit", apiName + " 401 unauthorized ("
+                        + (tk == null ? "no-token" : "bad-token") + ")");
+                send(sock, 401, "{\"success\":false,\"code\":401,"
+                        + "\"error\":\"invalid token: pass current daily token as ?t=<token> (see /api/info)\"}");
+                return;
+            }
 
             String body;
             if (path.startsWith("/api/logserver")) {
@@ -296,8 +305,43 @@ public final class PrivilegeWebServer {
     private boolean linkTokenValid(HttpRequest req, String jsonToken) {
         String tk = jsonToken;
         if (tk == null || tk.isEmpty()) tk = req.queryToken();
-        String cur = AuthToken.current();
-        return cur != null && !cur.isEmpty() && tk != null && cur.equalsIgnoreCase(tk.trim());
+        return AuthToken.valid(tk);
+    }
+
+    /**
+     * 敏感/写入/执行接口清单：这些接口必须带当前每日 token；
+     * 只读查询（/api/info、/api/state 无 light、/api/vehicle?get、/api/record 纯读、
+     * /api/wheel 纯读、/api/update、/api/fuse 纯读）保持开放，白名单/调用方校验待后续。
+     */
+    private static boolean tokenRequired(String path) {
+        String p = apiOf(path);
+        if (p.startsWith("/api/exec") || p.startsWith("/api/someip")
+                || p.startsWith("/api/adb-tn") || p.startsWith("/api/grant")
+                || p.startsWith("/api/df-run") || p.startsWith("/api/df-probe")
+                || p.startsWith("/api/leap-bridge") || p.startsWith("/api/logserver")) {
+            return true;
+        }
+        if (p.startsWith("/api/wheel")) {
+            return param(path, "mode") != null || param(path, "target") != null
+                    || param(path, "key") != null || param(path, "action") != null
+                    || param(path, "clear") != null || param(path, "test") != null;
+        }
+        if (p.startsWith("/api/state")) {
+            return param(path, "light") != null;
+        }
+        if (p.startsWith("/api/vehicle")) {
+            return param(path, "set") != null || param(path, "op") != null;
+        }
+        if (p.startsWith("/api/record")) {
+            return param(path, "dir") != null || param(path, "high") != null
+                    || param(path, "low") != null || param(path, "clean") != null
+                    || param(path, "canrecord") != null || param(path, "mark") != null
+                    || param(path, "del") != null || param(path, "force") != null;
+        }
+        if (p.startsWith("/api/fuse")) {
+            return param(path, "reset") != null;
+        }
+        return false;
     }
 
     private static long ageOf(long at, long now) {

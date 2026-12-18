@@ -17,7 +17,7 @@
 ```
 
 - 传输：车机本机回环 HTTP（默认 `127.0.0.1:8092`，若底座启动端口递增以 `/api/info` 的 `port` 为准）。
-- 所有 `/api/link/*` 接口强制校验**当前每日 token**（`AuthToken.current()`）；POST 放在 JSON `"token"`，GET/SSE 放在 `?t=<token>` 或 `X-C11-Token` 头。token 获取见 `GET /api/info`（开放模式下返回今日 token；后期白名单授权制另行加上）。
+- 所有 `/api/link/*` 接口强制校验**当前每日 token**（`AuthToken.current()`）；POST 放在 JSON `"token"`，GET/SSE 放在 `?t=<token>` 或 `X-C11-Token` 头。token 获取见 `GET /api/info`（开放引导入口返回今日 token；后期白名单授权制另行加上）。2026-12-18 起（下版生效）敏感/写入/执行接口也统一强制当前 token，只读查询暂开放，见 [PROTOCOL.md](PROTOCOL.md) §2.1。
 - 注册表**只在内存**，不写盘；底座重启/被杀后自动清空，客户端重连时自动重注册。
 
 ## 2. 默认参数与限额

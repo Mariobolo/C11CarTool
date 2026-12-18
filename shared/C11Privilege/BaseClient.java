@@ -31,6 +31,9 @@ public final class BaseClient {
 
     /** 底座地址 */
     public static final String BASE = "http://127.0.0.1:8092";
+    /** 当前每日 token 缓存（从开放引导接口 /api/info 获取；敏感接口必须携带） */
+    private static volatile String sToken;
+    private static volatile long sTokenAt;
 
     /** 常用超时 */
     public static final long T_QUICK   = 1_500;    // 状态探测
@@ -301,8 +304,66 @@ public final class BaseClient {
     // 内部 HTTP
     // ══════════════════════════════════════════════════════
 
-    /** GET 请求，失败返回 null（不抛异常）。 */
+    /**
+     * 获取当前每日 token：从 /api/info 的 auth.token 读取并缓存 5 分钟；
+     * 遇到 401 会强制刷新重试一次。/api/info 保持开放作为 token 引导入口。
+     */
+    private static String token() {
+        long now = System.currentTimeMillis();
+        if (sToken != null && now - sTokenAt < 300_000L) return sToken;
+        String info = rawGet("/api/info", 2500L);
+        if (info != null) {
+            String pat = "\"token\"";
+            int i = info.indexOf(pat);
+            if (i >= 0) {
+                int c = info.indexOf(':', i + pat.length());
+                if (c >= 0) {
+                    int s = c + 1;
+                    while (s < info.length() && Character.isWhitespace(info.charAt(s))) s++;
+                    if (s < info.length() && info.charAt(s) == '"') {
+                        s++;
+                        int e = info.indexOf('"', s);
+                        if (e > s) {
+                            sToken = info.substring(s, e);
+                            sTokenAt = now;
+                        }
+                    }
+                }
+            }
+        }
+        return sToken;
+    }
+
+    private static void refreshToken() {
+        sToken = null;
+        sTokenAt = 0L;
+    }
+
+    /** GET 请求（自动附带当前每日 token；401 时刷新 token 重试一次），失败返回 null。 */
     private static String get(String path, long timeoutMs) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            String tk = token();
+            String p = path;
+            if (tk != null && !tk.isEmpty() && !p.contains("t=")) {
+                p = p + (p.indexOf('?') >= 0 ? "&" : "?") + "t=" + enc(tk);
+            }
+            HttpResult r = httpGet(p, timeoutMs);
+            if (r.code == 401 && attempt == 0) {
+                refreshToken();
+                continue;
+            }
+            return r.code == 200 ? r.body : null;
+        }
+        return null;
+    }
+
+    private static final class HttpResult {
+        int code;
+        String body;
+    }
+
+    private static HttpResult httpGet(String path, long timeoutMs) {
+        HttpResult res = new HttpResult();
         HttpURLConnection c = null;
         try {
             URL u = new URL(BASE + path);
@@ -311,24 +372,29 @@ public final class BaseClient {
             c.setConnectTimeout((int) Math.min(3000, timeoutMs));
             c.setReadTimeout((int) timeoutMs);
             c.setUseCaches(false);
-
             int code = c.getResponseCode();
-            if (code != 200) return null;
-
+            res.code = code;
+            if (code != 200) return res;
             StringBuilder sb = new StringBuilder();
-            try (BufferedReader r = new BufferedReader(
+            try (BufferedReader br = new BufferedReader(
                     new InputStreamReader(c.getInputStream(), "UTF-8"))) {
                 String line;
-                while ((line = r.readLine()) != null) sb.append(line);
+                while ((line = br.readLine()) != null) sb.append(line);
             }
-            return sb.toString();
+            res.body = sb.toString();
+            return res;
         } catch (Throwable t) {
-            return null;
+            return res;
         } finally {
             if (c != null) {
                 try { c.disconnect(); } catch (Throwable ignored) { }
             }
         }
+    }
+
+    private static String rawGet(String path, long timeoutMs) {
+        HttpResult r = httpGet(path, timeoutMs);
+        return r.code == 200 ? r.body : null;
     }
 
     private static String enc(String s) {

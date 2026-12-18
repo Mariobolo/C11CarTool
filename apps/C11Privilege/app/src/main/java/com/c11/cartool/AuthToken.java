@@ -156,6 +156,18 @@ public final class AuthToken {
         return true;
     }
 
+    /**
+     * 严格校验：仅接受当前每日 token（大小写不敏感，忽略首尾空白）。
+     * 供敏感 HTTP 接口的统一鉴权门使用；/api/info 保留开放以便调用方获取当日 token。
+     */
+    public static boolean valid(String provided) {
+        if (provided == null) return false;
+        String p = provided.trim();
+        if (p.isEmpty()) return false;
+        String cur = current();
+        return cur != null && !cur.isEmpty() && cur.equalsIgnoreCase(p);
+    }
+
     /** 状态（供 /api/info） */
     public static String statusJson(Context ctx) {
         synchronized (lock) {
