@@ -1,131 +1,181 @@
-# C11Suite — 零跑 C11 车机应用套件
+# C11Suite —— 零跑 C11 车机应用套件
 
-> 2023 款零跑 C11（`msmnile_gvmq` / Android 9 / API 28）
-> 版本：v1.2.0 · 2026-12-15
+> 适用车型：2023 款零跑 C11（`msmnile_gvmq` / Android 9 / API 28）
+> 当前状态：**开发/实验阶段**（底座已有实验版 Release；其余应用持续迭代中）
 
-一套面向 C11 车机的**解耦多应用套件**：一个能力底座 + 三个功能应用，各自独立部署、独立崩溃、独立演进。
+C11Suite 是一套解耦的车机应用套件：**一个权限/整车总线底座 + 三个功能应用**，各自独立部署、独立崩溃、独立演进。底座统一承担跨域权限、只读整车信号订阅、事件分发与部分车控通道，功能应用只通过本机 HTTP 调用它。
+
+---
+
+## 项目组成
+
+| 应用 | 包名 | 定位 | 文档 | 示例代码 |
+|---|---|---|---|---|
+| **C11Privilege** | `com.c11.privilege` | 权限与整车总线接口底座（HTTP :8092）：动态状态、SOME/IP、方控、录像生命周期、ActiveLink 主动接口、更新中心 | [docs/C11Privilege.md](docs/C11Privilege.md) | [shared/C11Privilege/](shared/C11Privilege/) |
+| **C11CarTool** | `com.c11.cartool` | 车控 / 仪表盘 / 诊断 / 手机扫码测控工具（独立 Git 仓库，位于 `apps/C11CarTool/`） | [docs/C11CarTool.md](docs/C11CarTool.md) | [shared/C11CarTool/](shared/C11CarTool/) |
+| **C11Dvr** | `com.c11.dvr` | 多路行车记录 / 哨兵 / 环视（取帧、零拷贝编码、落盘与配额，开发中） | [docs/C11Dvr.md](docs/C11Dvr.md) | [shared/C11Dvr/](shared/C11Dvr/) |
+| **C11Media** | `com.c11.media` | 方控 / 媒体 / 通知监听与悬浮信息（去 Shizuku 化，开发中） | [docs/C11Media.md](docs/C11Media.md) | [shared/C11Media/](shared/C11Media/) |
+
+### 设计原则
+1. **权限与功能隔离**：权限逻辑只在 `C11Privilege`，功能应用通过 HTTP 消费能力，不各自复制提权代码。
+2. **单一职责**：每个应用只做自己的一件事。
+3. **独立部署**：任一应用独立安装、独立运行、独立演进。
+4. **事件优先、只读优先**：整车数据以只读订阅/事件推送为主；控车类写入必须白名单与风险分级，禁止任意 SOME/IP event/value。
+5. **诚实数据**：未确认来源/未标定的能力不编造数据、不放“假按钮”；状态明确区分成功/失败/不可用。
 
 ---
 
 ## 目录结构
 
-```
+```text
 C11Suite/
-├── apps/
-│   ├── C11CarTool/      主仪表盘 / 车控 / 诊断 / Web 中控（独立子仓库）
-│   ├── C11Privilege/    ★ 权限底座（HTTP :8092，唯一持有跨域能力的组件）
-│   ├── C11Dvr/          录像 / 哨兵 / 环视
-│   └── C11Media/        方控 / 媒体 / 通知监听
-├── shared/              共享基础代码
-├── docs/                公开文档
-├── tools/               公开工具脚本
-└── README.md
+├── apps/                          # 四个主程序（大件）
+│   ├── C11Privilege/              # 权限底座（Android Gradle 工程）
+│   ├── C11CarTool/                # 车控工具（独立 Git 仓库，父仓库不收录）
+│   ├── C11Dvr/                    # 行车记录/哨兵/环视
+│   └── C11Media/                  # 方控/媒体
+├── docs/                          # 公开文档
+│   ├── C11Privilege.md            # 立项与发展历程 + 如何使用
+│   ├── C11CarTool.md
+│   ├── C11Dvr.md
+│   ├── C11Media.md
+│   └── reference/                 # 深入参考：接口协议、ActiveLink 规范、构建环境、SOME/IP 信号表
+├── shared/                        # 各应用的示例代码（与 apps 同名分目录）
+│   ├── C11Privilege/              # BaseClient.java、ActiveLinkClient.java
+│   ├── C11CarTool/                # CarToolBaseExample.java
+│   ├── C11Dvr/                    # DvrBaseExample.java
+│   └── C11Media/                  # MediaWheelExample.java
+├── tools/                         # 预留工具目录
+├── README.md                      # 本文件：项目介绍、功能、构建与使用总览
+└── CONTRIBUTING.md                # 参与贡献与隐私脱敏规范
 ```
 
-> `_private/`（内部资料）与 `_archive/`（历史备份）已加入 `.gitignore`，只在本地保留，不随仓库发布。
+> `_private/`、`_archive/` 为维护者本地内部资料/历史备份，已在 `.gitignore` 中排除，不属于公开仓库内容。  
+> `apps/C11CarTool/` 是独立 Git 仓库，父仓库的 `.gitignore` 不收录它；克隆本套件后如需 CarTool，请按其自身仓库说明获取/管理。
 
 ---
 
-## 四应用概览
-
-| 应用 | 包名 | 职责 |
-|---|---|---|
-| **C11Privilege** | `com.c11.privilege` | 权限底座。唯一持有跨域能力的组件，HTTP 端口 8092，其余应用只调它的 API |
-| **C11CarTool** | `com.c11.cartool` | 仪表盘 UI / 车控 / 诊断 / Web 中控 |
-| **C11Dvr** | `com.c11.dvr` | 录像 / 哨兵 / 环视 / 第三人称视角 |
-| **C11Media** | `com.c11.media` | 方控 / 媒体 / 通知监听 |
-
-**设计原则（强烈建议共创者先读）：**
-
-1. **权限与功能物理隔离** —— 权限代码只出现在 `C11Privilege`，功能应用通过 HTTP 调它。
-2. **单一职责** —— 每个应用只做一件事。
-3. **可独立部署** —— 任一应用崩溃不影响其他应用。
-4. **能力自足** —— 底座的能力来源必须是它自己，不依赖外部条件。
-
----
-
-## 已实现的能力（v1.2.0）
+## 主要功能
 
 ### C11Privilege（底座）
-
-| 能力 | 接口 |
-|---|---|
-| 仪表让位 / 撤遮罩 | `/api/someip?native=1&...`（1004 让位 / 1005 撤遮罩）|
-| 氛围灯（RGB）| `/api/state?light=255,0,0` |
-| 车辆信号（22 项）| `/api/state?source=settings` |
-| 系统 SDK（VIN / 车型 / 位置 / 地址等）| `/api/vehicle?get=vin` |
-| 命令执行 | `/api/exec?cmd=...` |
-| 方控映射 / 录像水位 / 熔断 | `/api/wheel` `/api/record` `/api/fuse` |
-| 通用 SOME/IP 发送 | `/api/someip?native=1&app=&service=&instance=&group=&event=&value=` |
-| 当日 token | `/api/info` |
-
-`C11Privilege` 的详细协议与调度说明在 `apps/C11Privilege/README.md`。
+- 统一 HTTP API（`127.0.0.1:8092`）：`/api/info`、`/api/state`（Settings 22 项 / vsomeip 动态状态）、`/api/vehicle`、`/api/wheel`、`/api/record`、`/api/someip`、`/api/exec`、`/api/adb-tn`、`/api/grant`、`/api/update`；
+- **ActiveLink v1 主动接口**：`/api/link/register|stream|unregister|reply|status`，注册租约（60s TTL / 15s 续租 / 提前 10s 提醒 / 5s 断线宽限）、SSE 推送事件与持续遥测、反向调用注册回调；支持应用只加“注册 + 消息处理”即可接入；
+- 动态状态已打通 CAN SOME/IP（vsomeip 本地订阅）；当前仍在把常驻 daemon 与事件桥纳入标准启停/缓存流程；
+- 更新中心：GitHub + Gitee 双源检查、下载校验、用户确认安装；
+- 已有实验版 Release：`c11privilege-v0.1.2-exp.3`（详见 [docs/C11Privilege.md](docs/C11Privilege.md)）。
 
 ### C11CarTool
+- 网格化仪表盘、车况瓦片、多通道车控（空调/车窗/灯光/车锁等）、手机扫码测控、一键诊断/日志、全车信号清单/全部车控；正在做新 UI 与“走底座”重构。详见 [docs/C11CarTool.md](docs/C11CarTool.md)。
 
-主仪表盘、车控、诊断、Web 中控 —— 详见 `apps/C11CarTool/README.md`。
+### C11Dvr
+- 多路取帧/编码/安全落盘、配额与水位清理、断电保护；D1 零拷贝优化已落地（历史上机记录四路 CPU 约 81–97% → 约 25–27%）；断流恢复/烤机/SAF 与哨兵状态机仍在开发中。详见 [docs/C11Dvr.md](docs/C11Dvr.md)。
 
-### C11Dvr / C11Media
+### C11Media
+- 方控接管、媒体通知监听/悬浮信息、播放器管理；已去 Shizuku 化，执行通道改走底座；真实 WHEEL/CAN 媒体键事件源待底座统一接入。详见 [docs/C11Media.md](docs/C11Media.md)。
 
-详见各自目录下的 README。
+> 第三方车友分享的仪表盘/修改版地图等仅作私下研究，不属于本项目代码/发布内容，不在仓库内集成或分发。
 
 ---
 
-## 快速开始
+## 快速开始（克隆后如何编译）
 
-### 环境
+### 环境要求
+- **JDK 17**
+- **Gradle 7.6.4**（AGP 7.4.2）
+- **Android SDK Platform 28**（`compileSdk 28` / `minSdk 28` / `targetSdk 28`）
+- **Android SDK Build-Tools 30.0.3**（可按本机环境调整，但需与 Gradle 配置兼容）
+- 建议 Linux/macOS 或 Windows + Git Bash；原生模块编译需要匹配的 NDK/CMake（部分工程可用 `NO_NATIVE=1` 跳过本机原生构建，使用仓库内预编译资产/`jniLibs`）。
 
-- JDK 17，Gradle 7.6.4
-- Android SDK Platform 28，build-tools
-- 构建（示例）：
-
+### 通用构建步骤
 ```bash
+git clone <本仓库地址> C11Suite
+cd C11Suite
+
+# 1) 指定工具环境（按本机路径修改）
+export JAVA_HOME=/path/to/jdk17
+export ANDROID_HOME=/path/to/Android/Sdk
+export PATH="$JAVA_HOME/bin:$PATH"
+
+# 2) 如项目缺少 local.properties，可自行生成（Windows 路径用反斜杠或转义）
+# sdk.dir=/path/to/Android/Sdk
+
+# 3) 构建底座（已验证离线可构建；原生资产随仓库提交，无需本机编 NDK）
 cd apps/C11Privilege
-gradle assembleDebug        # 或使用 gradlew
+NO_NATIVE=1 gradle assembleDebug --offline
+# 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
 
-产物在 `apps/<app>/app/build/outputs/apk/debug/app-debug.apk`。
+其它应用：
+```bash
+# C11Dvr（含原生相机依赖/预编译 jniLibs；开发中，按本机原生环境构建）
+cd apps/C11Dvr
+gradle assembleDebug --offline
 
-> Windows 下注意：各子项目有各自的 `local.properties`（含本机 SDK 路径），
-> 已在 `.gitignore` 中排除，克隆后请自行生成。
+# C11Media（当前开发版，纯 Java/资源为主）
+cd apps/C11Media
+gradle assembleDebug --offline
+
+# C11CarTool 为独立 Git 仓库，构建方式以其自身 README/build.gradle 为准：
+cd apps/C11CarTool
+gradle assembleDebug --offline
+```
+- `local.properties`、`build/`、`*.apk` 等不入库；`gradlew` 如不可用可直接使用系统 `gradle` 或按各应用 `build.sh`。
+- **C11Privilege 构建注意事项**：
+  - 必需原生载荷已随仓库提交（`assets/dfx`、`assets/pubinit`、`assets/someip/vsomeip_sub`、`assets/someip/c11sub`），因此不需要本机重新编译它们；
+  - 更新中心固定校验底座 **debug 签名证书**；如果要使用官方更新链路，请保持相同签名 keystore，或修改 `UpdateRegistry.expectedCert` 并发布自己的 Release；
+  - 更完整的工具版本、资产清单、FAQ 见 [docs/reference/BUILD_ENVIRONMENT.md](docs/reference/BUILD_ENVIRONMENT.md)。
+- **C11Dvr/C11Media/C11CarTool 当前处于开发迭代阶段**：如遇 Gradle 配置/原生库/签名相关差异，请以各应用目录内 `build.gradle`、`README.md` 及实际 Release 说明为准。
 
 ### 安装
-
-普通 ADB 安装：`adb install -r app-debug.apk`。
-应用内的接口说明见各应用的 README。
+```bash
+adb install -r apps/C11Privilege/app/build/outputs/apk/debug/app-debug.apk
+# 需要时手动启动底座 Activity
+adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
+```
+其余应用同样 `adb install -r <apk>`；安装后按各应用文档完成权限/辅助功能/通知监听等配置。
 
 ---
 
-## 参与共创 / Contributing
+## 文档与示例代码
 
-欢迎一起把 C11 车机体验做好，也欢迎提交 bug 报告、改进建议或代码。
+### 四篇应用文档（`docs/`）
+- [C11Privilege.md](docs/C11Privilege.md)：底座立项/发展历程、能力边界、构建与调用、ActiveLink 接入；
+- [C11CarTool.md](docs/C11CarTool.md)：车控工具背景、版本演进、功能、安装/构建与底座迁移；
+- [C11Dvr.md](docs/C11Dvr.md)：多路录像/零拷贝/存储红线/哨兵现状与使用；
+- [C11Media.md](docs/C11Media.md)：方控/媒体/去 Shizuku 化与当前接入状态。
 
-- **先看 [CONTRIBUTING.md](CONTRIBUTING.md)**：贡献流程、代码规范、隐私要求。
-- **提 issue**：请附日志（脱敏）、设备信息、复现步骤。
-- **提 PR**：请基于 `main` 分支，一个小 PR 做一个事。
-- **讨论**：可以先在 issue 里聊，再动手。
+### 深入参考（`docs/reference/`）
+- [PROTOCOL.md](docs/reference/PROTOCOL.md) —— HTTP API 协议总表（`/api/*`、错误码、示例）
+- [ACTIVELINK_V1.md](docs/reference/ACTIVELINK_V1.md) —— ActiveLink v1 主动接口规范（注册/租约/SSE/遥测/invoke）
+- [BUILD_ENVIRONMENT.md](docs/reference/BUILD_ENVIRONMENT.md) —— 编译环境、预编译资产清单、签名与构建 FAQ
+- [SOMEIP_SIGNALS.md](docs/reference/SOMEIP_SIGNALS.md)、[SOMEIP_SIGNALS_351.csv](docs/reference/SOMEIP_SIGNALS_351.csv)、[SOMEIP_SIGNALS_351.json](docs/reference/SOMEIP_SIGNALS_351.json)、[SOMEIP_SERVICES.json](docs/reference/SOMEIP_SERVICES.json)、[SOMEIP_DATA_FORMAT.md](docs/reference/SOMEIP_DATA_FORMAT.md) —— SOME/IP 服务/信号与数据格式参考
+
+### 示例代码（`shared/`，与 `apps/` 同名分目录）
+- `shared/C11Privilege/BaseClient.java` —— 底座统一客户端（纯 Java，`com.c11.base`；其它示例也复用它）
+- `shared/C11Privilege/ActiveLinkClient.java` —— ActiveLink v1 最小客户端（自动注册/续租/SSE 重连/回调）
+- `shared/C11CarTool/CarToolBaseExample.java` —— CarTool 通过底座读取状态/车辆信息的只读示例
+- `shared/C11Dvr/DvrBaseExample.java` —— DVR 录像生命周期接口只读示例
+- `shared/C11Media/MediaWheelExample.java` —— Media 使用 `/api/wheel` 的示例（默认只读）
+
+示例均为纯 Java 源文件，可直接随工程编译或用 JDK 17 独立编译；具体命令见各文件头部注释。文档中会明确指向对应 `shared/<应用>/` 文件。
+
+---
+
+## 参与贡献
+
+欢迎提交 Bug 报告、改进建议或代码：
+- 先读 [CONTRIBUTING.md](CONTRIBUTING.md)（贡献流程、代码规范、隐私脱敏要求）；
+- 提 Issue 请附脱敏日志、设备信息、复现步骤；
+- 提 PR 建议基于主分支、小步修改、一个 PR 做一件事；改接口/行为请同步更新对应 `docs/<应用>.md` 与示例。
 
 ### 隐私与脱敏（重要）
-
-提交内容**不要包含**：
-
-- 个人身份信息（真实姓名、邮箱、车牌、VIN、设备序列号、GPS 位置）
-- 第三方应用名称、包名、签名、反编译内容
-- 账号、token、密钥、私有服务器地址、内网 IP
-- 从车机抓取的原始日志（请先脱敏）
-
-> 违反以上要求的 PR 会被直接关闭。详细见 CONTRIBUTING.md。
+提交内容不要包含：真实姓名/邮箱/车牌/VIN/设备序列号/GPS 位置；账号、token、密钥、私有服务器/内网地址；未脱敏的原始车机日志或第三方应用私有数据。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ---
 
-## 文档
+## 许可与声明
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) — 贡献指南
-- `apps/*/README.md` — 各应用说明
-- `docs/` — 公开技术文档
-
----
-
-## 许可
-
-见 [LICENSE](LICENSE)（如有）。
+- 许可：目前仓库根目录未附带 LICENSE 文件；如需再分发/商用请先与作者确认。
+- 本项目为第三方技术研究与个人车机测试工具，与车辆厂商无隶属关系；**车控指令可能因车型、年款、固件版本不同而存在差异**，使用风险由使用者自行承担。
+- 所有车辆相关测试请在驻车/台架/有人在场条件下进行；行车中请勿调试或依赖本工具替代原车仪表、告警与安全系统。
+- 第三方车友分享的修改版地图、仪表工具等仅私下研究，不随本项目发布或分发。

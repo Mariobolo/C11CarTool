@@ -306,7 +306,7 @@ GET /api/adb-tn?op=connect|disconnect|exec&...
 
 ### 3.16 `/api/link/*` — C11 ActiveLink v1 主动接口（2026-12-18 新增）
 
-> 完整规范、消息格式、限额/租约语义、主题清单、最小 Java 客户端见 **[ACTIVELINK_V1.md](ACTIVELINK_V1.md)** 与 [examples/ActiveLinkClient.java](examples/ActiveLinkClient.java)。
+> 完整规范、消息格式、限额/租约语义、主题清单、最小 Java 客户端见 **[ACTIVELINK_V1.md](ACTIVELINK_V1.md)** 与 [shared/C11Privilege/ActiveLinkClient.java](../../shared/C11Privilege/ActiveLinkClient.java)。
 
 用途：底座主动向车友 App 推送实时事件/持续遥测，并可反向调用 App 注册的 handler；应用只需“注册一次 + 一个消息处理函数”，不再高频轮询 `/api/state`。
 

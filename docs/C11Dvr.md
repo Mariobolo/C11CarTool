@@ -1,0 +1,78 @@
+# C11Dvr —— 多路行车记录、哨兵与环视
+
+> 包名：`com.c11.dvr`　｜　当前开发版：`0.1.0`（`app/build.gradle`；尚处于上机调试阶段，未发布独立稳定版）　｜　源码：`apps/C11Dvr/`
+
+C11Dvr 是从 C11CarTool 的录像/环视能力中拆出的独立应用，目标是在 C11 车机上提供低开销的多路行车录像、断电/断流保护、停车哨兵与环视（含第三人称视角原型）。它依赖车机相机 HAL（`lp_around`/HAB 相关库）和 C11Privilege 底座，是套件里性能优化和上机验证投入最多的模块之一。
+
+---
+
+## 1. 立项背景与目标
+
+- **背景**：车机自带行车记录/哨兵能力有限，而 Android 侧通过 AIS/QCarCam 取帧可以做多路录像与自定义逻辑；早期 CarTool 内的录像实现（rec/avm 源码）与权限、车控、诊断耦合过重。
+- **目标**：
+  1. 拆成独立 `com.c11.dvr`，独立部署、崩溃隔离；
+  2. 多路（最多 4 路）摄像头同时取帧/编码/落盘，降低 CPU/内存/发热；
+  3. 稳定的分段录制、断电保护（临时段可播放）、配额/水位清理、重要片段保护；
+  4. 后续支持断流恢复、停车哨兵与环视/第三人称视角。
+
+## 2. 发展历程
+
+| 时间/阶段 | 里程碑 | 说明 |
+|---|---|---|
+| 2026-12-11 起 | 骨架拆分 | `rec/`、`avm/` 等 20 余个源码类迁入独立工程；自定义包名 `com.c11.dvr`，补齐 arm64-v8a 预编译 jniLibs 与 JNI 源码 `cpp/qccamjni.c` |
+| 开发中期 | 多路取证与编码链路 | `QCarCamJni`/`RecordService`/`MediaCodecFrameSink`/`SafeMp4Writer`/`RecordingController`/`RecordingQuotaManager`/`StoragePolicy` 等实现；分段录制、水位/配额与安全落盘 |
+| 2026-12-16~17 | **D1 零拷贝优化落地** | native 直接从 ION 帧转 NV12 写编码器输入 buffer，减少 Java 堆分配与拷贝；项目上机记录显示四路录制 CPU 从约 81–97% 降到约 25–27%，长跑与过夜片段抽检可正常解码（历史实验数据，随版本/环境有差异） |
+| 当前（2026-12-18） | 存储/恢复/哨兵收尾阶段 | 四路录制内核与 D1 已验证；**M2 断流/冻结恢复、60min 烤机、SAF 落地、哨兵状态机（SentrySession）等尚未完成**；当前车机可运行，但自动哨兵录像尚未可用 |
+
+## 3. 功能与代码结构
+
+### 3.1 已具备
+- **取帧/编码/落盘**：AIS/QCarCam 取帧（1280×960 等，相机 HAL 由车机提供），MediaCodec H265 优先/HEVC 硬编，MP4 安全写入（临时文件→moov→原子改名，断电保护）。
+- **多路录像与配额**：多路同时录制（已做过 4 路实车实验）、分段、重要片段标记、水位清理、配额/存储策略、录前空间判断。
+- **低开销**：D1 优化后无 Java 每帧分配/大幅减少拷贝，CPU 与发热明显下降；`H264ByteRingBuffer`、`MotionDetector` 为事件回看/哨兵检测准备。
+- **播放/辅助界面**：录像/回放 Activity、转向弹窗、权限/自启辅助（`assist/PermissionCenter`、`BootGuard`/`BootReceiver` 等）。
+- **环视原型**：`avm/` 的 `BevStitcher`/`FisheyeModel`/`Homography`/`BevActivity`；第三人称视角仍属后续目标。
+
+### 3.2 当前重要边界/待办
+- **存储路线（已定红线）**：
+  - 不自动降级写内部存储；车机内部空间少且属系统设计限制；
+  - 优先确认外置卷识别（硬件/OTG/exFAT/挂载/Vold）；识别后走 SAF；
+  - **若系统确实识别不到外置存储，SAF 仍放开让用户选择目录（内部/外置均可选）**；选完查询可用空间，空间过小要**明确警示用户**（说明空间少/系统设计缺陷/风险），由用户决定，不搞“完全禁止”。当前外部存储识别/SAF 落地尚未收尾。
+- **M2/M3/M4**：断流/冻结/编码器错误自动恢复、60 分钟连续烤机、断流后同一 mp4 仍可播等仍在排期；M4 相关 UI/交互待整理。
+- **哨兵自动化尚未实现**：`rec/` 中已有 `H264ByteRingBuffer`/`MotionDetector`/`PowerStateWatcher` 等准备件，但完整 **SentrySession 状态机** 与自动布防/低功耗录像未完成；且 `strCarSentinelMode` 实测不是实时状态位，哨兵休眠时 CAN 事件大量不发，需要自建判据（如 Settings `strCarVehicleLock`/`camera_acc_sts`/`gear_level` 等辅助）并在车机唤醒/有人在场条件做受控标定。
+- **构建/发布**：当前为开发版、未发布独立稳定 Release；源码中保留预编译 arm64-v8a 相机依赖（`libais_client.so`、`libuhab.so`、`libqccamjni.so` 等）与 `cpp/qccamjni.c`；完整构建环境需匹配 NDK/原生依赖，详见 `apps/C11Dvr/app/build.gradle` 和根 README。
+
+## 4. 如何使用
+
+### 4.1 构建
+环境同套件：JDK 17、Gradle 7.6.4、Android SDK Platform 28、Build-Tools 30.0.3；DVR 含 native 代码/预编译 so。
+```bash
+cd apps/C11Dvr
+export JAVA_HOME=/path/to/jdk17
+export ANDROID_HOME=/path/to/Android/Sdk
+# 若本机 NDK/cmake 完整，可直接构建；否则可尝试 NO_NATIVE=1 使用已有预编译 jniLibs
+gradle assembleDebug --offline
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+```
+- 该工程处于开发阶段，不同机器上 native 构建配置可能需调整；以 `app/build.gradle` 与本地构建环境为准。
+
+### 4.2 安装与现场使用（开发阶段）
+1. 安装 APK（`adb install -r ...`），并确保 C11Privilege 可用（DVR 通过底座获取权限/录像生命周期接口）；
+2. 按界面/设置完成存储目录（SAF）与录制参数；**内部存储空间小，如选择内部/小空间会收到空间警示，请自行评估**；
+3. 录像/回放页面用于验证片段与重要标记；行车/停车场景测试请确保驻车并遵守安全要求；
+4. 与底座录像生命周期接口交互示例见 `shared/C11Dvr/DvrBaseExample.java`（只读查询用量/可继续录、标记重要/水位/清理等接口说明见 `reference/PROTOCOL.md` 的 `/api/record`）。
+
+### 4.3 与底座协作
+- 权限/相机授权、录像生命周期（用量/清理/标记/目录/水位）由 C11Privilege 提供 HTTP 接口，DVR 负责取帧、编码、落盘、状态机；
+- 推荐通过 `BaseClient`（`shared/C11Privilege/BaseClient.java`）调用 `/api/record`；未来哨兵状态机可复用底座动态状态/ActiveLink 事件（如落锁/钥匙档/档位/电压），但**只有确认可靠的数据源才用于自动布防**，无数据时 fail-closed。
+
+## 5. 示例代码
+- [`shared/C11Dvr/DvrBaseExample.java`](../shared/C11Dvr/DvrBaseExample.java)：DVR 与底座录像生命周期接口的最小只读示例（依赖 `shared/C11Privilege/BaseClient.java`）。
+- 底座通用客户端：[`shared/C11Privilege/BaseClient.java`](../shared/C11Privilege/BaseClient.java)
+
+## 6. 相关文档
+- [C11Privilege.md](C11Privilege.md) —— 底座权限/录像生命周期/动态状态/ActiveLink
+- [reference/PROTOCOL.md](reference/PROTOCOL.md) —— `/api/record`、`/api/state` 等接口
+- [reference/BUILD_ENVIRONMENT.md](reference/BUILD_ENVIRONMENT.md) —— 通用构建环境
+
+> 风险提示：DVR 涉及相机 HAL/编码器/存储/电源状态，测试请驻车/台架进行；不保证在所有车型/固件上可用；哨兵录像尚未实现，勿将其当作已交付的防盗/监控方案。

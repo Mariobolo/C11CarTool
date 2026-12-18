@@ -2,7 +2,7 @@
 
 > 权威来源：`c11carcontrol202008` CarDefineUtils（原厂车控中枢）
 > 补充来源：MultiMedia SomeIpSubManager、LeapmotorIflySpeech CanHeadUtils
-> 完整 JSON：[SOMEIP_SERVICES.json](SOMEIP_SERVICES.json)、[CAN_SIGNALS.json](CAN_SIGNALS.json)
+> 完整 JSON：[SOMEIP_SERVICES.json](SOMEIP_SERVICES.json)；车友整理的 351 条信号见 [SOMEIP_SIGNALS_351.json](SOMEIP_SIGNALS_351.json)
 
 ---
 
@@ -117,7 +117,7 @@
 
 ## 八、2534 个 CAN 信号
 
-完整字典见 [CAN_SIGNALS.json](CAN_SIGNALS.json)，44 个模块：
+完整 CAN 字典属内部参考资料，不随公开仓库分发；本仓库公开的 SOME/IP 释义见 [SOMEIP_SIGNALS_351.json](SOMEIP_SIGNALS_351.json) / [SOMEIP_SIGNALS_351.csv](SOMEIP_SIGNALS_351.csv)。下表列出 44 个模块：
 
 | 模块 | 数量 | 说明 |
 |---|---|---|

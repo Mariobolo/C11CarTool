@@ -1,0 +1,127 @@
+# C11Privilege —— 权限与整车总线接口底座
+
+> 包名：`com.c11.privilege`　｜　HTTP：`127.0.0.1:8092`　｜　当前实验版：`0.1.2-exp.3`（ActiveLink v1 为后续开发中能力）
+
+C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**：把跨域能力、只读车辆总线订阅、受限命令通道和更新中心收在一个应用里，其余应用只通过本机 HTTP 消费能力，避免每个功能 App 各自复制一套提权代码。
+
+---
+
+## 1. 立项背景与目标
+
+- **背景**：C11CarTool 等应用早期各自直接调用车机权限通道，权限代码重复、难以维护，也不利于独立演进；套件需要一个稳定的“能力底座”。
+- **目标**：
+  1. 权限与功能物理隔离：跨域能力只存在于底座，功能应用通过 HTTP 调用；
+  2. 可独立部署、独立崩溃、独立演进；
+  3. 以**只读订阅整车总线 + 固定语义接口**为主，逐步减少对慢速命令泵的依赖；
+  4. 统一鉴权、审计、更新与版本发布方式；
+  5. 所有车辆控制能力必须受白名单/风险分级约束，禁止任意 SOME/IP event/value 写入。
+
+## 2. 发展历程
+
+| 时间 | 里程碑 | 说明 |
+|---|---|---|
+| 2026-12-11 | 立项与架构规范 | 确立“一个底座 + 三个功能应用”、HTTP 8092、单入口、能力自足等原则 |
+| 2026-12-17 | `v0.1.0-exp.1` 实验版 | 底座初版：命令泵/DF 通道、Binder 能力、Settings 只读、通用命令、token、审计 |
+| 2026-12-17 | `v0.1.1-exp.2` 更新中心 v1 | `/api/update`：GitHub+Gitee 双源检查、下载校验、用户确认安装 |
+| 2026-12-17 | `v0.1.2-exp.3` | **动态状态**：vsomeip 本地订阅打通（CAN 36931/36932/17424）；预编译原生资产入库、构建环境与可复现构建文档补齐 |
+| 2026-12-18 | **ActiveLink v1 主动接口** | 规范/服务端/语义归一化/最小客户端离线实现；设备上完成 SSE 推送、租约续租/过期、真实遥测验证；新增回环事件输入桥（18093） |
+
+> 发布页：GitHub/Gitee 仓库 `Mariobolo/C11CarTool`（Gitee 为 `MarioBolo/C11CarTool`）的 Releases，tag 形如 `c11privilege-v0.1.2-exp.3`。各模块 Release 前缀：`c11privilege-v`、`c11dvr-v`、`c11cartool-v`、`c11media-v`。
+
+## 3. 功能与当前状态
+
+### 3.1 已实现 / 已验证
+| 能力 | 接口/实现 | 状态 |
+|---|---|---|
+| 底座状态/今日 token | `GET /api/info` | 已有 |
+| Settings.Global 22 项只读 | `GET /api/state?source=settings` | 已有，零权限 |
+| 动态车辆状态（转向/车速/档位/方向盘/落锁） | `GET /api/state`（vsomeip 只读订阅） | 已有；当前一次采样约 20s，常驻化接入进行中 |
+| 氛围灯 RGB | `GET /api/state?light=R,G,B` | 已有（厂商 Binder） |
+| 车辆静态信息（VIN/车型/位置等） | `GET /api/vehicle?get=...` | 已有（SystemSdkBridge） |
+| SOME/IP 发布/采样/常驻 | `/api/someip` | 已有；发布需白名单/风险分级 |
+| 方控映射 | `/api/wheel`（12 键/模式/映射/`?test=`） | 接口已有；真实 WHEEL 事件源待接入 |
+| 录像生命周期 | `/api/record` | 已有（水位/清理/标记/目录） |
+| 通用命令 | `/api/exec` | 已有；pump 较慢，仅作低频/兜底 |
+| 静默 ADB 客户端 | `/api/adb-tn`、`/api/grant` | 代码已有；开机自启/连接流程修复进行中 |
+| 更新中心 | `/api/update` | 已有 |
+| **ActiveLink v1** | `/api/link/register\|stream\|unregister\|reply\|status` | 已实现并上机验证；强制当前每日 token |
+| 事件输入桥 | loopback `127.0.0.1:18093`（`ActiveLinkFeedServer`） | 已实现并上机验证；native `leap_link` 尚为测试期手动启动 |
+
+### 3.2 当前边界与待办（如实说明）
+- 底座对命令泵（pump）的依赖仍重：冷启动约 20s（首次部署更久），异常重启后 DF 熔断需人工恢复。**方案**：常驻 vsomeip 订阅 + 事件/快照缓存，pump 只保留为启动、部署与恢复通道；当前已打通 daemon 与 loopback 事件桥，正在把启停纳入底座标准流程。
+- **数据还不完整**：351 条 SOME/IP 释义表实测收到 277/351，74 条待补；哨兵休眠时 ECU 休眠，仅约 60 个唯一事件（电池电压/电流、电机相电流、周期量等）。`motorVoltage/regenPower/powerKw` 等缺失量**不编造**，接口返回缺省/`unavailable`，后续由 351 补全、UDS 网关（`192.168.1.1:30086`，补缺）或其它来源补全。
+- **ActiveLink v1** 已定义事件/遥测/反向调用与租约管理（TTL 60s、15s 续租、提前 10s `lease_expiring`、5s 断线宽限、最多 32 客户端等）；首批语义事件见下。真实按键/离散事件完整上机验证待车机唤醒或非远程上机。
+- **安全**：目前仅 `/api/link/*` 强制校验当前每日 token；其余旧接口暂为开放模式。后续统一所有 HTTP 接口 token，并加白名单、SOME/IP 发布允许列表/风险分级、`/api/exec` 调用方校验与审计。
+- 全功能 root **不是当前路线**；现有受限提权 + 静默 ADB 通道覆盖基本需求。DVR 存储红线：不自动降级写内部存储；外置卷优先，SAF 放开给用户选择并做空间不足警示。
+
+### 3.3 ActiveLink 首批语义主题
+- `signal.turn`：`left | right | hazard | off`（9106/9107/9108 推导）；`signal.hazard`：`on | off`（9108）。
+- `signal.gear`：当前输出原始枚举字符串（如 `"2"`，待实车确认 P/R/N/D 映射后冻结）。
+- `signal.fault.<name>`：故障灯/告警边沿，如 `esp/abs/ebd/avh/esci/braking/vehicle/eps` 等。
+- `telemetry.vehicle`：`speed`、`cruiseSpeed`、`energyRecoveryMode`、`batteryVoltage`、`batteryCurrent`、`steeringAngle`、`motorCurrentURaw`、`motorCurrentWRaw` 等已解码字段；未确认来源的字段不输出。
+
+## 4. 如何使用
+
+### 4.1 构建（推荐 Linux/macOS；Windows 同样可编）
+环境：**JDK 17、Gradle 7.6.4、Android SDK Platform 28、Build-Tools 30.0.3**。
+
+```bash
+cd apps/C11Privilege
+export JAVA_HOME=/path/to/jdk17
+export ANDROID_HOME=/path/to/Android/Sdk
+export NO_NATIVE=1          # 使用仓库已提交的原生资产，不触发本机 NDK/CMake 构建
+gradle assembleDebug --offline
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+```
+
+- 仓库已提交必需的原生二进制（`assets/dfx`、`assets/pubinit`、`assets/someip/vsomeip_sub`、`assets/someip/c11sub`），克隆后无需单独编译原生载荷。
+- `local.properties`（SDK 路径）与构建产物不入库，克隆后自行生成/编译。
+- 更新中心固定校验底座 debug 签名证书；自编包若要用官方更新链路，需使用同一签名 keystore，或自行修改 `UpdateRegistry.expectedCert` 并发布自己的 Release。
+- 更详细的工具版本、签名、FAQ 见 [reference/BUILD_ENVIRONMENT.md](reference/BUILD_ENVIRONMENT.md)。
+
+### 4.2 安装与启动
+```bash
+adb install -r apps/C11Privilege/app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
+# 验证
+curl -s http://127.0.0.1:8092/api/info
+```
+底座首次完成 pump/原生部署可能需要数十秒；若返回熔断相关提示，按返回的 `fuse` 状态处理（`/api/fuse?reset=1` 仅调试/恢复时使用）。
+
+### 4.3 常用调用示例
+```bash
+BASE=http://127.0.0.1:8092
+curl -s "$BASE/api/state?source=settings"      # Settings 22 项（零权限）
+curl -s "$BASE/api/state"                      # 动态状态（首次可能较慢）
+curl -s "$BASE/api/state?light=255,0,0"        # 氛围灯（仅示例；会改变车灯）
+curl -s "$BASE/api/vehicle?get=vin"            # 车辆静态信息
+curl -s "$BASE/api/wheel"                      # 方控状态
+curl -s "$BASE/api/update"                     # 更新检查
+```
+完整接口（HTTP/Binder/错误码/性能）见 [reference/PROTOCOL.md](reference/PROTOCOL.md)；ActiveLink 主动接口规范见 [reference/ACTIVELINK_V1.md](reference/ACTIVELINK_V1.md)。
+
+### 4.4 示例代码（都在 `shared/C11Privilege/`）
+| 文件 | 用途 |
+|---|---|
+| [`shared/C11Privilege/BaseClient.java`](../shared/C11Privilege/BaseClient.java) | 底座统一客户端示例（纯 Java，`com.c11.base`）：健康检查、车辆信息、动态状态、方控、录像、SOME/IP 等静态调用封装；其它应用示例也复用此类 |
+| [`shared/C11Privilege/ActiveLinkClient.java`](../shared/C11Privilege/ActiveLinkClient.java) | ActiveLink v1 最小客户端（`com.c11.linkclient`）：自动注册、每 15s 续租、`lease_expiring` 立即续租、SSE 断线重连、消息/反向调用回调 |
+
+ActiveLink 车友接入只需：构造客户端 → `subscribeEdge/subscribeContinuous/callback` → `start()`；例如：
+```java
+ActiveLinkClient link = new ActiveLinkClient(
+    "http://127.0.0.1:8092", token, "com.example.cam", "360 影像联动", "1.0.0",
+    msg -> { /* 处理 event/telemetry/invoke；如 invoke 的 method=openCamera */ });
+link.subscribeEdge("signal.turn");
+link.subscribeContinuous("telemetry.vehicle", 10, "speed", "gear", "batteryVoltage");
+link.callback("openCamera", "signal.turn");
+link.start();
+```
+注意：ActiveLink 强制当前每日 token（`/api/info` 的 `auth.token`；POST JSON `token`，GET/SSE 用 `?t=` 或 `X-C11-Token`）；不要把 token 写入公开日志。
+
+## 5. 相关文档与目录
+- 接口参考：[reference/PROTOCOL.md](reference/PROTOCOL.md)、[reference/ACTIVELINK_V1.md](reference/ACTIVELINK_V1.md)、[reference/BUILD_ENVIRONMENT.md](reference/BUILD_ENVIRONMENT.md)
+- 数据参考：[reference/SOMEIP_SIGNALS.md](reference/SOMEIP_SIGNALS.md)、[reference/SOMEIP_SIGNALS_351.csv](reference/SOMEIP_SIGNALS_351.csv)、[reference/SOMEIP_SIGNALS_351.json](reference/SOMEIP_SIGNALS_351.json)、[reference/SOMEIP_DATA_FORMAT.md](reference/SOMEIP_DATA_FORMAT.md)
+- 应用源码：`apps/C11Privilege/`（`app/src/main/java/com/c11/cartool/`，ActiveLink 在 `.../cartool/link/`）
+- 示例代码：`shared/C11Privilege/`
+
+> 安全与合规：本项目仅用于技术研究与个人车机测试；车辆控制/发布类接口必须在驻车/台架/有人在场条件下逐项验证；不得把车友第三方地图/仪表工具当作本项目内容分发。

@@ -1,7 +1,7 @@
 # C11Privilege 编译环境与构建规范
 
 > 更新：2026-12-17。目标：检出公开仓库后可直接编译出包含当前全部核心能力的 `C11Privilege` 调试 APK。
-> 适用范围：`C11Suite/apps/C11Privilege`。使用说明见 [BASE_USAGE_EXAMPLES.md](BASE_USAGE_EXAMPLES.md)。
+> 适用范围：`C11Suite/apps/C11Privilege`。使用说明见 [docs/C11Privilege.md](../C11Privilege.md)。
 
 ---
 
@@ -92,7 +92,7 @@ apps/C11Privilege/app/build/outputs/apk/debug/app-debug.apk
   - 可以 `adb install -r` 手动安装；
   - 但官方 Release 的更新包会因签名不符被拒绝；反过来官方版本也无法被自编包覆盖（除非卸载/同签名重装）。
   - 如需与官方更新链一致：使用同一 debug keystore（调试证书非机密，但需自行保管），或修改 `UpdateRegistry.expectedCert` / 以自有签名发布自己的 Release。
-- 发布步骤、版本号 bump、Release notes `<!-- c11-release {...} -->` 元数据标记等流程见 [WORKFLOW.md](WORKFLOW.md)。
+- 发布步骤、版本号 bump、Release notes `<!-- c11-release {...} -->` 元数据标记等流程属于维护者内部流程；公开构建说明见本文件与根 README。
 
 ## 5. 安装与最小验证
 
@@ -122,13 +122,13 @@ curl -s --max-time 45 'http://127.0.0.1:8092/api/state'          # vsomeip 动�
 |---|---|
 | 构建提示 `SDK location not found` | 设 `ANDROID_HOME` 或生成 `local.properties`（`sdk.dir=...`）；`local.properties` 不入库 |
 | 更新中心提示签名不一致 | 自编包 debug keystore 与官方不同；见第 4 节 |
-| `/api/someip?native=1` 返回失败 | 检查 pump/fuse、app 槽位是否被占用、`/dev/pubinit` 是否部署；详见 [BASE_USAGE_EXAMPLES.md](BASE_USAGE_EXAMPLES.md) |
+| `/api/someip?native=1` 返回失败 | 检查 pump/fuse、app 槽位是否被占用、`/dev/pubinit` 是否部署；详见 [docs/C11Privilege.md](../C11Privilege.md) |
 | `/api/state` 首次约 40s、之后约 20s | 当前动态状态每次 refresh 走 pump 采样；缓存 15s；常驻化优化列在 ROADMAP |
-| `/api/exec?cmd=pm grant...` 无效 | pump 直接执行受 Binder 限制；应走静默 ADB 通道：pump `setprop persist.sys.leap.wifiadb 1` → ADB client 连 `127.0.0.1:5555`（shell uid=2000）再执行 `pm grant/appops/am/settings`；目前底座尚未把这条流程串好（T-11），详见 [BASE_USAGE_EXAMPLES.md](BASE_USAGE_EXAMPLES.md) |
+| `/api/exec?cmd=pm grant...` 无效 | pump 直接执行受 Binder 限制；应走静默 ADB 通道：pump `setprop persist.sys.leap.wifiadb 1` → ADB client 连 `127.0.0.1:5555`（shell uid=2000）再执行 `pm grant/appops/am/settings`；底座这条流程仍在完善中，详见 [docs/C11Privilege.md](../C11Privilege.md) |
 
 ## 7. 相关文档
 
-- [BASE_USAGE_EXAMPLES.md](BASE_USAGE_EXAMPLES.md) — Settings 22 / 动态状态 / SOME/IP / 车控 / ADB 现状
+- [docs/C11Privilege.md](../C11Privilege.md) — 底座使用说明（Settings 22 / 动态状态 / SOME/IP / 车控 / ADB 现状 / ActiveLink）
 - [PROTOCOL.md](PROTOCOL.md) — HTTP API 规范
 - [SOMEIP_SIGNALS_351.json](SOMEIP_SIGNALS_351.json) — 351 条信号释义（机器可读）
-- [apps/C11Privilege/README.md](../apps/C11Privilege/README.md) — 底座概况与资产清单
+- [apps/C11Privilege/README.md](../../apps/C11Privilege/README.md) — 底座目录与文档索引

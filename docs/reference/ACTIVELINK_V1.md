@@ -165,7 +165,7 @@ data: {"type":"event",...}\n\n
 
 ## 7. 最小客户端接入（车友开发只改几行）
 
-- 示例源码：[docs/examples/ActiveLinkClient.java](examples/ActiveLinkClient.java)（纯 Java、无 Android/第三方依赖，可直接复制到工程；包名 `com.c11.linkclient`）。
+- 示例源码：[shared/C11Privilege/ActiveLinkClient.java](../../shared/C11Privilege/ActiveLinkClient.java)（纯 Java、无 Android/第三方依赖，可直接复制到工程；包名 `com.c11.linkclient`）。
 - 自动完成：首次注册、每 15s 续租、收到 `lease_expiring` 立即续租、SSE 断线重连、404/401 重新注册、注销。
 - 车友 App 只需：
 
@@ -191,11 +191,11 @@ link.start();
 ## 8. 实现与离线验证状态（2026-12-18）
 
 已落地文件：
-- 服务端核心：`apps/C11Privilege/app/src/main/java/com/c11/cartool/link/ActiveLinkManager.java`（纯 Java，可离线单测）
-- 极简 JSON：`apps/C11Privilege/app/src/main/java/com/c11/cartool/link/MiniJson.java`
-- 语义归一化层：`apps/C11Privilege/app/src/main/java/com/c11/cartool/link/VehicleSignalNormalizer.java`（首批已实现：turn/hazard、gear 原始枚举、fault.* 故障灯/告警边沿、telemetry 的 speed/cruiseSpeed/energyRecoveryMode/batteryVoltage/batteryCurrent/steeringAngle/motorCurrentURaw/motorCurrentWRaw；motorVoltage/regenPower/powerKw 因来源未确认暂不输出、不编造）
-- HTTP/SSE 接入：`apps/C11Privilege/app/src/main/java/com/c11/cartool/PrivilegeWebServer.java`（`/api/link/register|stream|unregister|reply|status`；强制 token（仅新 link 路由；全接口 token 收口见 BACKLOG T-07））
-- 最小客户端：`docs/examples/ActiveLinkClient.java`
+- 服务端核心：[ActiveLinkManager.java](../../apps/C11Privilege/app/src/main/java/com/c11/cartool/link/ActiveLinkManager.java)（纯 Java，可离线单测）
+- 极简 JSON：[MiniJson.java](../../apps/C11Privilege/app/src/main/java/com/c11/cartool/link/MiniJson.java)
+- 语义归一化层：[VehicleSignalNormalizer.java](../../apps/C11Privilege/app/src/main/java/com/c11/cartool/link/VehicleSignalNormalizer.java)（首批已实现：turn/hazard、gear 原始枚举、fault.* 故障灯/告警边沿、telemetry 的 speed/cruiseSpeed/energyRecoveryMode/batteryVoltage/batteryCurrent/steeringAngle/motorCurrentURaw/motorCurrentWRaw；motorVoltage/regenPower/powerKw 因来源未确认暂不输出、不编造）
+- HTTP/SSE 接入：[PrivilegeWebServer.java](../../apps/C11Privilege/app/src/main/java/com/c11/cartool/PrivilegeWebServer.java)（`/api/link/register|stream|unregister|reply|status`；强制 token（仅新 link 路由；全接口 token 收口待后续安全收尾））
+- 最小客户端：[shared/C11Privilege/ActiveLinkClient.java](../../shared/C11Privilege/ActiveLinkClient.java)
 - 离线单测（本机 JDK17，临时测试程序）：
   - `ActiveLinkManager`：注册/hello/turn 事件/故障通配/invoke/字段过滤遥测/租约缩短版（1.5s）的 `lease_expiring`→续租→再次过期→`lease_expired`→清理/替换旧会话关闭/断线宽限清理/限额与非法输入全部通过；
   - `VehicleSignalNormalizer`：9106/9107/9108 转向/双闪组合与边沿去重、故障灯 on/off/同值不重发、档位原始值、double 物理量（车速/电压/电流/转角）与能量回收模式解码、缺失量不编造全部通过；

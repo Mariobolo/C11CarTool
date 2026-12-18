@@ -20,7 +20,7 @@
 ## 1. 开始之前
 
 - 先看 [README.md](README.md) 了解整体结构。
-- 读一下 `apps/<应用>/README.md`（你打算改的那个）。
+- 读一下 `docs/<应用>.md` 以及 `docs/reference/` 中对应规范（你打算改的那个）。
 - 在 issue 里搜一下，避免重复。
 - 大改动建议**先在 issue 里讨论**，有共识再动手。
 
@@ -48,7 +48,7 @@
 1. Fork 仓库，从 `main` 拉一个分支（如 `fix/xxx`）。
 2. 一个 PR 做一件事，改动尽量小。
 3. 说明改了什么、为什么、怎么验证的。
-4. 如果改了 API，请一并更新对应的 README / 文档。
+4. 如果改了 API，请一并更新 `docs/<应用>.md`、对应 `docs/reference/` 规范与 `shared/<应用>/` 示例。
 5. 提交前自己跑一遍构建，确保能编过。
 
 > 小贴士：PR 描述里写清「测试环境 + 验证结果」，会更容易被合并。
@@ -96,11 +96,11 @@ apps/C11Privilege/   权限底座（HTTP :8092）
 apps/C11CarTool/     主仪表盘 / 车控 / 诊断
 apps/C11Dvr/         录像 / 哨兵 / 环视
 apps/C11Media/       方控 / 媒体 / 通知监听
-shared/              共享代码
-docs/                公开文档
+shared/              各应用示例代码（按 apps 同名分目录）
+docs/                四篇应用文档 + reference/ 深入参考
 ```
 
-各个 app 的 README 里有各自的接口说明。
+各应用的立项/发展历程/使用说明在 `docs/<应用>.md`，接口规范在 `docs/reference/`，示例代码在 `shared/<应用>/`。
 
 ---
 
