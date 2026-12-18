@@ -1,0 +1,185 @@
+package com.c11.cartool.link;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 底座主动接口的语义归一化层：把 SOME/IP 原始事件（evt + payload）转换为 ActiveLink 的
+ * canonical 主题/遥测，并只在离散值变化时发布事件（避免重复触发）。
+ *
+ * <p>纯 Java，无 Android 依赖；可由 vsomeip daemon 事件桥/后续常驻订阅器直接调用。
+ * 首批映射基于已实测收到的事件与 351 释义表；档位 P/R/N/D、转向/双闪组合、故障灯语义
+ * 需要上机最终确认，未确认的量不编造：例如 motorVoltage/regenPower/powerKw 当前不输出，
+ * 直到找到可靠来源（351/UDS/Binder）再补。</p>
+ */
+public final class VehicleSignalNormalizer {
+    private static final Pattern LINE_RE = Pattern.compile("evt=(\\d+).*?data=([0-9a-fA-F]+)");
+
+    private final ActiveLinkManager manager;
+    private boolean left;
+    private boolean right;
+    private boolean hazardSwitch;
+    private String lastTurn = "off";
+    private boolean lastHazardOn;
+    private String lastGear;
+    private final Map<String, Long> lastFault = new LinkedHashMap<>();
+
+    public VehicleSignalNormalizer(ActiveLinkManager manager) {
+        this.manager = manager;
+    }
+
+    /** 从 daemon 日志行/事件行解析：如 "[MSG] evt=1110 len=4 data=02000000"。 */
+    public boolean ingestLine(String line) {
+        if (line == null) return false;
+        Matcher m = LINE_RE.matcher(line);
+        if (!m.find()) return false;
+        try {
+            int evt = Integer.parseInt(m.group(1));
+            ingestHex(evt, m.group(2));
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public void ingestHex(int evt, String hex) {
+        if (hex == null) return;
+        int n = hex.length() / 2;
+        byte[] b = new byte[n];
+        for (int i = 0; i < n; i++) {
+            try { b[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16); }
+            catch (Throwable t) { return; }
+        }
+        ingest(evt, b);
+    }
+
+    /** 原始事件入口（payload 为 vsomeip 回调给到的字节数组）。 */
+    public synchronized void ingest(int evt, byte[] data) {
+        if (data == null) return;
+        switch (evt) {
+            case 9106: // BCM_TURNLEFTSWTSTS
+                left = u32(data) != 0;
+                updateTurn();
+                break;
+            case 9107: // BCM_TURNRIGHTSWTSTS
+                right = u32(data) != 0;
+                updateTurn();
+                break;
+            case 9108: // BCM_HAZARDSWTSTS
+                hazardSwitch = u32(data) != 0;
+                updateTurn();
+                break;
+            case 1110: { // VCU_GEARLEVELPOSSTS (raw enum; P/R/N/D mapping pending on-car confirmation)
+                long raw = u32(data);
+                String gear = String.valueOf(raw);
+                if (!gear.equals(lastGear)) {
+                    lastGear = gear;
+                    Map<String, Object> extra = new LinkedHashMap<>();
+                    extra.put("raw", raw);
+                    manager.publishSignal("signal.gear", gear, extra);
+                }
+                manager.updateTelemetry(single("gear", gear));
+                break;
+            }
+            case 11166: // ESCI_VEHICLESPEED, double km/h physical
+                manager.updateTelemetry(single("speed", round(dbl(data), 1)));
+                break;
+            case 10105: // ICU_CCSVEHICLESPEEDCTL, double
+                manager.updateTelemetry(single("cruiseSpeed", round(dbl(data), 2)));
+                break;
+            case 10109: // ICU_ENERGYRECOVERYMODE
+                manager.updateTelemetry(single("energyRecoveryMode", u32(data)));
+                break;
+            case 3130: // BMS_BATTVOLT, double physical V
+                manager.updateTelemetry(single("batteryVoltage", round(dbl(data), 2)));
+                break;
+            case 3131: // BMS_BATTCURR, double physical A
+                manager.updateTelemetry(single("batteryCurrent", round(dbl(data), 3)));
+                break;
+            case 6106: // EPS_STEERWHEELANGLE, double physical deg
+                manager.updateTelemetry(single("steeringAngle", round(dbl(data), 2)));
+                break;
+            case 38129: // RMCU_PHASEU_CURRENT_SENSOR (raw uint; not yet scaled)
+                manager.updateTelemetry(single("motorCurrentURaw", u32(data)));
+                break;
+            case 38130: // RMCU_PHASEW_CURRENT_SENSOR (raw uint; not yet scaled)
+                manager.updateTelemetry(single("motorCurrentWRaw", u32(data)));
+                break;
+            case 11108: fault("esp", data); break;       // ESP_FAILURELAMP
+            case 11109: fault("abs", data); break;       // ABS_FAILURELAMP
+            case 11110: fault("ebd", data); break;       // EBD_FAILURELAMP
+            case 11112: fault("avh", data); break;       // AVH_FAILURELAMP
+            case 11208: fault("esci", data); break;      // ESCI_FAILURELAMP
+            case 1166: fault("braking", data); break;    // VCU_BRAKESYSFAULT
+            case 1130: fault("vehicle", data); break;    // VCU_VEHICLE_WARNING
+            case 6100: fault("eps", data); break;        // EPS_FAULT
+            case 2100: fault("rmcuWarningLevel", data); break; // RMCU_WARNING_LEVEL
+            case 3100: fault("bmsWarningLevel", data); break;  // BMS_WARNING_LEVEL
+            default:
+                break;
+        }
+    }
+
+    private void fault(String name, byte[] data) {
+        long raw = u32(data);
+        String key = "signal.fault." + name;
+        Long prev = lastFault.get(key);
+        if (prev != null && prev.longValue() == raw) return;
+        lastFault.put(key, raw);
+        Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("raw", raw);
+        String value;
+        if (raw == 0) value = "off";
+        else if (raw == 1) value = "on";
+        else value = String.valueOf(raw);
+        manager.publishSignal(key, value, extra);
+    }
+
+    private void updateTurn() {
+        String turn = (hazardSwitch || (left && right)) ? "hazard" : left ? "left" : right ? "right" : "off";
+        if (!turn.equals(lastTurn)) {
+            lastTurn = turn;
+            Map<String, Object> extra = new LinkedHashMap<>();
+            extra.put("left", left);
+            extra.put("right", right);
+            extra.put("hazardSwitch", hazardSwitch);
+            manager.publishSignal("signal.turn", turn, extra);
+        }
+        boolean hz = hazardSwitch;
+        if (hz != lastHazardOn) {
+            lastHazardOn = hz;
+            Map<String, Object> extra = new LinkedHashMap<>();
+            extra.put("left", left);
+            extra.put("right", right);
+            extra.put("hazardSwitch", hazardSwitch);
+            manager.publishSignal("signal.hazard", hz ? "on" : "off", extra);
+        }
+    }
+
+    private static Map<String, Object> single(String k, Object v) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put(k, v);
+        return m;
+    }
+
+    private static long u32(byte[] d) {
+        if (d.length < 4) return 0L;
+        return (d[0] & 0xFFL) | ((d[1] & 0xFFL) << 8) | ((d[2] & 0xFFL) << 16) | ((d[3] & 0xFFL) << 24);
+    }
+
+    private static double dbl(byte[] d) {
+        if (d.length < 8) return 0.0;
+        return ByteBuffer.wrap(d, 0, 8).order(ByteOrder.LITTLE_ENDIAN).getDouble();
+    }
+
+    private static double round(double v, int digits) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return 0.0;
+        double f = Math.pow(10, digits);
+        double r = Math.round(v * f) / f;
+        return r == 0.0 ? 0.0 : r;
+    }
+}

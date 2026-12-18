@@ -35,6 +35,7 @@
 | [BASE_CAPABILITIES.md](BASE_CAPABILITIES.md) | 底座已有能力速查 | ✅ |
 | [BUILD_ENVIRONMENT.md](BUILD_ENVIRONMENT.md) | ★ 编译环境、原生资产清单/校验、签名与构建步骤（2026-12-17） | ✅ |
 | [BASE_USAGE_EXAMPLES.md](BASE_USAGE_EXAMPLES.md) | ★ 底座使用举例：Settings 22 项、动态状态、SOME/IP、车控/ADB 现状（2026-12-17） | ✅ |
+| [ACTIVELINK_V1.md](ACTIVELINK_V1.md) | ★ C11 ActiveLink v1 主动接口标准：注册/续租/SSE 推送/遥测/反向调用/租约管理 + 最小客户端示例（2026-12-18） | ✅ 离线实现，待上机联调 |
 | [SOMEIP_SIGNALS.md](SOMEIP_SIGNALS.md) | SOME/IP 服务与信号表 | ✅ |
 | [SOMEIP_SIGNALS_351.csv](SOMEIP_SIGNALS_351.csv) / [SOMEIP_SIGNALS_351.json](SOMEIP_SIGNALS_351.json) | 车友 351 条 SOME/IP 信号释义（载荷/值域/换算/分类/样本） | ✅ |
 | [SOMEIP_DATA_FORMAT.md](SOMEIP_DATA_FORMAT.md) | SOME/IP 数据格式 | ✅ |

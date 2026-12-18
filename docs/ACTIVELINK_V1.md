@@ -1,0 +1,209 @@
+# C11 ActiveLink v1 —— 底座主动接口标准
+
+> 状态（2026-12-18）：**v1 规范 + 离线核心实现已完成/已通过离线单测**；真实 vsomeip daemon→底座事件接入、WHEEL/CAN 实车抓取、开机自启/防杀上机验证待进行。
+> 目标：车友 App 只需「启动注册一次 + 一个消息处理函数」，即可接收底座推送的实时事件/持续遥测，也能被底座反向调用已注册 handler；不用直接碰 SOME/IP、CAN 原始帧或轮询 `/api/state`。
+
+## 1. 角色与传输
+
+```
+车端 CAN/WHEEL ──vsomeip 回调(非轮询)──▶ native daemon ──事件流(规划: local socket)──▶ C11Privilege
+                                                                                         │
+                                  ┌───────────────── ActiveLink v1 ─────────────────────┘
+                                  ▼
+                    POST /api/link/register  (注册/续租/更新订阅)
+                    GET  /api/link/stream    (SSE 持久流，一对多推送)
+                    POST /api/link/unregister / reply (主动退出/回执)
+                    GET  /api/link/status    (查询活跃会话/限额/丢弃计数)
+```
+
+- 传输：车机本机回环 HTTP（默认 `127.0.0.1:8092`，若底座启动端口递增以 `/api/info` 的 `port` 为准）。
+- 所有 `/api/link/*` 接口强制校验**当前每日 token**（`AuthToken.current()`）；POST 放在 JSON `"token"`，GET/SSE 放在 `?t=<token>` 或 `X-C11-Token` 头。token 获取见 `GET /api/info`（开放模式下返回今日 token；后期白名单授权制另行加上）。
+- 注册表**只在内存**，不写盘；底座重启/被杀后自动清空，客户端重连时自动重注册。
+
+## 2. 默认参数与限额
+
+| 参数 | 默认值 | 说明 |
+|---|---:|---|
+| 租约 TTL (`leaseTtlMs`) | **60,000 ms** | 到期未续租即注销并关闭 SSE |
+| 建议续租间隔 (`renewAfterMs`) | **15,000 ms** | 客户端每 15s 调一次同一个 `register` 接口（SDK 自动做） |
+| 即将超时通知 (`warnBeforeMs`) | **10,000 ms** | 剩余 10s 时服务端经 SSE 推 `lease_expiring` |
+| SSE 断线重连宽限 | **5,000 ms** | 断线后 5s 内用同一 clientId+sessionToken 重连续租可恢复；过期或到期先到则清理 |
+| 最大活跃客户端 (`maxClients`) | **32** | 超出返回 429；同一 appId 新注册会替换旧会话 |
+| 每客户端订阅数上限 | **32** | 超出注册返回 400 |
+| 每客户端 callbacks 上限 | **16** | 同上 |
+| 持续遥测 `rateHz` | 默认 **10 Hz**，范围 1–20 | 超过 20 截断到 20；出口按订阅限速合并 |
+| 每客户端队列容量 | **128 条** | 慢客户端丢最旧消息（保留最新），计入 `dropped`；不影响其他客户端 |
+
+实现中可通过构造参数覆盖 TTL/提醒/宽限/上限用于测试；生产默认值如上。
+
+## 3. 注册 / 续租 / 更新订阅（统一接口）
+
+### `POST /api/link/register`
+
+首次注册不带 `clientId`；续租或更新带 `clientId` + `sessionToken`。
+
+```json
+{
+  "protocol": "c11-link/1",
+  "token": "<当前每日 token>",
+  "appId": "com.example.cam",
+  "package": "com.example.cam",
+  "name": "360 影像联动",
+  "version": "1.0.0",
+  "subscriptions": [
+    {"topic": "signal.turn", "mode": "edge", "debounceMs": 80},
+    {"topic": "signal.fault.*", "mode": "edge"},
+    {"topic": "telemetry.vehicle", "mode": "continuous", "rateHz": 10,
+     "fields": ["speed", "gear", "motorVoltage", "regenPower", "powerKw"]}
+  ],
+  "callbacks": [
+    {"method": "openCamera", "when": "signal.turn"},
+    {"method": "showFault", "when": "signal.fault.*"}
+  ]
+}
+```
+
+- `protocol` 建议固定传 `"c11-link/1"`（当前仅接受本协议对象；实际解析以字段为准）。
+- `appId` 必填，匹配 `[A-Za-z0-9_.-]{1,128}`；`package` 省略时默认等于 appId；`name/version` 可选。
+- `subscriptions`/`callbacks` 可选（省略或空数组=只保活/只接收默认 ∅）；更新时**只更新请求里出现的字段**；传空数组可清空。
+- 通配：精确 topic、`*`、`prefix.*`、`prefix*`；`debounceMs` 字段保留在协议示例中（v1 服务端目前按实际事件推送，去抖由信号归一化层/客户端处理；后续版本可启用服务端去抖）。
+- `mode`: `edge`（默认）只收 `event`；`continuous` 只收 `telemetry`（`telemetry.vehicle`）。
+- `fields` 仅对 continuous 生效：留空=全部遥测字段；否则只发请求的字段。
+
+**首次注册成功响应（HTTP 200）：**
+
+```json
+{
+  "success": true,
+  "protocol": "c11-link/1",
+  "clientId": "a1b2c3d4e5f60708",
+  "sessionToken": "64位十六进制随机串",
+  "leaseTtlMs": 60000,
+  "warnBeforeMs": 10000,
+  "renewAfterMs": 15000,
+  "expiresAt": 1797562800000,
+  "serverTime": 1797562740000,
+  "streamUrl": "/api/link/stream?t=<token>&clientId=<clientId>&sessionToken=<sessionToken>"
+}
+```
+
+**续租/更新**：同一个 `POST /api/link/register`，带 `token`、`appId`、`clientId`、`sessionToken`（及要更新的 subscriptions/callbacks）；成功后 `expiresAt` 重置为 `now + leaseTtlMs`，`warnedExpiring` 清零；**不中断现有 SSE 连接**。若 `clientId` 过期/不存在/`sessionToken` 不匹配：返回 `{"success":false,"code":404,"error":"session expired or invalid; register without clientId"}` → 客户端清空 clientId/sessionToken 重新首次注册。
+
+**错误码**（HTTP 状态 + JSON `code`）：400 参数/JSON/订阅无效；401 token 无效；404 会话失效；429 活跃客户端已满；500 内部错误。网络失败/5xx 客户端指数退避重试（建议 1.5s→3s→6s，最大 30s）。
+
+## 4. 事件流：`GET /api/link/stream`
+
+注册成功后用返回的 `streamUrl`（GET，`Accept: text/event-stream`）建立**一条持久 SSE 连接**；不要轮询 `/api/state`。
+
+SSE 帧格式：
+```
+data: {"type":"hello",...}\n\n
+data: {"type":"event",...}\n\n
+: ping\n\n
+```
+（`data:` 后是一行 JSON；每 10s 无消息时发 SSE 注释心跳 `: ping`；`Connection: close` 流式应答，客户端只要逐行读即可，无需 SSE 库。）
+
+### 4.1 服务端→客户端消息类型
+
+| type | 触发 | 字段 |
+|---|---|---|
+| `hello` | 流接入成功首帧 | `protocol, clientId, serverTime, leaseTtlMs, warnBeforeMs, renewAfterMs, expiresAt, seq` |
+| `event` | 离散信号变化（edge 订阅匹配） | `type, seq, ts, topic, value, [extra]` |
+| `telemetry` | 持续量按会话连续订阅最高 `rateHz` 合并发送 | `type, seq, ts, topic:"telemetry.vehicle", data:{...}` |
+| `invoke` | 信号匹配注册的 callback | `type, seq, id:"inv-<seq>", ts, method, params:{topic,value,ts,[extra]}` |
+| `lease_expiring` | 距到期只剩 `warnBeforeMs`（默认 10s），仅发一次 | `type, seq, ts, remainingMs, expiresAt, renewUrl:"/api/link/register"` |
+| `lease_expired` | TTL 到期仍无续租，随后服务端关闭 SSE、注销会话 | `type, seq, ts` |
+
+示例：
+```json
+{"type":"event","seq":12,"ts":1797562740123,"topic":"signal.turn","value":"left"}
+{"type":"telemetry","seq":45,"ts":1797562740150,"topic":"telemetry.vehicle","data":{"speed":42,"gear":"D","motorVoltage":12.3}}
+{"type":"invoke","seq":13,"id":"inv-13","ts":1797562740124,"method":"openCamera","params":{"topic":"signal.turn","value":"left","ts":1797562740124}}
+{"type":"lease_expiring","seq":78,"ts":1797562798000,"remainingMs":10000,"expiresAt":1797562800000,"renewUrl":"/api/link/register"}
+```
+
+### 4.2 规范主题（首批目标；底座统一语义映射，应用不接触 SOME/IP/CAN 原始帧）
+
+- `signal.turn`：值 `left|right|hazard|off`（`VehicleSignalNormalizer` 已按 9106/9107/9108 实现：左/右任一开关 → left/right；双闪开关或左右同时为真 → hazard；全关 → off；仅在变化时发事件）。`signal.hazard` 单独按 9108 双闪开关发 `on|off`；实车最终确认组合语义。
+- `signal.gear`：当前归一化层输出**原始枚举字符串**（如 `"2"`，额外带 `extra.raw`）；P/R/N/D 映射需实车/资料确认后冻结，未确认前不猜映射。遥测 `gear` 暂同样为原始字符串。
+- `signal.fault.<name>`：故障灯/告警（如 `signal.fault.esp`、`signal.fault.avh`、`signal.fault.braking`；从 351 表已收到的事件 11108/11112/1166/1130 等归一）。
+- `signal.hazard`（可用 9108 或组合推导；与 `signal.turn` 的 `hazard` 关系在归一化层固定，避免重复触发）。
+- `signal.wheel.*`：方向盘按键语义动作（WHEEL+CAN 媒体键去重后的规范结果，如 `wheel.prev/next/playpause/volume/...`）；具体键值待实车抓取后定表。
+- `telemetry.vehicle`：持续量快照，建议字段：`speed`, `gear`, `motorVoltage`, `regenPower`, `powerKw`, `batteryVoltage`, `batteryCurrent`, `motorCurrentU`, `motorCurrentW`, `energyRecoveryMode`, `steeringAngle` 等；仅发**已解码且可用**字段，缺失字段不出现（客户端按 null/缺省处理），不编造。
+- 其他主题由底座信号注册表扩展后写入本文件；未在表的主题可先按原始已验证事件映射后加入。
+
+### 4.3 续租 / 断开语义
+
+- 客户端正常在线时每 15s 用同一 `register` 带 clientId/sessionToken 续租 → 重置 60s 租约，**连接保持**。
+- 收到 `lease_expiring`：立即触发一次续租（SDK 自动；也可手动）。
+- 到期未续租：收到 `lease_expired` 后流关闭；服务端移除会话、订阅、回调与队列；不保留死注册。
+- 网络断开（SSE EOF/IOException）：服务端 `detach`，给 5s 重连宽限；客户端应在 1s 内用同一 clientId/sessionToken 重连 `streamUrl`（若仍有效）并续租；超过宽限/租约先到则清理；客户端收到 404/过期错误自动重新首次注册。
+- 显式退出：`POST /api/link/unregister`，body `{"token","clientId","sessionToken"}`，服务端立即注销并关流。
+
+## 5. 反向调用与回执
+
+- `callbacks` 里的 `when` 匹配信号时，服务端在对应会话 SSE 发 `invoke`；App 在消息处理函数里按 `method` 分发；**只投给当前活跃会话**；断开/注销后不再投递。
+- 可选回执：`POST /api/link/reply`，body `{"token","clientId","sessionToken","id":"inv-13","ok":true,"result":{...}}`；v1 服务端校验会话后返回 `{"success":true,"type":"reply_ack","id":"inv-13"}` 并记录；不阻塞其它事件。
+- 反向调用只负责把事件/调用投递给 App；App 若要执行系统级动作（如切副屏/启动 Activity），可在自己进程内做应用标准 API，或后续通过底座白名单 ADB 转发（另行设计）。
+
+## 6. 查询与可观测
+
+`GET /api/link/status?t=<token>` 返回：
+
+```json
+{
+  "success": true, "protocol": "c11-link/1", "serverTime": 1797562740000,
+  "clients": 1,
+  "limits": {"maxClients":32,"maxSubscriptionsPerClient":32,"maxCallbacksPerClient":16,"maxRateHz":20,"queueCapacity":128},
+  "lease": {"leaseTtlMs":60000,"warnBeforeMs":10000,"renewAfterMs":15000,"disconnectGraceMs":5000},
+  "telemetryUpdatedAt": 1797562740000,
+  "counters": {"register":2,"events":3,"invokes":1,"evictions":0,"dropped":0},
+  "sessions": [{"clientId":"...","appId":"...","package":"...","name":"...","version":"...","streamAttached":true,"remainingMs":54000,"expiresAt":...,"warnedExpiring":false,"dropped":0,"subscriptions":3,"callbacks":2}]
+}
+```
+管理员可据此确认无僵尸注册、TTL/丢弃情况；注册/续租/注销/过期/替换均写底座审计日志（`Audit`/`PrivWeb` tag）。
+
+## 7. 最小客户端接入（车友开发只改几行）
+
+- 示例源码：[docs/examples/ActiveLinkClient.java](examples/ActiveLinkClient.java)（纯 Java、无 Android/第三方依赖，可直接复制到工程；包名 `com.c11.linkclient`）。
+- 自动完成：首次注册、每 15s 续租、收到 `lease_expiring` 立即续租、SSE 断线重连、404/401 重新注册、注销。
+- 车友 App 只需：
+
+```java
+ActiveLinkClient link = new ActiveLinkClient(
+        "http://127.0.0.1:8092", "<当前token>",
+        "com.example.cam", "360 影像联动", "1.0.0",
+        msg -> {
+            // msg 是 JSON 文本；例如收到 invoke 时按 method 分发
+            if (msg.contains("\"type\":\"invoke\"") && msg.contains("\"method\":\"openCamera\"")) {
+                openCamera();
+            }
+        });
+link.subscribeEdge("signal.turn");                 // 只要转向事件
+link.subscribeEdge("signal.fault.*");              // 故障灯事件
+link.subscribeContinuous("telemetry.vehicle", 10,  // 车速/档位/电压等 10Hz
+        "speed", "gear", "motorVoltage", "regenPower");
+link.callback("openCamera", "signal.turn");        // 允许底座反向调用
+link.start();
+```
+- 不想用示例类也可直接按本规范实现：一次 POST 注册 + 读 SSE 行 + 每 15s POST 续租即可。
+
+## 8. 实现与离线验证状态（2026-12-18）
+
+已落地文件：
+- 服务端核心：`apps/C11Privilege/app/src/main/java/com/c11/cartool/link/ActiveLinkManager.java`（纯 Java，可离线单测）
+- 极简 JSON：`apps/C11Privilege/app/src/main/java/com/c11/cartool/link/MiniJson.java`
+- 语义归一化层：`apps/C11Privilege/app/src/main/java/com/c11/cartool/link/VehicleSignalNormalizer.java`（首批已实现：turn/hazard、gear 原始枚举、fault.* 故障灯/告警边沿、telemetry 的 speed/cruiseSpeed/energyRecoveryMode/batteryVoltage/batteryCurrent/steeringAngle/motorCurrentURaw/motorCurrentWRaw；motorVoltage/regenPower/powerKw 因来源未确认暂不输出、不编造）
+- HTTP/SSE 接入：`apps/C11Privilege/app/src/main/java/com/c11/cartool/PrivilegeWebServer.java`（`/api/link/register|stream|unregister|reply|status`；强制 token（仅新 link 路由；全接口 token 收口见 BACKLOG T-07））
+- 最小客户端：`docs/examples/ActiveLinkClient.java`
+- 离线单测（本机 JDK17，临时测试程序）：
+  - `ActiveLinkManager`：注册/hello/turn 事件/故障通配/invoke/字段过滤遥测/租约缩短版（1.5s）的 `lease_expiring`→续租→再次过期→`lease_expired`→清理/替换旧会话关闭/断线宽限清理/限额与非法输入全部通过；
+  - `VehicleSignalNormalizer`：9106/9107/9108 转向/双闪组合与边沿去重、故障灯 on/off/同值不重发、档位原始值、double 物理量（车速/电压/电流/转角）与能量回收模式解码、缺失量不编造全部通过；
+  - `ActiveLinkClient`：对本地 mock HTTP/SSE 服务验证注册、SSE 收 hello/invoke、自动续租全部通过；
+  - `gradle --offline assembleDebug` 通过（debug APK 2,609,284 B，SHA-256 `A3A9D296…49E7D8`，仅离线构建，**尚未安装上机**）。
+
+待上机/后续：
+- 真实 vsomeip daemon→底座本地事件通道（目标 event-driven，非高频文件轮询）与 turn/gear/speed/故障灯实际来源映射；
+- WHEEL+CAN 媒体键实车抓取 + 规范动作去重（下次非远程上机）；
+- `debounceMs`/服务端边沿去抖归一化层（当前 manager 仅按 publish 事件匹配订阅；由信号层保证只在变化时发布）；
+- 全 HTTP 接口统一 token/白名单（T-07）、开机静默 ADB/防杀（T-11/T-12）。

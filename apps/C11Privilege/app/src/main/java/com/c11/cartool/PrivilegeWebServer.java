@@ -1,13 +1,20 @@
 package com.c11.cartool;
 
 import com.c11.cartool.vehicle.SystemSdkBridge;
+import com.c11.cartool.link.ActiveLinkManager;
+import com.c11.cartool.link.MiniJson;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -80,20 +87,26 @@ public final class PrivilegeWebServer {
     }
 
     private void handle(Socket c) {
-        try (Socket sock = c;
-             BufferedReader in = new BufferedReader(
-                     new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8))) {
-            String line = in.readLine();
-            if (line == null) return;
-            String[] parts = line.split(" ");
-            if (parts.length < 2) return;
-            String path = parts[1];
+        Socket sock = c;
+        try {
+            HttpRequest req = readHttpRequest(sock.getInputStream());
+            if (req == null) return;
+            String path = req.path;
 
             // ★ [v0.7.0] 不拦截，只记录（开放模式：仅记录不拦截）
-            String tk = param(path, "t");
+            String tk = req.queryToken();
             AuthToken.verify(tk);   // 内部只记日志，始终放行
             long reqStart = System.currentTimeMillis();
             String apiName = apiOf(path);
+            // [ActiveLink v1] 主动接口：流式 SSE / 注册管理 / 状态
+            if (path.startsWith("/api/link/stream")) {
+                handleLinkStream(sock, req);
+                return;
+            }
+            if (path.startsWith("/api/link/")) {
+                handleActiveLink(sock, req);
+                return;
+            }
 
             String body;
             if (path.startsWith("/api/logserver")) {
@@ -146,6 +159,7 @@ public final class PrivilegeWebServer {
                         + "\"df-run\":\"注入执行(实验)\","
                         + "\"fuse\":\"熔断状态\","
                         + "\"adb-tn\":\"ADB客户端(实验)\","
+                        + "\"link\":\"ActiveLink主动接口(注册/SSE/租约)\","
                         + "\"update\":\"检查更新(GitHub+Gitee)\"}"
                         + "}";
             } else {
@@ -162,6 +176,8 @@ public final class PrivilegeWebServer {
 
             send(sock, 200, body);
         } catch (Throwable ignored) {
+        } finally {
+            try { c.close(); } catch (Throwable ignored) { }
         }
     }
 
@@ -188,6 +204,194 @@ public final class PrivilegeWebServer {
         } catch (Throwable ignored) { }
         return AuthToken.verify(v);
     }
+
+    // ══════════════════ ActiveLink v1（注册/续租/SSE 推送） ══════════════════
+
+    private static final class HttpRequest {
+        String method = "GET";
+        String path = "";
+        final Map<String, String> headers = new HashMap<>();
+        String body = "";
+
+        String header(String name) {
+            return headers.get(name.toLowerCase());
+        }
+
+        String queryToken() {
+            String t = param(path, "t");
+            if (t == null || t.isEmpty()) t = header("x-c11-token");
+            return t;
+        }
+    }
+
+    private static String readHttpLine(InputStream in) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        int c;
+        while ((c = in.read()) != -1) {
+            if (c == '\n') break;
+            if (c != '\r') b.write(c);
+        }
+        if (c == -1 && b.size() == 0) return null;
+        return new String(b.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private static HttpRequest readHttpRequest(InputStream in) throws IOException {
+        String line = readHttpLine(in);
+        if (line == null || line.isEmpty()) return null;
+        String[] parts = line.split(" ");
+        if (parts.length < 2) return null;
+        HttpRequest r = new HttpRequest();
+        r.method = parts[0];
+        r.path = parts[1];
+        while (true) {
+            String h = readHttpLine(in);
+            if (h == null || h.isEmpty()) break;
+            int colon = h.indexOf(':');
+            if (colon > 0) {
+                r.headers.put(h.substring(0, colon).trim().toLowerCase(), h.substring(colon + 1).trim());
+            }
+        }
+        String cl = r.header("content-length");
+        if (cl != null) {
+            try {
+                int len = Integer.parseInt(cl);
+                if (len > 0) {
+                    int want = Math.min(len, 262144);
+                    byte[] b = new byte[want];
+                    int got = 0;
+                    while (got < want) {
+                        int n = in.read(b, got, want - got);
+                        if (n < 0) break;
+                        got += n;
+                    }
+                    r.body = new String(b, 0, got, StandardCharsets.UTF_8);
+                }
+            } catch (Throwable ignored) { }
+        }
+        return r;
+    }
+
+    private boolean linkTokenValid(HttpRequest req, String jsonToken) {
+        String tk = jsonToken;
+        if (tk == null || tk.isEmpty()) tk = req.queryToken();
+        String cur = AuthToken.current();
+        return cur != null && !cur.isEmpty() && tk != null && cur.equalsIgnoreCase(tk.trim());
+    }
+
+    private static String linkError(int code, String error) {
+        return "{\"success\":false,\"code\":" + code + ",\"error\":\"" + esc(error) + "\"}";
+    }
+
+    private void handleActiveLink(Socket sock, HttpRequest req) {
+        try {
+            String p = req.path;
+            if (p.startsWith("/api/link/register")) {
+                if (!"POST".equalsIgnoreCase(req.method)) {
+                    send(sock, 405, linkError(405, "POST required"));
+                    return;
+                }
+                Map<String, Object> obj;
+                try { obj = MiniJson.parseObject(req.body); }
+                catch (Throwable t) { send(sock, 400, linkError(400, "invalid json")); return; }
+                String jt = obj.get("token") == null ? null : String.valueOf(obj.get("token"));
+                if (!linkTokenValid(req, jt)) { send(sock, 401, linkError(401, "invalid token")); return; }
+                String resp = ActiveLinkManager.getInstance().register(req.body,
+                        jt != null && !jt.isEmpty() ? jt : AuthToken.current());
+                Logger.info(TAG, "ActiveLink register via=" + (jt != null ? "body" : "query"));
+                send(sock, 200, resp);
+            } else if (p.startsWith("/api/link/unregister")) {
+                if (!"POST".equalsIgnoreCase(req.method)) {
+                    send(sock, 405, linkError(405, "POST required"));
+                    return;
+                }
+                Map<String, Object> obj;
+                try { obj = MiniJson.parseObject(req.body); }
+                catch (Throwable t) { send(sock, 400, linkError(400, "invalid json")); return; }
+                String jt = obj.get("token") == null ? null : String.valueOf(obj.get("token"));
+                if (!linkTokenValid(req, jt)) { send(sock, 401, linkError(401, "invalid token")); return; }
+                send(sock, 200, ActiveLinkManager.getInstance().unregister(req.body));
+            } else if (p.startsWith("/api/link/reply")) {
+                if (!"POST".equalsIgnoreCase(req.method)) {
+                    send(sock, 405, linkError(405, "POST required"));
+                    return;
+                }
+                Map<String, Object> obj;
+                try { obj = MiniJson.parseObject(req.body); }
+                catch (Throwable t) { send(sock, 400, linkError(400, "invalid json")); return; }
+                String jt = obj.get("token") == null ? null : String.valueOf(obj.get("token"));
+                if (!linkTokenValid(req, jt)) { send(sock, 401, linkError(401, "invalid token")); return; }
+                send(sock, 200, ActiveLinkManager.getInstance().reply(req.body));
+            } else if (p.startsWith("/api/link/status")) {
+                if (!linkTokenValid(req, null)) { send(sock, 401, linkError(401, "invalid token")); return; }
+                send(sock, 200, ActiveLinkManager.getInstance().statusJson());
+            } else {
+                send(sock, 404, linkError(404, "unknown link api"));
+            }
+        } catch (Throwable t) {
+            send(sock, 500, linkError(500, String.valueOf(t)));
+        }
+    }
+
+    private void handleLinkStream(Socket sock, HttpRequest req) {
+        if (!"GET".equalsIgnoreCase(req.method)) {
+            send(sock, 405, linkError(405, "GET required"));
+            return;
+        }
+        if (!linkTokenValid(req, null)) {
+            send(sock, 401, linkError(401, "invalid token"));
+            return;
+        }
+        String clientId = param(req.path, "clientId");
+        String sessionToken = param(req.path, "sessionToken");
+        ActiveLinkManager.StreamHandle handle = ActiveLinkManager.getInstance()
+                .attachStream(clientId, sessionToken);
+        if (handle == null) {
+            send(sock, 404, linkError(404, "session expired or invalid; re-register"));
+            return;
+        }
+        try {
+            sock.setTcpNoDelay(true);
+            OutputStream out = sock.getOutputStream();
+            String head = "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: text/event-stream; charset=utf-8\r\n"
+                    + "Cache-Control: no-cache\r\n"
+                    + "X-Accel-Buffering: no\r\n"
+                    + "Connection: close\r\n\r\n";
+            out.write(head.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            long lastPing = System.currentTimeMillis();
+            while (!Thread.currentThread().isInterrupted()) {
+                String msg = handle.poll(500L);
+                if (msg != null) {
+                    if (ActiveLinkManager.CLOSE_SENTINEL.equals(msg)) break;
+                    writeSse(out, msg);
+                    lastPing = System.currentTimeMillis();
+                } else {
+                    if (handle.isClosed()) break;
+                    long now = System.currentTimeMillis();
+                    if (now - lastPing >= 10000L) {
+                        out.write(": ping\n\n".getBytes(StandardCharsets.UTF_8));
+                        out.flush();
+                        lastPing = now;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            // 客户端断开/网络错误：finally detach 触发 5s 宽限
+        } finally {
+            handle.detach();
+            Logger.info(TAG, "ActiveLink stream closed client=" + clientId);
+        }
+    }
+
+    private static void writeSse(OutputStream out, String msg) throws IOException {
+        if (msg == null) return;
+        String safe = msg.replace('\n', ' ').replace('\r', ' ');
+        out.write(("data: " + safe + "\n\n").getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    // ══════════════════ end ActiveLink helpers ══════════════════
 
     private static String param(String path, String key) {
         int i = path.indexOf(key + "=");
@@ -1498,7 +1702,15 @@ public final class PrivilegeWebServer {
         try {
             OutputStream out = sock.getOutputStream();
             byte[] b = body.getBytes(StandardCharsets.UTF_8);
-            String head = "HTTP/1.1 " + code + " OK\r\n"
+            String reason = "OK";
+            if (code == 400) reason = "Bad Request";
+            else if (code == 401) reason = "Unauthorized";
+            else if (code == 403) reason = "Forbidden";
+            else if (code == 404) reason = "Not Found";
+            else if (code == 405) reason = "Method Not Allowed";
+            else if (code == 429) reason = "Too Many Requests";
+            else if (code >= 500) reason = "Internal Server Error";
+            String head = "HTTP/1.1 " + code + " " + reason + "\r\n"
                     + "Content-Type: application/json; charset=utf-8\r\n"
                     + "Content-Length: " + b.length + "\r\n"
                     + "Connection: close\r\n\r\n";
@@ -1512,5 +1724,6 @@ public final class PrivilegeWebServer {
     public void stop() {
         running.set(false);
         try { serverSocket.close(); } catch (Throwable ignored) { }
+        try { ActiveLinkManager.getInstance().shutdown(); } catch (Throwable ignored) { }
     }
 }

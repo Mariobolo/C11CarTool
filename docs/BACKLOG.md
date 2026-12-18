@@ -414,3 +414,8 @@ car3d/     3D 车模
 - SSE 断线给 **5s 重连宽限**（同 clientId+sessionToken 可在宽限内重连续租恢复）；超过宽限或 TTL 先到即清理；主动退出可 POST /api/link/unregister。
 - 仅内存登记；总客户端默认上限 32、每 appId 1 个活跃会话、每客户端订阅数上限 32、连续流 ateHz 默认 5~10Hz、上限 20Hz；超限拒绝并审计；/api/link/status 可查 TTL/队列/丢弃数。
 - 实车抓 WHEEL+CAN 媒体键动作：下次非远程上机再做；先按统一事件总线 + 底座去重方案实现。
+### ActiveLink v1 离线进度（2026-12-18）
+- ✅ 规范 docs/ACTIVELINK_V1.md + 最小客户端 docs/examples/ActiveLinkClient.java。
+- ✅ 服务端核心 com.c11.cartool.link.ActiveLinkManager（租约/续租/宽限/限额/事件+通配+invoke/遥测过滤/状态）+ MiniJson + HTTP/SSE 路由 /api/link/*（强制当前 token）；离线单测 + mock 客户端测试通过，debug APK 构建通过（未安装）。
+- ✅ 语义归一化 VehicleSignalNormalizer：turn/hazard/fault.*/gear 原始值/遥测解码首批已实现，待真实 daemon 桥接与实车确认（P/R/N/D、双闪组合）。
+- 🟡 待上机/后续：native daemon→底座 loopback 事件传输、常驻 vsomeip 接 WHEEL、开机静默 ADB/防杀、全接口 token/白名单收口。
