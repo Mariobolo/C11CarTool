@@ -17,10 +17,10 @@ public final class AppInfo {
     private AppInfo() {}
 
     /** 构建期版本基线（仅在读取已安装包失败时兜底） */
-    public static final String VERSION = "0.1.5";
+    public static final String VERSION = "0.1.6";
 
     /** 内部版本号构建期基线（兜底） */
-    public static final int VERSION_CODE = 6;
+    public static final int VERSION_CODE = 7;
 
     /** 运行时版本名（PackageManager 实测值；读取失败/为空回退 {@link #VERSION}）。 */
     public static String runtimeVersion(Context ctx) {

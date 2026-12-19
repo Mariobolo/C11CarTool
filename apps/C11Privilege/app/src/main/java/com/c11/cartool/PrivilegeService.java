@@ -38,6 +38,8 @@ public final class PrivilegeService extends Service {
     private static final String TAG = "PrivilegeSvc";
 
     private PrivilegeWebServer web;
+    private static final java.util.concurrent.atomic.AtomicBoolean BOOT_ADB_WORKER_STARTED =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     /* ★ SD 订阅器实例（常驻，App 层） */
     private static com.c11.cartool.someip.SdSubscriber sSdSub;
@@ -127,7 +129,27 @@ public final class PrivilegeService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        // ★ START_NOT_STICKY：不作开机自启，被杀不重启
+        // 2026-12-19：BOOT_COMPLETED 由 BootAdbReceiver 拉起前台服务（带 ACTION_BOOT_ADB）；
+        // 该动作只在本进程首次收到时启动一次快速 ADB 工作线程（有界、就绪轮询，不再用旧 BootOnce 的 90s 一次性熔断路径）。
+        if (intent != null && BootAdbReceiver.ACTION_BOOT_ADB.equals(intent.getAction())) {
+            if (BOOT_ADB_WORKER_STARTED.compareAndSet(false, true)) {
+                Logger.info(TAG, "收到开机快速 ADB 动作，启动后台工作线程");
+                Thread t = new Thread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            BootAdbRuntime.runBlocking(getApplicationContext());
+                        } catch (Throwable ex) {
+                            Logger.warn(TAG, "开机快速 ADB 工作线程异常: " + ex);
+                        }
+                    }
+                }, "c11-boot-adb");
+                t.setDaemon(true);
+                t.start();
+            } else {
+                Logger.info(TAG, "开机快速 ADB 工作线程已启动过，忽略重复动作");
+            }
+        }
+        // ★ START_NOT_STICKY：被杀后不自动重启（下次开机由 BootAdbReceiver 再拉起）
         return START_NOT_STICKY;
     }
 

@@ -71,6 +71,14 @@ public final class ExecChannels {
         private static final java.util.concurrent.locks.ReentrantLock EXEC_LOCK =
                 new java.util.concurrent.locks.ReentrantLock();
 
+        /**
+         * [2026-12-19] 供开机快速 ADB（{@link BootAdbRuntime}）与通用 pump 共用同一把
+         * 「DF 注入 + /sdcard/.c/run 指针」互斥锁：/sdcard/.c/run 是全局单文件，两套 DF 流程
+         * 同时写会互相覆盖，因此必须二选一。开机快速 ADB 用 tryLock 优先占用；占用期间其它
+         * pump 调用仍按既有语义立即返回忙，不排队、不加长延时；不是冷却计时器。
+         */
+        static java.util.concurrent.locks.ReentrantLock sharedLock() { return EXEC_LOCK; }
+
         @Override
         public String name() {
             return "pump";

@@ -83,6 +83,11 @@ public final class VehicleState {
     /** 缓存有效期 */
     /** vsomeip 采样走一次 pump 约 20s，缓存放宽到 15s；?refresh=1 可强制重采 */
     private static final long CACHE_TTL_MS = 15000;
+    /**
+     * 采样单飞锁：多个应用并发请求 /api/state 且需要回退 pump 采样时，只让一个线程真正采样，
+     * 其余线程等待并共享同一次结果；避免后到请求各自撞上 pump 互斥而返回“忙”/空快照。
+     */
+    private static final Object SAMPLE_LOCK = new Object();
 
     private VehicleState() { }
 
@@ -136,26 +141,42 @@ public final class VehicleState {
      * @param force 忽略缓存强制重新采样
      */
     public static Snapshot read(boolean force) {
-        long now = System.currentTimeMillis();
+        long requestAt = System.currentTimeMillis();
         // [2026-12-18] 快路径：若常驻 leap_link → ActiveLinkFeedServer → SignalNormalizer 已给出
         // 完整且新鲜的实时快照，直接返回（毫秒级，无需 pump）。任一核心字段缺失/过旧则回退原采样。
-        Snapshot live = liveSnapshot(now);
+        Snapshot live = liveSnapshot(requestAt);
         if (live != null) {
             cache = live;
-            cacheAt = now;
+            cacheAt = requestAt;
             return live;
         }
         Snapshot c = cache;
-        if (!force && c != null && (now - cacheAt) < CACHE_TTL_MS) {
+        if (!force && c != null && (requestAt - cacheAt) < CACHE_TTL_MS) {
             return c;
         }
-        Snapshot s = sample();
-        if (s != null) {
-            cache = s;
-            // 采样本身约 20s；缓存时间必须从采样【完成】后算，否则返回时已过期
-            cacheAt = System.currentTimeMillis();
+        // [2026-12-19 多应用优化] 采样单飞：并发回退采样只执行一次，等待者共享结果。
+        synchronized (SAMPLE_LOCK) {
+            long now = System.currentTimeMillis();
+            Snapshot c2 = cache;
+            if (c2 != null && cacheAt >= requestAt && (now - cacheAt) < CACHE_TTL_MS) {
+                // 等锁期间另一个请求（含 ?refresh=1）刚完成采样：直接复用，不重复起泵。
+                return c2;
+            }
+            if (!force && c2 != null && (now - cacheAt) < CACHE_TTL_MS) return c2;
+            Snapshot liveNow = liveSnapshot(now);
+            if (liveNow != null) {
+                cache = liveNow;
+                cacheAt = now;
+                return liveNow;
+            }
+            Snapshot s = sample();
+            if (s != null) {
+                cache = s;
+                // 采样本身约 20s；缓存时间必须从采样【完成】后算，否则返回时已过期
+                cacheAt = System.currentTimeMillis();
+            }
+            return s != null ? s : (c2 != null ? c2 : new Snapshot());
         }
-        return s != null ? s : (c != null ? c : new Snapshot());
     }
 
     private static final long LIVE_MAX_AGE_MS = 10_000L;

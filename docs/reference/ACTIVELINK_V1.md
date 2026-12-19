@@ -2,6 +2,8 @@
 
 > 状态（2026-12-18）：**v1 规范 + 核心实现；随 `v0.1.5-exp.6` 发布（最早随 exp.4，续租/回环事件/feed 自动启停等于 exp.5 前上机验证）**。真实 vsomeip daemon→底座事件接入、WHEEL/CAN 实车按键抓取、开机自启/防杀上机验证仍待进行。
 > 目标：车友 App 只需「启动注册一次 + 一个消息处理函数」，即可接收底座推送的实时事件/持续遥测，也能被底座反向调用已注册 handler；不用直接碰 SOME/IP、CAN 原始帧或轮询 `/api/state`。
+>
+> **2026-12-19 多应用分发增强（工作树，未提交/未发布/未上机；协议仍 `c11-link/1`，对旧客户端向后兼容）**：订阅计划预编译；离散事件一次序列化、多订阅者共享同帧；遥测同字段集复用数据模板；`maxClients` 默认 64、每会话队列 256；新增离散事件短窗重放（`lastSeq` / `Last-Event-ID`，128 条）、`epoch` 进程标识、`hello.signals` 当前离散量快照、慢客户端 `overflow` 通知与 `replay_gap` 缺口语义、SSE `id:` 行；`ActiveLinkClient` 自动续传并在底座重启后重置游标。详见 §2、§4.4、§6、§8.1。**exp.7 及更早安装包不含本次增强。**
 
 ## 1. 角色与传输
 
@@ -28,13 +30,14 @@
 | 建议续租间隔 (`renewAfterMs`) | **15,000 ms** | 客户端每 15s 调一次同一个 `register` 接口（SDK 自动做） |
 | 即将超时通知 (`warnBeforeMs`) | **10,000 ms** | 剩余 10s 时服务端经 SSE 推 `lease_expiring` |
 | SSE 断线重连宽限 | **5,000 ms** | 断线后 5s 内用同一 clientId+sessionToken 重连续租可恢复；过期或到期先到则清理 |
-| 最大活跃客户端 (`maxClients`) | **32** | 超出返回 429；同一 appId 新注册会替换旧会话 |
+| 最大活跃客户端 (`maxClients`) | **64** | 超出返回 429；同一 appId 新注册会替换旧会话。2026-12-19 工作树由 32 提升到 64（未上机压测，仅离线并发冒烟；可用构造参数覆盖） |
 | 每客户端订阅数上限 | **32** | 超出注册返回 400 |
 | 每客户端 callbacks 上限 | **16** | 同上 |
 | 持续遥测 `rateHz` | 默认 **10 Hz**，范围 1–**50** | 超过 50 截断到 50；**事件驱动出口**（每个遥测样本到达即按订阅 rateHz 合并；不是定时轮询/重采样）；接入时先给一帧当前快照；限速窗口内最后一个样本由调度兜底补发；实际频率受源事件频率上限约束 |
-| 每客户端队列容量 | **128 条** | 慢客户端丢最旧消息（保留最新），计入 `dropped`；不影响其他客户端 |
+| 每客户端队列容量 | **256 条** | 2026-12-19 工作树由 128 提升到 256。慢客户端队列满时丢最旧消息（保留最新），计入 `dropped`/`droppedTotal`；下一次 `poll` 先返回一条 `overflow` 控制帧告知曾丢帧，不影响其他客户端。未读旧 telemetry 帧被最新帧覆盖属正常合并，不计入 `dropped` |
+| 离散事件重放窗口 (`eventReplayCapacity`) | **128 条** | 2026-12-19 新增。只保存 `event`（不含 `telemetry`/`invoke`/租约帧）；`lastSeq` 续传时按当前订阅重放，窗口不足先发 `replay_gap`。上限内部钳制 ≤ `QUEUE_CAPACITY-8`，保证重放不会把新连接的队列自身撑爆 |
 
-实现中可通过构造参数覆盖 TTL/提醒/宽限/上限用于测试；生产默认值如上。
+实现中可通过构造参数覆盖 TTL/提醒/宽限/上限用于测试；生产默认值如上。`ActiveLinkManager(long ttlMs, long warnBeforeMs, long renewAfterMs, long disconnectGraceMs, int maxClients, long tickMs)` 为向后兼容构造器（重放窗口默认 128）；另有 7 参构造器可指定重放窗口。
 
 ## 3. 注册 / 续租 / 更新订阅（统一接口）
 
@@ -76,6 +79,9 @@
 {
   "success": true,
   "protocol": "c11-link/1",
+  "epoch": "9f3a1c7e52b04d18",
+  "capabilities": ["signals_snapshot", "event_replay", "overflow_notice"],
+  "eventReplayCapacity": 128,
   "clientId": "a1b2c3d4e5f60708",
   "sessionToken": "64位十六进制随机串",
   "leaseTtlMs": 60000,
@@ -87,7 +93,11 @@
 }
 ```
 
+`epoch` 为本底座进程实例标识（每次进程启动重新生成，16 位十六进制）；`capabilities`/`eventReplayCapacity` 为 2026-12-19 新增的附加能力通告，旧客户端可忽略。续租/更新响应同样携带这些字段。
+
 **续租/更新**：同一个 `POST /api/link/register`，带 `token`、`appId`、`clientId`、`sessionToken`（及要更新的 subscriptions/callbacks）；成功后 `expiresAt` 重置为 `now + leaseTtlMs`，`warnedExpiring` 清零；**不中断现有 SSE 连接**。若 `clientId` 过期/不存在/`sessionToken` 不匹配：返回 `{"success":false,"code":404,"error":"session expired or invalid; register without clientId"}` → 客户端清空 clientId/sessionToken 重新首次注册。
+
+更新订阅时发送计划立即重建（旧匹配规则不再生效，新规则从下一帧起生效）；断线后续传按**当前**订阅重放历史事件。
 
 **错误码**（HTTP 状态 + JSON `code`）：400 参数/JSON/订阅无效；401 token 无效；404 会话失效；429 活跃客户端已满；500 内部错误。网络失败/5xx 客户端指数退避重试（建议 1.5s→3s→6s，最大 30s）。
 
@@ -95,24 +105,32 @@
 
 注册成功后用返回的 `streamUrl`（GET，`Accept: text/event-stream`）建立**一条持久 SSE 连接**；不要轮询 `/api/state`。
 
+可选续传游标（2026-12-19 新增；不传即旧行为）：
+- `GET /api/link/stream?...&lastSeq=<n>`：客户端已处理的最大 `seq`（`n≥0`；负数/非法值忽略）；
+- 或标准 SSE 请求头 `Last-Event-ID: <n>`（两者都提供时以 `lastSeq` 为准）。
+
 SSE 帧格式：
 ```
+id: 12\n
 data: {"type":"hello",...}\n\n
+id: 13\n
 data: {"type":"event",...}\n\n
 : ping\n\n
 ```
-（`data:` 后是一行 JSON；每 10s 无消息时发 SSE 注释心跳 `: ping`；`Connection: close` 流式应答，客户端只要逐行读即可，无需 SSE 库。）
+（带 `seq` 的数据帧前会多一行标准 SSE `id: <seq>`，浏览器 `EventSource` 会自动在重连时回传 `Last-Event-ID`；`overflow`/`replay_gap` 控制帧没有 `seq`，因此也没有 `id:` 行。旧客户端只解析 `data:` 行，不受新增 `id:` 行影响。每 10s 无消息时发 SSE 注释心跳 `: ping`；`Connection: close` 流式应答，客户端逐行读即可，无需 SSE 库。）
 
 ### 4.1 服务端→客户端消息类型
 
 | type | 触发 | 字段 |
 |---|---|---|
-| `hello` | 流接入成功首帧 | `protocol, clientId, serverTime, leaseTtlMs, warnBeforeMs, renewAfterMs, expiresAt, seq` |
-| `event` | 离散信号变化（edge 订阅匹配） | `type, seq, ts, topic, value, [extra]` |
+| `hello` | 流接入成功首帧 | v1 原字段 `protocol, clientId, serverTime, leaseTtlMs, warnBeforeMs, renewAfterMs, expiresAt, seq`；2026-12-19 追加 `epoch, capabilities, eventReplayCapacity, latestSeq`，以及当已有离散事件时的 `signals` 对象（各主题最新值快照，仅值不含年龄；迟到/重连客户端无需另查 `/api/state` 即可对齐当前离散状态） |
+| `event` | 离散信号变化（edge 订阅匹配） | `type, seq, ts, topic, value, [extra]`。同一次发布的所有匹配订阅者共享同一 `seq` 与同一帧；重放的 `event` 保持原 `seq/ts` 不变 |
 | `telemetry` | 持续量按会话连续订阅最高 `rateHz` 合并发送（事件驱动；接入先发当前快照；仅遥测更新时发，限速末尾兜底；旧未读遥测帧被最新帧覆盖） | `type, seq, ts, topic:"telemetry.vehicle", data:{...}` |
 | `invoke` | 信号匹配注册的 callback | `type, seq, id:"inv-<seq>", ts, method, params:{topic,value,ts,[extra]}` |
 | `lease_expiring` | 距到期只剩 `warnBeforeMs`（默认 10s），仅发一次 | `type, seq, ts, remainingMs, expiresAt, renewUrl:"/api/link/register"` |
 | `lease_expired` | TTL 到期仍无续租，随后服务端关闭 SSE、注销会话 | `type, seq, ts` |
+| `overflow` | **2026-12-19 新增**：本会话队列曾满、服务端丢了最旧消息；下一次 `poll` 优先返回，随后继续返回队列里保留的消息 | `type, ts, pending`（自上次提示以来又丢了几条）, `droppedTotal`（本会话累计丢弃）；**无 `seq`**，不推进续传游标 |
+| `replay_gap` | **2026-12-19 新增**：带 `lastSeq` 接入，但该游标之后已有事件被重放窗口淘汰，无法保证事件完整 | `type, ts, requestedAfterSeq, evictedThroughSeq, earliestReplaySeq, latestEventSeq, capacity, note`；**无 `seq`**。随后仍会重放缓冲内仍保留且匹配的事件；客户端应重新拉取 `/api/state?source=live`（或自己的全量快照）对齐状态 |
 
 示例：
 ```json
@@ -120,6 +138,8 @@ data: {"type":"event",...}\n\n
 {"type":"telemetry","seq":45,"ts":1797562740150,"topic":"telemetry.vehicle","data":{"speed":42,"gear":"D","motorVoltage":12.3}}
 {"type":"invoke","seq":13,"id":"inv-13","ts":1797562740124,"method":"openCamera","params":{"topic":"signal.turn","value":"left","ts":1797562740124}}
 {"type":"lease_expiring","seq":78,"ts":1797562798000,"remainingMs":10000,"expiresAt":1797562800000,"renewUrl":"/api/link/register"}
+{"type":"overflow","ts":1797562749999,"pending":3,"droppedTotal":3}
+{"type":"replay_gap","ts":1797562750000,"requestedAfterSeq":100,"evictedThroughSeq":150,"earliestReplaySeq":151,"latestEventSeq":180,"capacity":128,"note":"some events after requestedAfterSeq were evicted; resync signals via /api/state?source=live"}
 ```
 
 ### 4.2 规范主题（首批目标；底座统一语义映射，应用不接触 SOME/IP/CAN 原始帧）
@@ -147,6 +167,22 @@ data: {"type":"event",...}\n\n
 - 网络断开（SSE EOF/IOException）：服务端 `detach`，给 5s 重连宽限；客户端应在 1s 内用同一 clientId/sessionToken 重连 `streamUrl`（若仍有效）并续租；超过宽限/租约先到则清理；客户端收到 404/过期错误自动重新首次注册。
 - 显式退出：`POST /api/link/unregister`，body `{"token","clientId","sessionToken"}`，服务端立即注销并关流。
 
+### 4.4 短窗重放、游标与 overflow（2026-12-19 新增，旧客户端不传 `lastSeq` 时完全不变）
+
+- **游标语义**：`lastSeq` 是客户端已**成功处理**的最大数据帧 `seq`（由客户端记录，不是 session 状态，服务端不持久化）。服务端对每次接入在 `hello` 之后按顺序重放 `seq > lastSeq` 且匹配**当前订阅**的离散 `event`；它们保持发布时的原 `seq/ts/value/extra`，与实时帧逐字节一致（同一次发布共享同一帧）。
+- **只重放 `event`**：`telemetry` 始终只给最新快照/新样本（状态量合并语义）；`invoke` 不重放（避免断线重连后重复触发应用动作，`invoke` 为至多一次）。因此需要可靠触发的业务应同时依据 `event` 的 `seq` 或重连后拉取状态自行去重/补偿。
+- **至少一次**：网络抖动可能使同一 `event` 重放两次（客户端未记录游标前已收到），应用可按 `seq` 幂等去重；`seq` 在**同一底座进程 epoch 内**单调递增。
+- **跨会话**：重放缓冲是底座进程级的，不绑定旧 session。即便旧会话已过期/被清理，新注册后用同一 `lastSeq` 接入仍可拿到缓冲内错过的匹配事件（游标由客户端保留）。
+- **缺口判定**：缓冲默认保留最近 128 条 `event`（不含 telemetry/invoke/租约帧）。若游标之后已有事件被淘汰（`evictedThroughSeq > lastSeq`），服务端先发 `replay_gap`，再重放缓冲内仍可用的匹配事件。客户端收到 `replay_gap` 应重新拉取状态快照（如 `GET /api/state?source=live`）对齐，再继续消费后续事件。
+- **进程重启**：`epoch` 在 register/hello/status 中返回。`epoch` 变化说明底座进程重启、`seq` 重新计数、旧会话与缓冲均失效；客户端必须重置游标并按需重新拉取快照。`hello.latestSeq` 是本次 `hello` 分配 `seq` 之前的全局最大已分配 `seq`（可能包含 invoke/telemetry 帧，仅作诊断参考，不是事件游标）。
+- **不传游标**：`attachStream(clientId, sessionToken)` 旧签名 / HTTP 不带 `lastSeq` 与 `Last-Event-ID` 时，仅 `hello` +（有连续订阅且已有遥测时）一帧当前遥测快照，不重放历史事件，与 exp.7 行为一致。
+- **慢消费者**：每会话队列 256 条；满时丢弃最旧数据帧并累计 `dropped`，下一次 `poll` 先送出 `overflow` 控制帧（`pending`/`droppedTotal`），不占队列、不带 `seq`。遥测同字段的最新帧会覆盖旧未读遥测帧（设计内合并，不计入 `dropped`）。客户端收到 `overflow` 或重连后可带自己的 `lastSeq` 重放窗口内的 `event`；`replay_gap`/窗口不足时按上条重同步。
+- **示例**（`ActiveLinkClient` 已自动实现；自研客户端可照做）：
+  1. register（或 hello）记下 `epoch`；首连/epoch 变化时 `lastSeq=-1`，不带游标；
+  2. 每收到并处理成功一帧带 `seq` 的数据/租约消息，`lastSeq=max(lastSeq, seq)`；`hello`/`overflow`/`replay_gap` 不推进游标；
+  3. SSE 断开后用同一 `streamUrl` 追加 `&lastSeq=<lastSeq>`（或把该值放进 `Last-Event-ID` 请求头；浏览器 `EventSource` 会由 `id:` 行自动完成）重连；
+  4. 收到 `replay_gap` 或 `overflow` 后拉一次 `/api/state?source=live` 或自行全量同步；`overflow` 只表示本端太慢丢过帧，不代表其它订阅者受影响。
+
 ## 5. 反向调用与回执
 
 - `callbacks` 里的 `when` 匹配信号时，服务端在对应会话 SSE 发 `invoke`；App 在消息处理函数里按 `method` 分发；**只投给当前活跃会话**；断开/注销后不再投递。
@@ -160,15 +196,18 @@ data: {"type":"event",...}\n\n
 ```json
 {
   "success": true, "protocol": "c11-link/1", "serverTime": 1797562740000,
+  "epoch": "9f3a1c7e52b04d18", "capabilities": ["signals_snapshot","event_replay","overflow_notice"], "latestSeq": 45,
   "clients": 1,
-  "limits": {"maxClients":32,"maxSubscriptionsPerClient":32,"maxCallbacksPerClient":16,"maxRateHz":50,"queueCapacity":128},
+  "limits": {"maxClients":64,"maxSubscriptionsPerClient":32,"maxCallbacksPerClient":16,"maxRateHz":50,"queueCapacity":256,"eventReplayCapacity":128},
+  "replay": {"capacity":128,"buffered":3,"earliestSeq":12,"latestEventSeq":45,"evictedThroughSeq":0},
   "lease": {"leaseTtlMs":60000,"warnBeforeMs":10000,"renewAfterMs":15000,"disconnectGraceMs":5000},
   "telemetryUpdatedAt": 1797562740000,
-  "counters": {"register":2,"events":3,"invokes":1,"evictions":0,"dropped":0},
-  "sessions": [{"clientId":"...","appId":"...","package":"...","name":"...","version":"...","streamAttached":true,"remainingMs":54000,"expiresAt":...,"warnedExpiring":false,"dropped":0,"subscriptions":3,"callbacks":2}]
+  "counters": {"register":2,"events":3,"invokes":1,"evictions":0,"dropped":0,"replayedEvents":0,"replayGaps":0,"overflowNotices":0},
+  "sessions": [{"clientId":"...","appId":"...","package":"...","name":"...","version":"...","streamAttached":true,"remainingMs":54000,"expiresAt":...,"warnedExpiring":false,"dropped":0,"queueDepth":0,"overflowNoticeDue":0,"subscriptions":3,"callbacks":2}]
 }
 ```
 管理员可据此确认无僵尸注册、TTL/丢弃情况；注册/续租/注销/过期/替换均写底座审计日志（`Audit`/`PrivWeb` tag）。
+2026-12-19 新增可观测字段（均为附加字段，旧字段名/含义保留）：`epoch/capabilities/latestSeq`；`limits.eventReplayCapacity`；`replay.{capacity,buffered,earliestSeq,latestEventSeq,evictedThroughSeq}`；`counters.{replayedEvents,replayGaps,overflowNotices}`；每会话 `queueDepth`（当前队列深度）与 `overflowNoticeDue`（尚未交付的溢出提示计数）。`dropped` 仍为全局/单会话累计丢弃消息数（不含被最新帧覆盖的旧未读 telemetry 帧）。
 
 ### 6.1 事件源管理：`/api/link/feed`（已上机验证，2026-12-18）
 ```
@@ -185,6 +224,7 @@ POST /api/link/feed  {"token":"...","op":"start|stop|status"}
 
 - 示例源码：[shared/C11Privilege/ActiveLinkClient.java](../../shared/C11Privilege/ActiveLinkClient.java)（纯 Java、无 Android/第三方依赖，可直接复制到工程；包名 `com.c11.linkclient`）。
 - 自动完成：首次注册、每 15s 续租、收到 `lease_expiring` 立即续租、SSE 断线重连、404/401 重新注册、注销。
+- 2026-12-19 起工作树版本还自动完成：记录已成功处理的 `seq` 作为游标；断线/重连时在流地址追加 `lastSeq=<n>` 续传错过的离散事件；从 register/hello 记录 `epoch`，发现底座重启（`epoch` 变化）自动清空旧游标并重新注册；`handler.onMessage` 抛异常时不推进该帧游标（下次重连可重放该事件）。`hello.signals`、`overflow`、`replay_gap` 原样交给 `MessageHandler`，由应用决定是否重同步状态。旧版客户端仍可连接新底座（不续传、不识别的新类型会作为普通 JSON 交给 handler，建议处理或忽略未知 `type`）。
 - 车友 App 只需：
 
 ```java
@@ -205,6 +245,7 @@ link.callback("openCamera", "signal.turn");        // 允许底座反向调用
 link.start();
 ```
 - 不想用示例类也可直接按本规范实现：一次 POST 注册 + 读 SSE 行 + 每 15s POST 续租即可。
+- 多应用接入建议：每个应用只保持一条 SSE 连接；不要各自去 pump 或直连 SOME/IP；连续量按需声明 `fields` 与较低的 `rateHz`（如 UI 1–10Hz），只有真正需要高频的才订阅 50Hz；收到 `overflow`/`replay_gap` 时拉一次 `/api/state?source=live` 对齐；慢客户端只会丢自己的旧消息，不影响其它应用。
 
 ## 8. 实现与离线验证状态（2026-12-18）
 
@@ -229,6 +270,25 @@ link.start();
 - WHEEL+CAN 媒体键实车抓取 + 规范动作去重（下次非远程上机）；
 - `debounceMs`/服务端边沿去抖归一化层（当前 manager 仅按 publish 事件匹配订阅；由信号层保证只在变化时发布）；
 - 全 HTTP 接口统一 token/白名单（T-07）、开机静默 ADB/防杀（T-11/T-12）。
+
+### 8.1 2026-12-19 多应用分发增强（工作树；离线验证，未提交/未发布/未上机）
+
+代码改动仅 4 个已跟踪文件（另更新本契约、PROTOCOL/README/C11Privilege 等文档；本机临时测试源不入库）：`ActiveLinkManager.java`（分发内核）、`PrivilegeWebServer.java`（SSE 游标解析/`id:` 行）、`VehicleState.java`（`/api/state` 回退采样单飞合并）、`shared/C11Privilege/ActiveLinkClient.java`（自动续传/epoch 重置）。`c11-link/1` 协议向后兼容；`build.gradle` 版本未改，仍 `0.1.5(6)`；未改 `assets/dfx`、未改 CarTool 独立仓。
+
+- **扇出热路径**：订阅在注册/更新时编译成 `SessionPlan`（edge 模式列表、遥测最高 rateHz、有序字段列表）；离散事件一次分配 seq、一次序列化，多订阅者共享同一不可变 JSON 帧（重放也用同一帧）；遥测同一次 `updateTelemetry` 内按相同字段列表复用 data JSON 模板；`randomHex` 改查表避开 Formatter 开销。
+- **续传/恢复**：`EVENT_REPLAY_CAPACITY=128` 环形缓冲；`attachStream(..., Long lastSeq)` 重载（旧 2 参签名保留并委托 null）；`epoch`（16 位十六进制随机）与 `latestSeq`；`hello.signals` 快照；`replay_gap`；慢客户端 `overflow` 控制帧（不计入 droppedTotal 对控制帧的误计）。
+- **默认限额**：`DEFAULT_MAX_CLIENTS=64`、`QUEUE_CAPACITY=256`、`EVENT_REPLAY_CAPACITY=128`；原有 6 参构造器保持签名兼容。
+- **HTTP 接入**：`/api/link/stream` 支持 `lastSeq` 查询参数与 `Last-Event-ID` 头；`writeSse` 对带 `seq` 的帧输出标准 `id: <seq>` 行。
+- **旧应用兼容**：不传游标的旧客户端只多收到 hello 中附加字段与 `id:` 行；`/api/link/status` 仅增字段，旧字段名全部保留；旧 `ActiveLinkClient` 不识别的新帧类型作为普通 JSON 交给应用（建议应用忽略未知 `type`）。
+- **离线验证（本机 JDK 17，纯 JVM；测试源在 `%TEMP%\c11_linkopt\tests\`，未入仓；均无 Android/车机参与）**：
+  - 既有回归：`ActiveLinkManagerTest`（租约/续租/替换/过期/宽限/通配/invoke/字段过滤/非法输入）通过；`HighRateTest` 通过（50Hz 订阅实测约 42.3Hz > 旧 5Hz 上限）；`NormalizerTest` 通过；`ClientMockTest`（旧客户端路径）通过。
+  - 新增 `LinkFanoutV2Test`：81 项断言全部通过（共享事件帧、订阅计划热更新、hello 旧字段+快照、同游标/跨会话重放、不重放 invoke/telemetry、`replay_gap` 窗口与边界、`overflow` 提示与丢弃计数、遥测字段顺序/模板/限额常量）。
+  - 新增 `ActiveLinkClientResumeTest`：12 项断言全部通过（同 epoch 重连带 `lastSeq=7`；模拟底座重启后旧会话 404 → 重新注册 → 新 epoch 流不带旧游标）。
+  - 新增 `LinkStressTest`：64 订阅者 + 2 并发发布线程 + status 查询线程，最终运行 2726ms、发布 2201 事件/741 次遥测更新，读者收到 49101 个 event 帧、388 个 telemetry 帧、74 次 overflow 通知，每会话 seq 严格递增、0 解析错误、无死锁；过载时 dropped=35442 与 overflow 提示按设计工作（说明：这是 JVM 冒烟，不是 Android 长稳/容量验收）。
+  - 新增 `VehicleStateCoalesceTest`（Android 极简桩 + 真实 `VehicleState` 源码，本机 JVM）：11 项断言全部通过——8 个并发冷缓存 `read(false)` 只调用一次 `VSomeipSampler.sampleCan` 且共享同一快照；缓存命中 0ms 不再采样；4 个并发 `read(true)` 合并为一次采样；其后的顺序 `read(true)` 才重新采样；daemon 活跃时 live 快照 0 次采样且字段正确。
+  - 微基准 `FanoutBench`（同一源码分别编译到 exp.7 基线 `git HEAD` 与工作树；64 客户端×5 轮，取中位数；仅 JVM 相对对照，不代表车机）：最终源码运行——事件扇出 2000 条 593.70ms→106.46ms（约 5.6×）；同字段遥测 120 次更新活跃耗时 145.38ms→38.90ms（约 3.7×）；4 种字段混合遥测 111.02ms→51.00ms（约 2.2×）。同机首版增强另一组五轮为 117.69/31.59/32.22ms（约 5.0×/4.6×/3.5×），JVM 抖动明显，结论只宜表述为热路径约 2–6 倍相对改善。
+  - `gradle --offline --no-daemon assembleDebug` 成功（`BUILD SUCCESSFUL in 1m 42s`）；工作树未发布 APK **2,777,110 B**、SHA-256 `22bf6b68eec1144dad9b0ecf53ee1bdd621d43ce1c47d57976e680375cf962df`（v2 debug 同证书 `967db0db…ca8b`；未上机、未发布；详见本机实施记录）。
+- **未验证/边界**：未装车、未连接车机；Android ART 下的性能/内存/线程数未测；128 条窗口在高事件率下能覆盖的离线时长取决于事件频率（例如 WHEEL/CAN 原始按键高频可能不足 5s 断线宽限，客户端须依赖 `replay_gap` 重同步）；`overflow` 为至多通知（仅 `poll` 时返回）；`invoke` 不重放；`replay_gap` 后不自动推送全量快照；`/api/state` 单飞只覆盖同一进程，仅以简化 Android 桩 JVM 验证，未在车机验证实际 20s pump 采样并发与调用方 HTTP 超时。
 
 ## 9. 上机实测记录（2026-12-18 11:20–11:45，哨兵休眠状态）
 

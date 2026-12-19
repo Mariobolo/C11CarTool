@@ -16,6 +16,11 @@ import java.util.List;
  * <p>特性：自动注册/每 15s 自动续租（同一 register 接口）、收到 lease_expiring 立即续租、
  * SSE 断线重连、会话过期自动重新注册、把 data: JSON 交给 MessageHandler。</p>
  *
+ * <p>2026-12-19 多应用分发增强（对旧底座向后兼容）：记录已处理帧的最大 seq；断线重连时在流地址追加
+ * {@code lastSeq=<seq>}，底座据此重放错过的离散事件；通过 hello.epoch 区分底座进程重启并重置游标。
+ * 若底座返回 {@code replay_gap}（错过的事件已超出重放窗口）或 {@code overflow}（本端太慢曾丢帧），
+ * 应用应重新拉取一次 {@code GET /api/state?source=live} 对齐当前状态。</p>
+ *
  * <p>用法：</p>
  * <pre>
  *   ActiveLinkClient c = new ActiveLinkClient("http://127.0.0.1:8092", "c11xxxx",
@@ -52,6 +57,10 @@ public final class ActiveLinkClient {
     private volatile long renewAfterMs = 15_000L;
     private volatile long nextRegisterAt = 0L;
     private volatile boolean forceRenew = false;
+    /** 已处理的数据帧最大 seq；-1 表示尚无游标（首次连接不带 lastSeq）。 */
+    private volatile long lastSeq = -1L;
+    /** 底座进程实例标识；变化说明底座重启，旧游标作废。 */
+    private volatile String serverEpoch;
     private Thread mainThread;
     private Thread streamThread;
 
@@ -182,7 +191,12 @@ public final class ActiveLinkClient {
                 String st = getString(r.body, "sessionToken");
                 String su = getString(r.body, "streamUrl");
                 long ra = getLong(r.body, "renewAfterMs", 15000L);
+                String ep = getString(r.body, "epoch");
                 synchronized (stateLock) {
+                    if (ep != null && !ep.isEmpty()) {
+                        if (serverEpoch != null && !ep.equals(serverEpoch)) lastSeq = -1L;
+                        serverEpoch = ep;
+                    }
                     clientId = cid; sessionToken = st; streamUrl = su;
                     renewAfterMs = Math.max(1000L, Math.min(ra, 30000L));
                 }
@@ -197,9 +211,12 @@ public final class ActiveLinkClient {
 
     private void startStream() {
         final String su;
-        synchronized (stateLock) { su = streamUrl; }
+        final long since;
+        synchronized (stateLock) { su = streamUrl; since = lastSeq; }
         if (su == null) return;
-        final String url = su.startsWith("http") ? su : baseUrl + su;
+        String u = su.startsWith("http") ? su : baseUrl + su;
+        if (since > 0L) u += (u.indexOf('?') >= 0 ? "&" : "?") + "lastSeq=" + since;
+        final String url = u;
         streamThread = new Thread(() -> {
             HttpURLConnection conn = null;
             try {
@@ -222,9 +239,29 @@ public final class ActiveLinkClient {
                     while (running && (line = br.readLine()) != null) {
                         if (line.startsWith("data:")) {
                             String json = line.substring(5).trim();
-                            if (json.contains("\"type\":\"lease_expiring\"")) forceRenew = true;
-                            if (handler != null && !json.isEmpty()) {
-                                try { handler.onMessage(json); } catch (Throwable ignored) { }
+                            if (json.isEmpty()) continue;
+                            String type = getString(json, "type");
+                            long seq = -1L;
+                            if ("hello".equals(type)) {
+                                String ep = getString(json, "epoch");
+                                synchronized (stateLock) {
+                                    if (ep != null && !ep.isEmpty()) {
+                                        if (serverEpoch != null && !ep.equals(serverEpoch)) lastSeq = -1L;
+                                        serverEpoch = ep;
+                                    }
+                                }
+                            } else {
+                                // 数据/租约帧的 seq 作为续传游标；hello/overflow/replay_gap 等控制帧不进游标。
+                                seq = getLong(json, "seq", -1L);
+                            }
+                            if ("lease_expiring".equals(type)) forceRenew = true;
+                            boolean delivered = true;
+                            if (handler != null) {
+                                try { handler.onMessage(json); } catch (Throwable ignored) { delivered = false; }
+                            }
+                            // 仅当处理函数成功返回后才推进游标：处理抛异常时下次重连可重放该事件（至少一次语义）。
+                            if (delivered && seq > 0L) {
+                                synchronized (stateLock) { if (seq > lastSeq) lastSeq = seq; }
                             }
                         }
                     }

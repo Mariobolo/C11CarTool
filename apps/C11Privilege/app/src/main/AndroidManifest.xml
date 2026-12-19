@@ -44,14 +44,14 @@
             </intent-filter>
         </receiver>
 
-        <!-- ★ 一次性开机触发（防循环：只执行一次，标记写 SharedPreferences） -->
+        <!-- 2026-12-19：每次开机拉起底座并执行快速 ADB（就绪轮询、有界重试；不碰车锁/哨兵/车控）。
+             旧的一次性 BootOnceReceiver 不再注册（类保留仅作历史参考）。 -->
         <receiver
-            android:name="com.c11.cartool.BootOnceReceiver"
+            android:name="com.c11.cartool.BootAdbReceiver"
             android:exported="true"
             android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
 

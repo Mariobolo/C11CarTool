@@ -190,6 +190,8 @@ public final class PrivilegeWebServer {
                 body = handleExec(path);
             } else if (path.startsWith("/api/adb-tn")) {
                 body = handleAdbTn(path);
+            } else if (path.startsWith("/api/boot-adb")) {
+                body = handleBootAdb(req);
             } else if (path.startsWith("/api/grant")) {
                 body = handleGrant(path);
             } else if (carPath) {
@@ -238,6 +240,7 @@ public final class PrivilegeWebServer {
                         + "\"df-run\":\"注入执行(实验)\","
                         + "\"fuse\":\"熔断状态\","
                         + "\"adb-tn\":\"ADB客户端(实验)\","
+                        + "\"boot-adb\":\"开机快速ADB(默认开启;status/enable/disable/run;需token)\","
                         + "\"link\":\"ActiveLink主动接口(注册/SSE/租约)\","
                         + "\"linkFeed\":\"ActiveLink事件源(leap_link)启停/状态\","
                         + "\"acl\":\"调用方能力观察/允许列表(observe/enforce)\","
@@ -402,6 +405,7 @@ public final class PrivilegeWebServer {
         String p = apiOf(path);
         if (p.startsWith("/api/exec") || p.startsWith("/api/someip")
                 || p.startsWith("/api/adb-tn") || p.startsWith("/api/grant")
+                || p.startsWith("/api/boot-adb")
                 || p.equals("/api/car") || p.startsWith("/api/car/")
                 || p.startsWith("/api/df-run") || p.startsWith("/api/df-probe")
                 || p.startsWith("/api/leap-bridge") || p.startsWith("/api/logserver")
@@ -579,8 +583,19 @@ public final class PrivilegeWebServer {
         }
         String clientId = param(req.path, "clientId");
         String sessionToken = param(req.path, "sessionToken");
+        // 可选续传游标：?lastSeq=<n>（ActiveLinkClient 用）或标准 SSE Last-Event-ID 头（浏览器 EventSource 等）。
+        // 都未提供时不重放，保持旧客户端行为。非法/负数忽略。
+        Long resumeAfter = null;
+        String resumeRaw = param(req.path, "lastSeq");
+        if (resumeRaw == null || resumeRaw.isEmpty()) resumeRaw = req.header("last-event-id");
+        if (resumeRaw != null && !resumeRaw.isEmpty()) {
+            try {
+                long v = Long.parseLong(resumeRaw.trim());
+                if (v >= 0L) resumeAfter = Long.valueOf(v);
+            } catch (Throwable ignored) { }
+        }
         ActiveLinkManager.StreamHandle handle = ActiveLinkManager.getInstance()
-                .attachStream(clientId, sessionToken);
+                .attachStream(clientId, sessionToken, resumeAfter);
         if (handle == null) {
             send(sock, 404, linkError(404, "session expired or invalid; re-register"));
             return;
@@ -623,8 +638,26 @@ public final class PrivilegeWebServer {
     private static void writeSse(OutputStream out, String msg) throws IOException {
         if (msg == null) return;
         String safe = msg.replace('\n', ' ').replace('\r', ' ');
-        out.write(("data: " + safe + "\n\n").getBytes(StandardCharsets.UTF_8));
+        // 带 seq 的数据帧同时写标准 SSE id 行；旧客户端只读 data: 行，不受影响。
+        String id = sseIdOf(safe);
+        String frame = (id != null ? "id: " + id + "\n" : "") + "data: " + safe + "\n\n";
+        out.write(frame.getBytes(StandardCharsets.UTF_8));
         out.flush();
+    }
+
+    /** 提取帧顶层 seq 作为 SSE id；没有 seq 的控制帧（overflow/replay_gap）返回 null。 */
+    private static String sseIdOf(String msg) {
+        int i = msg.indexOf("\"seq\":");
+        if (i < 0) return null;
+        int p = i + 6;
+        int start = p;
+        while (p < msg.length()) {
+            char c = msg.charAt(p);
+            if (c >= '0' && c <= '9') p++;
+            else break;
+        }
+        if (p == start || p - start > 19) return null;
+        return msg.substring(start, p);
     }
 
     // ══════════════════ end ActiveLink helpers ══════════════════
@@ -951,6 +984,35 @@ public final class PrivilegeWebServer {
             sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
         }
         return sb.append("}").toString();
+    }
+
+    /**
+     * 2026-12-19 开机快速 ADB（需当前每日 token；仅本机回环）：
+     * GET /api/boot-adb?t=&op=status|enable|disable|run
+     * status 返回开关与最近一次执行结果；enable/disable 持久切换下次开机是否自动开启；run 立即同步执行一次快速流程。
+     * 只走 DF 快速原语，不调用通用慢 pump；不触碰车锁/哨兵/车控。
+     */
+    private String handleBootAdb(HttpRequest req) {
+        try {
+            String op = param(req.path, "op");
+            if (op == null || op.isEmpty()) op = "status";
+            if ("status".equalsIgnoreCase(op)) {
+                return BootAdbRuntime.statusJson(appCtx);
+            }
+            if ("enable".equalsIgnoreCase(op) || "disable".equalsIgnoreCase(op)) {
+                boolean on = "enable".equalsIgnoreCase(op);
+                if (!BootAdbRuntime.setEnabled(appCtx, on)) return linkError(500, "save boot-adb config failed");
+                return BootAdbRuntime.statusJson(appCtx);
+            }
+            if ("run".equalsIgnoreCase(op)) {
+                boolean force = "1".equals(param(req.path, "force"));
+                BootAdbManager.Result r = BootAdbRuntime.runBlocking(appCtx, force);
+                return r.toJson();
+            }
+            return linkError(400, "op must be status|enable|disable|run");
+        } catch (Throwable t) {
+            return linkError(500, String.valueOf(t));
+        }
     }
 
     private String handleFuse(String path) {

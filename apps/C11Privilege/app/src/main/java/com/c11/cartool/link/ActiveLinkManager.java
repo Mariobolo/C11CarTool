@@ -2,8 +2,11 @@ package com.c11.cartool.link;
 
 import java.net.URLEncoder;
 import java.security.SecureRandom;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,6 +27,10 @@ import java.util.regex.Pattern;
  *   <li>新注册、续租、更新订阅统一走 {@link #register(String, String)}；</li>
  *   <li>一对多扇出：每个客户端独立有界队列，慢客户端只丢自己的旧遥测/事件，不拖累其他人；</li>
  *   <li>事件（edge）驱动 + 持续遥测按订阅 rateHz 合并出口，不在源头轮询。</li>
+ *   <li>[2026-12-19 多应用分发增强，c11-link/1 向后兼容] 订阅计划在注册/更新时预编译；
+ *       离散事件一次序列化、多订阅者共享同一帧；遥测按相同字段集复用数据模板；
+ *       离散事件保留短窗重放（{@code lastSeq} / {@code Last-Event-ID} 续传，epoch 区分底座进程）；
+ *       慢客户端溢出时除计数外，下一次 poll 先返回一条 {@code overflow} 提示；</li>
  * </ul>
  */
 public final class ActiveLinkManager {
@@ -32,12 +39,20 @@ public final class ActiveLinkManager {
     public static final long DEFAULT_WARN_BEFORE_MS = 10_000L;
     public static final long DEFAULT_RENEW_AFTER_MS = 15_000L;
     public static final long DEFAULT_DISCONNECT_GRACE_MS = 5_000L;
-    public static final int DEFAULT_MAX_CLIENTS = 32;
+    /** 2026-12-19：默认并发会话上限由 32 提升到 64；仅内存会话，不写盘。 */
+    public static final int DEFAULT_MAX_CLIENTS = 64;
     public static final int MAX_SUBSCRIPTIONS_PER_CLIENT = 32;
     public static final int MAX_CALLBACKS_PER_CLIENT = 16;
     public static final int MAX_RATE_HZ = 50;
     public static final int DEFAULT_RATE_HZ = 10;
-    public static final int QUEUE_CAPACITY = 128;
+    /** 每会话有界队列；2026-12-19 由 128 提升到 256，为短窗重放留出空间。 */
+    public static final int QUEUE_CAPACITY = 256;
+    /** 离散事件重放窗口条数（不含 telemetry/invoke/租约帧）；须小于 QUEUE_CAPACITY，保证接入重放不自身溢出。 */
+    public static final int EVENT_REPLAY_CAPACITY = 128;
+    /** hello / register / status 通告的附加能力（旧客户端忽略未知字段即可）。 */
+    public static final List<String> CAPABILITIES = Collections.unmodifiableList(
+            java.util.Arrays.asList("signals_snapshot", "event_replay", "overflow_notice"));
+    private static final char[] HEX_DIGITS = "0123456789abcdef".toCharArray();
     /** StreamHandle.poll 返回该哨兵表示必须关闭连接并退出流线程。 */
     public static final String CLOSE_SENTINEL = "\u0000C11LINK_CLOSE";
 
@@ -55,6 +70,12 @@ public final class ActiveLinkManager {
     public interface Sink { void log(String msg); }
 
     private final Object lock = new Object();
+    /** 本底座进程实例标识；进程重启后变化，客户端据此重置续传游标。 */
+    private final String epoch;
+    private final int replayCapacity;
+    private final Deque<ReplayEvent> replayBuffer = new ArrayDeque<>();
+    /** 已被环形缓冲淘汰的事件中最大的 seq；lastSeq 小于它说明中间可能有事件已不可重放。 */
+    private long evictedEventSeqMax = 0L;
     private final long ttlMs;
     private final long warnBeforeMs;
     private final long renewAfterMs;
@@ -79,15 +100,27 @@ public final class ActiveLinkManager {
     private long registerCount = 0;
     private long invokeCount = 0;
     private long eventCount = 0;
+    private long replayedEvents = 0;
+    private long replayGaps = 0;
+    private long overflowNotices = 0;
 
     public ActiveLinkManager(long ttlMs, long warnBeforeMs, long renewAfterMs,
                              long disconnectGraceMs, int maxClients, long tickMs) {
+        this(ttlMs, warnBeforeMs, renewAfterMs, disconnectGraceMs, maxClients, tickMs,
+                EVENT_REPLAY_CAPACITY);
+    }
+
+    public ActiveLinkManager(long ttlMs, long warnBeforeMs, long renewAfterMs,
+                             long disconnectGraceMs, int maxClients, long tickMs,
+                             int replayCapacity) {
         this.ttlMs = Math.max(100L, ttlMs);
         this.warnBeforeMs = Math.max(0L, Math.min(warnBeforeMs, this.ttlMs));
         this.renewAfterMs = Math.max(50L, Math.min(renewAfterMs, this.ttlMs));
         this.disconnectGraceMs = Math.max(50L, disconnectGraceMs);
         this.maxClients = Math.max(1, maxClients);
         this.tickMs = Math.max(50L, tickMs);
+        this.epoch = randomHex(8);
+        this.replayCapacity = Math.max(1, Math.min(replayCapacity, QUEUE_CAPACITY - 8));
     }
 
     public void setLogSink(Sink sink) { this.sink = sink; }
@@ -150,6 +183,7 @@ public final class ActiveLinkManager {
                 if (obj.containsKey("subscriptions")) {
                     try {
                         s.subscriptions = parseSubscriptions(obj.get("subscriptions"));
+                        s.plan = SessionPlan.compile(s.subscriptions);
                     } catch (Throwable t) {
                         return err(400, "invalid subscriptions: " + t.getMessage());
                     }
@@ -213,6 +247,7 @@ public final class ActiveLinkManager {
             s.version = version;
             s.subscriptions = subs;
             s.callbacks = cbs;
+            s.plan = SessionPlan.compile(subs);
             s.createdAt = now;
             s.lastRenewAt = now;
             s.expiresAt = now + ttlMs;
@@ -281,6 +316,9 @@ public final class ActiveLinkManager {
         public String poll(long timeoutMs) throws InterruptedException {
             synchronized (mgr.lock) {
                 if (session.handle != this) return CLOSE_SENTINEL;
+                // 慢客户端溢出：优先把“发生过丢弃”的控制帧交给它，再继续读队列里仍保留的消息。
+                String notice = mgr.takeOverflowNoticeLocked(session);
+                if (notice != null) return notice;
             }
             return session.queue.poll(timeoutMs, TimeUnit.MILLISECONDS);
         }
@@ -301,8 +339,19 @@ public final class ActiveLinkManager {
         }
     }
 
-    /** 供 SSE handler 调用；校验 clientId+sessionToken，绑定流并发送 hello。 */
+    /** 供 SSE handler 调用；校验 clientId+sessionToken，绑定流并发送 hello（兼容旧调用：不续传重放）。 */
     public StreamHandle attachStream(String clientId, String sessionToken) {
+        return attachStream(clientId, sessionToken, null);
+    }
+
+    /**
+     * 供 SSE handler 调用；校验 clientId+sessionToken，绑定流并发送 hello。
+     *
+     * @param lastSeq 可选：客户端已处理的最大 seq。非 null 时在 hello 后按当前订阅重放
+     *                seq 更大的离散事件（环形缓冲内）；更早已被淘汰则先发 {@code replay_gap}。
+     *                传 null 保持旧行为：仅 hello + 当前遥测快照，不重放。
+     */
+    public StreamHandle attachStream(String clientId, String sessionToken, Long lastSeq) {
         synchronized (lock) {
             if (clientId == null || clientId.isEmpty()) return null;
             ClientSession s = sessions.get(clientId);
@@ -316,7 +365,10 @@ public final class ActiveLinkManager {
             s.everAttached = true;
             s.disconnectedAt = 0L;
             s.queue.clear(); // 新连接重建，避免旧连接残留消息
+            s.overflowNoticeDue = 0L;
             // hello 首帧
+            long latestBeforeHello = globalSeq.get();
+            long helloSeq = nextSeq();
             Map<String, Object> hello = new LinkedHashMap<>();
             hello.put("type", "hello");
             hello.put("protocol", PROTOCOL);
@@ -326,13 +378,49 @@ public final class ActiveLinkManager {
             hello.put("warnBeforeMs", warnBeforeMs);
             hello.put("renewAfterMs", renewAfterMs);
             hello.put("expiresAt", s.expiresAt);
-            hello.put("seq", nextSeq());
+            hello.put("seq", helloSeq); // 紧跟旧字段，确保 SSE id 提取先命中顶层 seq
+            hello.put("epoch", epoch);
+            hello.put("capabilities", CAPABILITIES);
+            hello.put("eventReplayCapacity", replayCapacity);
+            hello.put("latestSeq", latestBeforeHello);
+            if (!latestSignals.isEmpty()) {
+                // 迟接入/重连的客户端无需再轮询 /api/state 即可拿到当前离散量快照（仅值，不含年龄）。
+                hello.put("signals", new LinkedHashMap<String, Object>(latestSignals));
+            }
             offerLocked(s, MiniJson.stringify(hello));
+            if (lastSeq != null) replayLocked(s, lastSeq.longValue(), now);
             // 接入即给一帧当前遥测快照（仅当已有遥测数据且存在 continuous 订阅；不等待下一 tick）
-            String initialTelemetry = makeTelemetryLocked(s, now);
+            String initialTelemetry = makeTelemetryLocked(s, now, new HashMap<List<String>, String>());
             if (initialTelemetry != null) offerTelemetryLocked(s, initialTelemetry);
             log("stream attach client=" + clientId + " appId=" + s.appId);
             return h;
+        }
+    }
+
+    /**
+     * 在持有 lock 时调用：向会话重放 seq > lastSeq 的离散事件（只含 event，不含 invoke/telemetry）。
+     * 若环形缓冲已淘汰过 seq > lastSeq 的事件，先入队 replay_gap 控制帧如实告知，再重放仍在缓冲内的匹配事件。
+     */
+    private void replayLocked(ClientSession s, long lastSeq, long now) {
+        if (lastSeq < 0L) return;
+        if (evictedEventSeqMax > lastSeq) {
+            replayGaps++;
+            Map<String, Object> gap = new LinkedHashMap<>();
+            gap.put("type", "replay_gap");
+            gap.put("ts", now);
+            gap.put("requestedAfterSeq", lastSeq);
+            gap.put("evictedThroughSeq", evictedEventSeqMax);
+            gap.put("earliestReplaySeq", replayBuffer.isEmpty() ? 0L : replayBuffer.peekFirst().seq);
+            gap.put("latestEventSeq", replayBuffer.isEmpty() ? 0L : replayBuffer.peekLast().seq);
+            gap.put("capacity", replayCapacity);
+            gap.put("note", "some events after requestedAfterSeq were evicted; resync signals via /api/state?source=live");
+            offerLocked(s, MiniJson.stringify(gap));
+        }
+        for (ReplayEvent e : replayBuffer) {
+            if (e.seq <= lastSeq) continue;
+            if (s.plan.matchesEdge(e.topic)) {
+                if (offerLocked(s, e.json)) replayedEvents++;
+            }
         }
     }
 
@@ -344,31 +432,30 @@ public final class ActiveLinkManager {
         synchronized (lock) {
             long now = now();
             eventCount++;
-            latestSignals.put(topic, value == null ? "" : value);
+            Object safeValue = value == null ? "" : value;
+            latestSignals.put(topic, safeValue);
             signalsUpdatedAt = now;
             signalsAt.put(topic, now);
-            for (ClientSession s : new ArrayList<>(sessions.values())) {
+            // 一次事件只分配一个 seq、只序列化一次，所有匹配订阅者共享同一不可变帧；
+            // 这使扇出成本从 O(订阅者×序列化) 降为 O(序列化 + 订阅者×入队)。
+            long seq = nextSeq();
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("type", "event");
+            m.put("seq", seq);
+            m.put("ts", now);
+            m.put("topic", topic);
+            m.put("value", safeValue);
+            if (extra != null && !extra.isEmpty()) m.put("extra", new LinkedHashMap<String, Object>(extra));
+            String eventJson = MiniJson.stringify(m);
+            rememberEventLocked(new ReplayEvent(seq, topic, eventJson));
+            for (ClientSession s : sessions.values()) {
                 if (s.closed || now >= s.expiresAt) continue;
-                boolean matched = false;
-                for (Subscription sub : s.subscriptions) {
-                    if (!"edge".equals(sub.mode)) continue;
-                    if (matches(sub.topic, topic)) { matched = true; break; }
-                }
-                if (matched) {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("type", "event");
-                    m.put("seq", nextSeq());
-                    m.put("ts", now);
-                    m.put("topic", topic);
-                    m.put("value", value == null ? "" : value);
-                    if (extra != null && !extra.isEmpty()) m.put("extra", new LinkedHashMap<>(extra));
-                    offerLocked(s, MiniJson.stringify(m));
-                }
+                if (s.plan.matchesEdge(topic)) offerLocked(s, eventJson);
                 for (CallbackDef cb : s.callbacks) {
                     if (!matches(cb.when, topic)) continue;
                     Map<String, Object> params = new LinkedHashMap<>();
                     params.put("topic", topic);
-                    params.put("value", value == null ? "" : value);
+                    params.put("value", safeValue);
                     params.put("ts", now);
                     if (extra != null && !extra.isEmpty()) params.put("extra", new LinkedHashMap<>(extra));
                     Map<String, Object> inv = new LinkedHashMap<>();
@@ -386,6 +473,15 @@ public final class ActiveLinkManager {
         }
     }
 
+    /** 环形缓冲追加一条离散事件；满则淘汰最旧并记录其 seq 以判断重放缺口。调用方须持有 lock。 */
+    private void rememberEventLocked(ReplayEvent ev) {
+        if (replayBuffer.size() >= replayCapacity) {
+            ReplayEvent old = replayBuffer.pollFirst();
+            if (old != null && old.seq > evictedEventSeqMax) evictedEventSeqMax = old.seq;
+        }
+        replayBuffer.addLast(ev);
+    }
+
     public void publishSignal(String topic, Object value) {
         publishSignal(topic, value, null);
     }
@@ -400,10 +496,13 @@ public final class ActiveLinkManager {
             telemetryUpdatedAt = now;
             telemetryVersion++;
             // [2026-12-18 高频优化] 事件驱动出口：每个遥测样本到达即按订阅 rateHz 合并发送（不再等 200ms 调度 tick）
-            for (ClientSession s : new ArrayList<>(sessions.values())) {
+            // [2026-12-19 多应用优化] 同一字段集只序列化一次 data JSON，各会话复用模板并分配自己的 seq/ts。
+            Map<List<String>, String> dataCache = null;
+            for (ClientSession s : sessions.values()) {
                 if (s.closed || now >= s.expiresAt || !s.streamAttached) continue;
                 if (now < s.nextTelemetryAt) continue;
-                String msg = makeTelemetryLocked(s, now);
+                if (dataCache == null) dataCache = new HashMap<List<String>, String>();
+                String msg = makeTelemetryLocked(s, now, dataCache);
                 if (msg != null) offerTelemetryLocked(s, msg);
             }
         }
@@ -455,6 +554,7 @@ public final class ActiveLinkManager {
         synchronized (lock) {
             long now = now();
             List<ClientSession> copy = new ArrayList<>(sessions.values());
+            Map<List<String>, String> tickCache = new HashMap<List<String>, String>();
             for (ClientSession s : copy) {
                 if (s.closed) continue;
                 if (now >= s.expiresAt) {
@@ -494,7 +594,7 @@ public final class ActiveLinkManager {
                 // 兜底：事件驱动的遥测在限速窗口内可能留下“最后一个样本”未发；到期后若遥测版本更新过则补发最新合并帧。
                 if (s.streamAttached && now >= s.nextTelemetryAt
                         && s.lastTelemetrySentVersion != telemetryVersion) {
-                    String pending = makeTelemetryLocked(s, now);
+                    String pending = makeTelemetryLocked(s, now, tickCache);
                     if (pending != null) offerTelemetryLocked(s, pending);
                 }
             }
@@ -504,33 +604,28 @@ public final class ActiveLinkManager {
     /**
      * 为会话生成一帧过滤后的遥测（按 continuous 订阅的最高 rateHz 更新 nextTelemetryAt）。
      * 高频率由事件驱动（updateTelemetry/attachStream），调度 tick 只负责租约/清理。
+     * 订阅计划已预编译；同一字段集的 data JSON 由 dataCache 在同一次扇出内复用。
      */
-    private String makeTelemetryLocked(ClientSession s, long now) {
-        int maxRate = 0;
-        boolean anyAllFields = false;
-        Set<String> fields = new LinkedHashSet<>();
-        for (Subscription sub : s.subscriptions) {
-            if (!"continuous".equals(sub.mode)) continue;
-            if (!matches(sub.topic, "telemetry.vehicle") && !"telemetry.vehicle".equals(sub.topic)) continue;
-            if (sub.rateHz > maxRate) maxRate = sub.rateHz;
-            if (sub.fields == null || sub.fields.isEmpty()) anyAllFields = true;
-            else fields.addAll(sub.fields);
+    private String makeTelemetryLocked(ClientSession s, long now, Map<List<String>, String> dataCache) {
+        SessionPlan p = s.plan;
+        if (p == null || p.telemetryRateHz <= 0 || latestTelemetry.isEmpty()) return null;
+        String dataJson = dataCache == null ? null : dataCache.get(p.telemetryFields);
+        if (dataJson == null) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            if (p.telemetryFields.isEmpty()) data.putAll(latestTelemetry);
+            else {
+                for (String f : p.telemetryFields) {
+                    if (latestTelemetry.containsKey(f)) data.put(f, latestTelemetry.get(f));
+                }
+            }
+            dataJson = MiniJson.stringify(data);
+            if (dataCache != null) dataCache.put(p.telemetryFields, dataJson);
         }
-        if (maxRate <= 0 || latestTelemetry.isEmpty()) return null;
-        Map<String, Object> data = new LinkedHashMap<>();
-        if (anyAllFields) data.putAll(latestTelemetry);
-        else {
-            for (String f : fields) if (latestTelemetry.containsKey(f)) data.put(f, latestTelemetry.get(f));
-        }
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("type", "telemetry");
-        m.put("seq", nextSeq());
-        m.put("ts", now);
-        m.put("topic", "telemetry.vehicle");
-        m.put("data", data);
-        s.nextTelemetryAt = now + Math.max(1L, 1000L / maxRate);
+        long seq = nextSeq();
+        s.nextTelemetryAt = now + Math.max(1L, 1000L / p.telemetryRateHz);
         s.lastTelemetrySentVersion = telemetryVersion;
-        return MiniJson.stringify(m);
+        return "{\"type\":\"telemetry\",\"seq\":" + seq + ",\"ts\":" + now
+                + ",\"topic\":\"telemetry.vehicle\",\"data\":" + dataJson + "}";
     }
 
     /** 遥测入队：移除尚未被读走的旧 telemetry 帧，只保留最新一帧；事件/invoke/租约消息不受影响。 */
@@ -561,21 +656,49 @@ public final class ActiveLinkManager {
         s.closed = true;
         s.streamAttached = false;
         sessions.remove(s.clientId);
-        try { s.queue.offer(CLOSE_SENTINEL); } catch (Throwable ignored) { }
+        try {
+            s.queue.clear();
+            s.queue.offer(CLOSE_SENTINEL);
+        } catch (Throwable ignored) { }
         log("close client=" + s.clientId + " appId=" + s.appId + " reason=" + reason);
     }
 
     private boolean offerLocked(ClientSession s, String msg) {
         boolean ok = s.queue.offer(msg);
         if (!ok) {
-            // 慢客户端：丢弃最旧的消息，保留最新；后续消息继续尝试
-            s.queue.poll();
+            // 慢客户端：丢弃最旧的消息，保留最新；累计 dropped 并挂起 overflow 提示。
+            String evicted = s.queue.poll();
+            if (evicted != null) {
+                s.dropped++;
+                droppedTotal++;
+                s.overflowNoticeDue++;
+            }
             ok = s.queue.offer(msg);
-            if (!ok) s.queue.poll();
-            s.dropped++;
-            droppedTotal++;
+            if (!ok) {
+                String evicted2 = s.queue.poll();
+                if (evicted2 != null) {
+                    s.dropped++;
+                    droppedTotal++;
+                    s.overflowNoticeDue++;
+                }
+                ok = s.queue.offer(msg);
+            }
         }
         return ok;
+    }
+
+    /** StreamHandle.poll 专用：把挂起的溢出提示物化为一帧控制消息；调用方须持有 lock。 */
+    private String takeOverflowNoticeLocked(ClientSession s) {
+        if (s.overflowNoticeDue <= 0) return null;
+        long pending = s.overflowNoticeDue;
+        s.overflowNoticeDue = 0;
+        overflowNotices++;
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("type", "overflow");
+        m.put("ts", now());
+        m.put("pending", pending);
+        m.put("droppedTotal", s.dropped);
+        return MiniJson.stringify(m);
     }
 
     /** 状态查询 JSON（供 /api/link/status）。 */
@@ -586,6 +709,9 @@ public final class ActiveLinkManager {
             root.put("success", true);
             root.put("protocol", PROTOCOL);
             root.put("serverTime", now);
+            root.put("epoch", epoch);
+            root.put("capabilities", CAPABILITIES);
+            root.put("latestSeq", globalSeq.get());
             root.put("clients", sessions.size());
             Map<String, Object> limits = new LinkedHashMap<>();
             limits.put("maxClients", maxClients);
@@ -593,7 +719,15 @@ public final class ActiveLinkManager {
             limits.put("maxCallbacksPerClient", MAX_CALLBACKS_PER_CLIENT);
             limits.put("maxRateHz", MAX_RATE_HZ);
             limits.put("queueCapacity", QUEUE_CAPACITY);
+            limits.put("eventReplayCapacity", replayCapacity);
             root.put("limits", limits);
+            Map<String, Object> replay = new LinkedHashMap<>();
+            replay.put("capacity", replayCapacity);
+            replay.put("buffered", replayBuffer.size());
+            replay.put("earliestSeq", replayBuffer.isEmpty() ? 0L : replayBuffer.peekFirst().seq);
+            replay.put("latestEventSeq", replayBuffer.isEmpty() ? 0L : replayBuffer.peekLast().seq);
+            replay.put("evictedThroughSeq", evictedEventSeqMax);
+            root.put("replay", replay);
             Map<String, Object> ttl = new LinkedHashMap<>();
             ttl.put("leaseTtlMs", ttlMs);
             ttl.put("warnBeforeMs", warnBeforeMs);
@@ -607,6 +741,9 @@ public final class ActiveLinkManager {
             counters.put("invokes", invokeCount);
             counters.put("evictions", evictions);
             counters.put("dropped", droppedTotal);
+            counters.put("replayedEvents", replayedEvents);
+            counters.put("replayGaps", replayGaps);
+            counters.put("overflowNotices", overflowNotices);
             root.put("counters", counters);
             List<Object> list = new ArrayList<>();
             for (ClientSession s : sessions.values()) {
@@ -621,6 +758,8 @@ public final class ActiveLinkManager {
                 o.put("expiresAt", s.expiresAt);
                 o.put("warnedExpiring", s.warnedExpiring);
                 o.put("dropped", s.dropped);
+                o.put("queueDepth", s.queue.size());
+                o.put("overflowNoticeDue", s.overflowNoticeDue);
                 o.put("subscriptions", s.subscriptions.size());
                 o.put("callbacks", s.callbacks.size());
                 list.add(o);
@@ -649,6 +788,9 @@ public final class ActiveLinkManager {
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("success", true);
         r.put("protocol", PROTOCOL);
+        r.put("epoch", epoch);
+        r.put("capabilities", CAPABILITIES);
+        r.put("eventReplayCapacity", replayCapacity);
         r.put("clientId", s.clientId);
         r.put("sessionToken", s.sessionToken);
         r.put("leaseTtlMs", ttlMs);
@@ -762,7 +904,11 @@ public final class ActiveLinkManager {
         byte[] b = new byte[bytes];
         random.nextBytes(b);
         StringBuilder sb = new StringBuilder(bytes * 2);
-        for (byte x : b) sb.append(String.format("%02x", x & 0xFF));
+        // 手写十六进制查表：避免每次注册/取 token 都走 String.format/Formatter（少一次格式化开销与临时对象）。
+        for (byte x : b) {
+            int v = x & 0xFF;
+            sb.append(HEX_DIGITS[(v >>> 4) & 0x0F]).append(HEX_DIGITS[v & 0x0F]);
+        }
         return sb.toString();
     }
 
@@ -787,6 +933,66 @@ public final class ActiveLinkManager {
         String when;
     }
 
+    /** 环形重放缓冲里的一条离散事件：seq 用于游标比较，topic 用于订阅匹配，json 为多订阅者共享帧。 */
+    private static final class ReplayEvent {
+        final long seq;
+        final String topic;
+        final String json;
+        ReplayEvent(long seq, String topic, String json) {
+            this.seq = seq;
+            this.topic = topic;
+            this.json = json;
+        }
+    }
+
+    /**
+     * 注册/更新订阅时预编译的发送计划：把每帧重复遍历全部订阅的匹配工作前移，
+     * 同时作为遥测数据模板缓存的键（字段集合相同即可复用同一次序列化结果）。
+     */
+    private static final class SessionPlan {
+        final List<String> edgePatterns;
+        final int telemetryRateHz;
+        /** 空列表表示“全部可用字段”；非空时按订阅声明顺序发送所请求字段（顺序参与缓存键，保持旧输出顺序）。 */
+        final List<String> telemetryFields;
+
+        private SessionPlan(List<String> edgePatterns, int telemetryRateHz, List<String> telemetryFields) {
+            this.edgePatterns = edgePatterns;
+            this.telemetryRateHz = telemetryRateHz;
+            this.telemetryFields = telemetryFields;
+        }
+
+        static SessionPlan compile(List<Subscription> subs) {
+            List<String> edge = new ArrayList<>();
+            int rateHz = 0;
+            boolean allFields = false;
+            Set<String> fields = new LinkedHashSet<>();
+            if (subs != null) {
+                for (Subscription sub : subs) {
+                    if (sub == null || sub.topic == null) continue;
+                    if ("edge".equals(sub.mode)) {
+                        edge.add(sub.topic);
+                    } else if ("continuous".equals(sub.mode)) {
+                        if (!matches(sub.topic, "telemetry.vehicle")) continue;
+                        if (sub.rateHz > rateHz) rateHz = sub.rateHz;
+                        if (sub.fields == null || sub.fields.isEmpty()) allFields = true;
+                        else fields.addAll(sub.fields);
+                    }
+                }
+            }
+            List<String> tf = (allFields || fields.isEmpty())
+                    ? Collections.<String>emptyList()
+                    : Collections.unmodifiableList(new ArrayList<String>(fields));
+            return new SessionPlan(Collections.unmodifiableList(edge), rateHz, tf);
+        }
+
+        boolean matchesEdge(String topic) {
+            for (int i = 0; i < edgePatterns.size(); i++) {
+                if (matches(edgePatterns.get(i), topic)) return true;
+            }
+            return false;
+        }
+    }
+
     private static final class ClientSession {
         String clientId;
         String sessionToken;
@@ -796,6 +1002,7 @@ public final class ActiveLinkManager {
         String version;
         List<Subscription> subscriptions = Collections.emptyList();
         List<CallbackDef> callbacks = Collections.emptyList();
+        SessionPlan plan;
         long createdAt;
         long lastRenewAt;
         long expiresAt;
@@ -808,6 +1015,7 @@ public final class ActiveLinkManager {
         long nextTelemetryAt;
         long lastTelemetrySentVersion;
         long dropped;
+        long overflowNoticeDue;
         StreamHandle handle;
     }
 }

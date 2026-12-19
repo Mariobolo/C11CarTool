@@ -26,7 +26,7 @@
 - **底座车控现状（2026-12-18）**：底座 C11Privilege 已有 `/api/car/catalog`、`/api/car/control`（6 条固定 Settings.Global 单键原语：4 条舒适项按契约尝试，2 条受限仅登记返回 1203；已随 `v0.1.5-exp.6` 发布并上机受控验证，仍 `legacy-source` 未标定，详见 [reference/CAR_CONTROL.md](reference/CAR_CONTROL.md)）。**本参考客户端 `0.4.0-ref1` 尚未接入 `/api/car/*`，仍只读、未实现车控页面或演示**。
 - 客户端组件：
   - `com.c11.base.BaseClient`（与 `shared/C11Privilege/BaseClient.java` 同步）：自动获取并缓存今日 token（5 分钟），401 自动刷新重试；带 `X-C11-Client: com.c11.cartool` 供 ACL 观察；
-  - `com.c11.linkclient.ActiveLinkClient`（与 shared 同步）：自动注册/续租/SSE 重连/事件处理。
+  - `com.c11.linkclient.ActiveLinkClient`：自动注册/续租/SSE 重连/事件处理。**2026-12-19 注**：`shared/C11Privilege/ActiveLinkClient.java` 工作树版本已增加 `lastSeq` 自动续传与 `epoch` 重启重置；CarTool 独立仓内副本仍是旧版（未同步，旧客户端对新底座向后兼容，只是不自动续传）。CarTool 独立仓本轮未改动。
 
 ## 3. 如何使用
 

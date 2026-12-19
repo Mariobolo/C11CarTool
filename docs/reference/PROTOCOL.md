@@ -3,6 +3,8 @@
 > 版本 v1.4 · 2026-12-18（v1.0 初版 2026-12-11）
 > **本文定义所有接口的格式、鉴权、错误码。加/改 API 必读。**
 > 2026-12-18 更新：v1.4 增补固定车控 `/api/car/catalog|control`（§3.17；已上机受控验证，随 exp.6 发布）；v1.3 为 `/api/grant` 离线重写（[GRANT.md](GRANT.md)）；v1.2 补全路由、token 收口与 ActiveLink v1；v1.1 补 12-16 实测与熔断/自启状态。
+> 2026-12-19 工作树（未提交/未发布/未上机）：§3.16 ActiveLink 多应用分发增强（共享事件帧、遥测模板、`lastSeq` 短窗重放、`hello.signals`、`overflow`/`replay_gap`、默认 64 会话/256 队列）；§3.8 `/api/state` 回退采样单飞合并；详见 [ACTIVELINK_V1.md](ACTIVELINK_V1.md) §4.4/§8.1。已发布 exp.7 不含本次增强。
+> 2026-12-19 工作树续增：§3.18 `/api/boot-adb` 开机快速 ADB 第一版（复用内置 dfx/DF 快速原语与厂商 `system_sdk_service`，就绪轮询、不走慢 pump 的 1.8s+9s 固定 sleep、不沿用 90s 一次性延时；默认启用，详见 [BOOT_ADB.md](BOOT_ADB.md)；离线验证未上机）。
 
 ---
 
@@ -265,6 +267,7 @@ GET /api/state?light=r,g,b[,a]                             # 氛围灯
   - 当 `turn / gear / speed / steeringAngle / locked` 全部存在且各自更新时间在 10s 内 → 直接返回实时值（实测单次约 **0.33–0.55s**，不再走 pump）。
   - 当常驻 daemon 已连接/正在启动但字段不全（例如哨兵休眠时 ECU 不发转向/档位/车速/转向角/落锁）：返回**部分快照**，`gear/locked` 用 Settings.Global（`gear_level`/`strCarVehicleLock`）兜底；缺失字段保持 `turn=unknown`、`speed=-1`、`steeringAngle=null`（不编造），且**不回退 pump**，避免与 daemon 争用 `car_main_sub` 槽位。
   - daemon 未运行/未启动时：回退原 vsomeip pump 采样（旧行为，约 20s/次，缓存 15s）。
+  - **2026-12-19 工作树（未发布/未上机）**：回退采样加单飞合并——多应用并发请求 `/api/state` 需要回退 pump 时，仅一个线程真正采样，其余等待并共享结果；等待期间若已有请求（含 `refresh=1`）在本请求开始后完成采样，则直接复用该结果，不再各自起泵撞上 pump 互斥。常驻 daemon 活跃时的 live 快照快路径不变；未在车机验证并发耗时。
   - `GET /api/state?source=live` 只读诊断：返回当前 `signals/telemetry/fieldAgeMs/daemonActive`，不触发采样。
 - `source=settings` 返回 `{"success":true,"source":"Settings.Global","count":22,"values":{...}}`（gear_level / redlight_state / C11_MUSIC 等）。
 - `source=someip` 是旧纯 Java SD 缓存，当前不是动态状态实时来源；`SdCache` 旧路径未通。
@@ -344,16 +347,16 @@ GET /api/adb-tn?op=connect|disconnect|exec&...
 | 方法/路径 | 作用 | 鉴权 |
 |---|---|---|
 | `POST /api/link/register` | 新注册/续租/更新订阅（统一接口；带 `clientId+sessionToken` 即续租/更新） | 强制当前每日 token（JSON `token` 或 `?t=`/头） |
-| `GET /api/link/stream` | SSE 持久流（`data: {json}` 帧；hello/event/telemetry/invoke/lease_expiring/lease_expired；10s `: ping`） | 强制 token（`t` query/头） |
+| `GET /api/link/stream` | SSE 持久流（`data: {json}` 帧；hello/event/telemetry/invoke/lease_expiring/lease_expired；2026-12-19 工作树追加可选 `lastSeq`/`Last-Event-ID` 续传、`id:` 行、`overflow`/`replay_gap` 控制帧；10s `: ping`） | 强制 token（`t` query/头） |
 | `POST /api/link/unregister` | 主动注销会话并关流 | 强制 token |
 | `POST /api/link/reply` | 可选 invoke 回执（v1 校验会话并 ack） | 强制 token |
 | `GET /api/link/status` | 活跃会话/租约剩余/订阅数/队列溢出/限额等可观测信息 | 强制 token |
 
-默认租约与限额：TTL **60s**；建议 **15s** 用同一 register 续租；到期前剩余 **10s** 推 `lease_expiring`；到期未续推 `lease_expired` 后关闭并清理；SSE 断线 **5s** 重连宽限；仅内存注册表、不持久化死注册；同 appId 新注册替换旧会话；最多 32 活跃客户端/每客户端 32 订阅/16 callback/rateHz 1–**50**（事件驱动出口，接入发初始快照）/队列 128 条（旧 telemetry 帧被最新覆盖）。
+默认租约与限额：TTL **60s**；建议 **15s** 用同一 register 续租；到期前剩余 **10s** 推 `lease_expiring`；到期未续推 `lease_expired` 后关闭并清理；SSE 断线 **5s** 重连宽限；仅内存注册表、不持久化死注册；同 appId 新注册替换旧会话；每客户端 32 订阅/16 callback/rateHz 1–**50**（事件驱动出口，接入发初始快照）。**2026-12-19 工作树（未发布/未上机）**：最多 **64** 活跃客户端、每会话队列 **256** 条、离散事件重放窗口 **128** 条；旧 telemetry 帧被最新未读帧覆盖属设计内合并不计丢帧；队列满丢最旧并在下一次 `poll` 先返回 `overflow` 控制帧（`pending`/`droppedTotal`）。已发布 exp.7 仍为 32 / 128 / 无重放。
 
-消息类型：`event`（edge，如 `signal.turn`、`signal.fault.*`、`signal.gear`）、`telemetry`（continuous，`telemetry.vehicle` 按订阅 rateHz 合并出口）、`invoke`（callbacks 反向调用）、`hello`/`lease_expiring`/`lease_expired`。首批语义归一化实现见 `VehicleSignalNormalizer`（已覆盖转向/双闪、故障灯、档位原始枚举、车速/电池电压电流/回收模式/方向盘角等；P/R/N/D 映射、`motorVoltage/regenPower/powerKw` 待确认来源，不编造）。
+消息类型：`event`（edge，如 `signal.turn`、`signal.fault.*`、`signal.gear`）、`telemetry`（continuous，`telemetry.vehicle` 按订阅 rateHz 合并出口）、`invoke`（callbacks 反向调用）、`hello`/`lease_expiring`/`lease_expired`；工作树另有 `overflow`、`replay_gap`，`hello`/register 追加 `epoch`/`capabilities`/`eventReplayCapacity`/`latestSeq`/`signals` 快照，`event` 一次发布多订阅者共享同 `seq`/同帧。续传语义、缺口与重同步规则见 [ACTIVELINK_V1.md](ACTIVELINK_V1.md) §4.4。首批语义归一化实现见 `VehicleSignalNormalizer`（已覆盖转向/双闪、故障灯、档位原始枚举、车速/电池电压电流/回收模式/方向盘角等；P/R/N/D 映射、`motorVoltage/regenPower/powerKw` 待确认来源，不编造）。
 
-状态：规范、核心、归一化层、最小客户端、`leap_link` 回环事件输入桥及 `LinkDaemonManager` 自动启停均已实现并上机验证（2026-12-18，含首次注册自动拉起真实遥测）；WHEEL+CAN 媒体键实车抓取、`/api/state` 常驻缓存化待后续。
+状态：规范、核心、归一化层、最小客户端、`leap_link` 回环事件输入桥及 `LinkDaemonManager` 自动启停均已实现并上机验证（2026-12-18，含首次注册自动拉起真实遥测）；WHEEL+CAN 媒体键实车抓取待后续。2026-12-19 工作树的多应用分发增强与 `/api/state` 单飞**仅离线 JVM 验证与离线构建，未提交/未发布/未上机**。
 
 ### 3.17 `/api/car/*` — 固定车控目录与受控 Settings 写入（2026-12-18 上机受控验证，随 exp.6 发布）
 
@@ -492,6 +495,20 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 
 返回形态与完整事件字段见 [CAR_CONTROL.md](CAR_CONTROL.md) §4–§5（目录响应 ≠ 审计基础事件；业务失败是事件 JSON）。
 
+### 3.18 `/api/boot-adb` — 开机快速 ADB 第一版（2026-12-19 工作树，离线验证、未上机、未发布）
+
+> 完整说明、快速路径时序、默认开关与安全边界见 **[BOOT_ADB.md](BOOT_ADB.md)**。本节摘要。
+
+用途：解决车友反馈「底座开机 ADB 没生效」。底座已含 DF 快速提权原语（`assets/dfx` / `DfExecutor` / `SystemSdkBridge` / `LeapmotorBridge.callSyncLog`），但旧 `BootOnceReceiver` 是一次性熔断试验：延时 90s 只 `openLogServer`（开 `leap_logcat` ≠ `wifiadb=1`），从未调用 `DfExecutor`；现已替换为每次开机触发的 `BootAdbReceiver` → 前台 `PrivilegeService` → `BootAdbRuntime`/`BootAdbManager`。流程不再走慢 pump，而是：写 `/sdcard/.c/c_bootadb.sh`（`setprop persist.sys.leap.wifiadb 1`）与 `run` 指针 → `DfExecutor.execute` → 如旧 logcat 在跑则 close 并轮询停止 → open 并轮询 `system_log_service` binder → 触发 `syncLog` → 轮询 `persist.sys.leap.wifiadb == 1` → 轮询 `127.0.0.1:5555` 可连；每步就绪即前进，无固定 90s/9s sleep；有界 2 轮注入×2 次触发/轮，失败退出不重启不关机。与通用 pump 共用 `PumpChannel.sharedLock()`（`tryLock`，仅防 `/sdcard/.c/run` 被同时写，不是冷却）。
+
+| 方法与路径 | 作用 | 鉴权 |
+|---|---|---|
+| `GET /api/boot-adb?t=<token>&op=status` | 开关、是否运行、最近一次结果/耗时/轮次（持久化） | 强制当前每日 token |
+| `GET /api/boot-adb?t=<token>&op=enable\|disable` | 持久切换下次开机是否自动启用（默认 `enabled=true`，实验版） | 强制当前每日 token |
+| `GET /api/boot-adb?t=<token>&op=run` | 立即同步执行一次快速流程并返回结果 JSON | 强制当前每日 token |
+
+安全边界：仅写应用自己的 `/sdcard/.c` 脚本并让既有 root 载荷执行 `setprop persist.sys.leap.wifiadb 1`；不碰车锁/哨兵/车控/`Settings.Global`、不写系统分区、不改 SELinux、不重启/关机。**默认开启会开启 adbd 5555 监听**，不需要时请 `op=disable`；未上机验证前不要外宣可用。
+
 ---
 
 ## 七、性能基准（实测）
@@ -515,3 +532,5 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 | 2026-12-18 | v1.3 | §3.13 `/api/grant` 离线重写为“真实已连接 ADB + 回读校验”（新增 [GRANT.md](GRANT.md)：code 1104 不回退本地 shell、三项 verified 口径、channel 如实回报；单测 156 项通过，上机/发布待验）；§3.14 同步说明 |
 | 2026-12-18 | v1.4 | §3.17 新增 `/api/car/catalog\|control` 固定车控（6 条：4 条舒适项按契约单键写入、2 条受限仅登记 1203；仅 `Settings.Global`、0/250/500ms 严格回读、结构化审计、业务码 1200–1208/1299；新增 [CAR_CONTROL.md](CAR_CONTROL.md)）；§2.1 明确 `/api/car/*` 全强制 token；纯 JVM 自测 3201 项通过；车机实测鉴权/目录/错误码/无权限 1204/临时授权后 4 条幂等写入回读一致并复原；随 `v0.1.5-exp.6` 发布；仍 `legacy-source` 未标定，CarTool 仍只读未接入 |
 | 2026-12-18 | v1.4（源码加固，未发新版） | §3.13 补 `/api/grant` 回读完整性：逐项 `readbackComplete`，仅完整回读才可 `verified:true`（超时/读流异常/shell null 或异常均不判成功）；`handleGrant` 审计改白名单摘要并脱敏。ACL 与日志脱敏见 [ACL.md](ACL.md)、[GRANT.md](GRANT.md) 与 `docs/C11Privilege.md` §3.2。**上述修复未发布，`exp.6` 不含** |
+| 2026-12-19 | v1.5（工作树增强，未提交/未发布/未上机） | §3.16 ActiveLink 多应用分发：订阅计划预编译、事件共享帧、遥测模板缓存、`lastSeq`/`Last-Event-ID` 128 条事件短窗重放、`epoch`/`hello.signals`/`overflow`/`replay_gap`、SSE `id:`、默认 64 会话/256 队列；§3.8 `/api/state` 回退采样单飞合并。旧 `c11-link/1` 客户端不传游标时行为不变；exp.7 及更早不含本次增强 |
+| 2026-12-19 | v1.6（工作树续增，未提交/未发布/未上机） | 新增 §3.18 `/api/boot-adb`（status/enable/disable/run，强制 token）；`BootAdbReceiver` 每次 `BOOT_COMPLETED` 拉起前台底座并执行 `BootAdbManager` 快速路径，取代一次性 `BootOnceReceiver`；`BootAdbManagerTest` 52/0、离线构建成功；详见 [BOOT_ADB.md](BOOT_ADB.md)。exp.7 及更早不含此功能 |

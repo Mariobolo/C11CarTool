@@ -1,10 +1,10 @@
 # C11Privilege —— 权限与整车总线接口底座
 
-> 包名：`com.c11.privilege`　｜　HTTP：`127.0.0.1:8092`　｜　当前实验版：`0.1.5-exp.6`（固定车控受控原语上机验证；ACL v0/token 收口、`/api/grant` 真实 ADB 通道、遥测派生量随版交付）
+> 包名：`com.c11.privilege`　｜　HTTP：`127.0.0.1:8092`　｜　最新已发布实验版：`0.1.6-exp.8`（2026-12-19，versionCode **7**；开机快速 ADB 第一版 + 多应用一对多分发增强 + 继承 exp.7 离线加固；**部分实车验证**；详见 `00_知识库\补充资料\发布_C11Privilege_v0.1.6-exp.8_20261219.md`）
 >
-> **源码加固待发布（2026-12-18，未升级版本、未发布、未上车）**：ACL 有界/原子写盘、`/api/grant` 回读完整性、日志统一脱敏（`LogRedactor`）已离线修复并回归通过；已发布的 `exp.6` 安装包**不含**这些修复。
+> **exp.8 更新（协议 `c11-link/1` 向后兼容；exp.7 及更早不含）**：① **开机快速 ADB 第一版**——`BootAdbReceiver` 每次 `BOOT_COMPLETED` 拉起前台底座并执行 `BootAdbManager`：复用内置 `assets/dfx`/`DfExecutor` 的 DF 快速提权 + 厂商 `system_sdk_service` 开关 logcat + `syncLog` 触发，运行脚本 `setprop persist.sys.leap.wifiadb 1`；就绪轮询、无 90s/9s 固定 sleep、不走通用慢 pump；有界 2 轮×2 触发、失败只记录；默认启用，可用 `/api/boot-adb?op=disable` 持久关闭；详见 [reference/BOOT_ADB.md](reference/BOOT_ADB.md)。② 多应用一对多分发优化——订阅计划预编译、离散事件一次序列化多订阅者共享同帧、遥测同字段集复用模板、默认 64 会话/256 队列、128 条离散事件短窗重放（`lastSeq`/`Last-Event-ID`、`epoch`、`hello.signals`、`overflow`/`replay_gap`）、`ActiveLinkClient` 自动续传；`/api/state` 回退 pump 采样单飞合并；详见 [reference/ACTIVELINK_V1.md](reference/ACTIVELINK_V1.md) §4.4/§8.1。③ 继承 exp.7：ACL 有界/原子写盘、ADB 流完整性、`/api/grant` 回读完整性、日志脱敏、版本运行时化、pump 进程内互斥。
 >
-> **冲突与版本号修复待发布（2026-12-18，同一未发布构建，未升级版本、未发布、未上车）**：① `PumpChannel` 进程内非阻塞互斥——已有 pump 在跑时其它线程立即返回 `exit=1`、`err="pump: 忙（另一条 pump 正在执行）"`，不再并发覆盖 `/sdcard/.c/run` 导致「pump: 无输出」；只约束本进程，未证实/未解决 `leap_link` 常驻与 pump 的底层冲突。② `/api/logserver` 以属性回读判定 `verified`（`closeOk/openOk` 仅代表 Binder 接受）。③ 主界面版本号、导出日志头、崩溃头改读 `PackageManager` 实测版本（`AppInfo.runtimeVersion(ctx)`），读取失败才回退构建期基线。安全说明仍按 exp.6 现状为准，日志脱敏仅覆盖经 `Logger`/`LogRedactor` 的路径（详见 §3.2）。
+> **验证边界（务必阅读）**：2026-12-19 在测试车（Android 9/4.14.156，SELinux Enforcing）上：`BootAdbManager` 手动 `force=1` 全链路实测成功（DF 注入→close/open `leap_logcat`→`syncLog`→root 脚本输出 `uid=0(root) … context=u:r:leapmotor:s0`→adbd 可连，端到端 8.803s）；真实 `adb reboot` 后 `BootAdbReceiver` 收到 `BOOT_COMPLETED` 并拉起前台 `PrivilegeService(ACTION_BOOT_ADB)`、worker 执行落盘 `already_enabled`。**开机从 wifiadb=0 自动置 1 的冷启动尚未隔离验证**（本次重启后属性已为1）；默认开启会在每次开机启用 adbd 5555 监听，请评估风险并用 `/api/boot-adb?op=disable` 关闭。本次实车只对未升版本的测试构建（0.1.5/code6）做了安装与注入验证；exp.8 的 0.1.6/code7 包为版本元数据递增后的发布构建，未再装车复测。车控写入、Grant 实机、CarTool UI、防杀/UAR 等仍未验证；日志脱敏仅覆盖经 `Logger`/`LogRedactor` 的路径（详见 §3.2）。
 
 C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**：把跨域能力、只读车辆总线订阅、受限命令通道和更新中心收在一个应用里，其余应用只通过本机 HTTP 消费能力，避免每个功能 App 各自复制一套提权代码。
 
@@ -54,12 +54,13 @@ C11Privilege 是 C11Suite 的**唯一权限入口与整车数据/事件底座**�
 | 固定车控 API（**2026-12-18 上机受控验证，随 exp.6 发布**） | `GET /api/car/catalog`、`GET /api/car/control`；核心 `com.c11.cartool.car`，Android 适配 `CarSettingsChannel` | **已上机，仍非实车标定**：6 条固定命令，4 条 `comfort`（`ac.power`、`ac.fan`、`ac.temperature`、`ac.circulation`）`enabled=true` 可按契约尝试写入，**仅表示目录开放、非已标定**；2 条 `restricted`（`ac.defrost`、`mirror.heat`）仅登记不开放，调用一律 1203 不读写。仅写单个固定 `Settings.Global` 键一次、无多通道/回退/自动连锁；回读严格字符串一致才 `verified`，不代表执行器物理动作；全请求审计、结构化业务码。离线单测 3201 项；车机实测鉴权/目录/错误码/无权限 1204/4 条幂等写入回读一致，权限已撤销恢复原状；详见 [reference/CAR_CONTROL.md](reference/CAR_CONTROL.md) |
 | 更新中心 | `/api/update` | 已有 |
 | **ActiveLink v1** | `/api/link/register\|stream\|unregister\|reply\|status`、`/api/link/feed`（事件源启停/状态） | 已实现并上机验证（含 feed 自动启停/手动 start/stop，2026-12-18）；强制当前每日 token |
+| **开机快速 ADB（第一版，工作树未发布）** | `/api/boot-adb?op=status\|enable\|disable\|run`；`BootAdbReceiver`（`BOOT_COMPLETED`）→ `BootAdbManager` 快速路径 | 离线 JVM 52/0 + 离线构建通过；**未上机**；默认启用可关闭；只写 `/sdcard/.c` 脚本 + `setprop persist.sys.leap.wifiadb 1`，不碰车锁/哨兵/车控；详见 [reference/BOOT_ADB.md](reference/BOOT_ADB.md) |
 | 事件输入桥 | loopback `127.0.0.1:18093`（`ActiveLinkFeedServer`） | 已实现并上机验证；`leap_link` + 351 事件表已纳入 assets 与 `LinkDaemonManager` 标准启停（已上机验证） |
 
 ### 3.2 当前边界与待办（如实说明）
 - 底座对命令泵（pump）的依赖仍重：冷启动约 20s（首次部署更久），异常重启后 DF 熔断需人工恢复。**方案**：常驻 vsomeip 订阅 + 事件/快照缓存，pump 只保留为启动、部署与恢复通道；当前已打通 daemon 与 loopback 事件桥，正在把启停纳入底座标准流程。**已知缺陷（已离线修复，未发布）**：并发 pump 会互相覆盖全局 `/sdcard/.c/run` 导致「pump: 无输出」，现已在进程内串行化；但 `leap_link` 常驻与 pump 的冲突（疑似 vsomeip 槽位争用或 logcat 重启依赖）**尚未定论**，需驻车逐项验证。
 - **数据还不完整**：351 条 SOME/IP 释义表实测收到 277/351，74 条待补；哨兵休眠时 ECU 休眠，仅约 60 个唯一事件（电池电压/电流、电机相电流、周期量等）。`motorVoltage/regenPower/powerKw` 等缺失量**不编造**，接口返回缺省/`unavailable`，后续由 351 补全、UDS 网关（`192.168.1.1:30086`，补缺）或其它来源补全。
-- **ActiveLink v1** 已定义事件/遥测/反向调用与租约管理（TTL 60s、15s 续租、提前 10s `lease_expiring`、5s 断线宽限、最多 32 客户端等）；首批语义事件见下。真实按键/离散事件完整上机验证待车机唤醒或非远程上机。事件源 `leap_link` 已资产化：首次成功注册自动后台启动（或 `/api/link/feed?op=start`），**已上机验证自动启停/真实遥测**（约 20s 后台启动；哨兵休眠下仅真实电池/电流/电机相电流遥测，无 fake 数据）。
+- **ActiveLink v1** 已定义事件/遥测/反向调用与租约管理（TTL 60s、15s 续租、提前 10s `lease_expiring`、5s 断线宽限；已发布 exp.7 为最多 32 客户端/队列 128，**工作树增强后为 64 客户端/队列 256/事件重放窗口 128**，协议与旧客户端兼容，详见 [reference/ACTIVELINK_V1.md](reference/ACTIVELINK_V1.md)）；首批语义事件见下。真实按键/离散事件完整上机验证待车机唤醒或非远程上机。事件源 `leap_link` 已资产化：首次成功注册自动后台启动（或 `/api/link/feed?op=start`），**已上机验证自动启停/真实遥测**（约 20s 后台启动；哨兵休眠下仅真实电池/电流/电机相电流遥测，无 fake 数据）。**多应用接入原则**：各应用只消费底座一对多分发（SSE + 快照），不各自起泵或直连总线；pump 仅作低频命令通道，并发时后到者立即报忙。
 - **安全（2026-12-18 已随 exp.6 发布）**：敏感/写入/执行接口统一强制当前每日 token（`/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-*`、`/api/leap-bridge`、`/api/logserver`、`/api/link/*`，以及带写入/动作参数的 `/api/wheel`、`/api/state?light`、`/api/vehicle?set|op`、`/api/record` 写操作、`/api/fuse?reset`）；只读接口与 `/api/info`（token 引导入口）暂保持开放；`/api/car/*` 全前缀强制，缺失/错误 token 已在车机实测 401。客户端 `BaseClient`/`DvrBase`/`MediaBase`/`Shell`/CarTool `BaseClient` 已改为自动从 `/api/info` 取并缓存每日 token（401 自动刷新重试）。白名单/调用方身份校验、SOME/IP 发布允许列表/风险分级仍为后续。
 - **ACL v0（已随 exp.6 发布；离线实现+单测通过，管理接口上机待逐项验证）**：所有 `/api/*` 调用按调用方（`X-C11-Client`/`?client=`/ActiveLink appId，无法识别为 unknown）与接口自动登记到 `acl.json`；默认 `observe` 全放行仅记录，`enforce` 只执行显式 deny，未知仍默认允许（不做默认拒绝）；管理接口 `/api/acl/status|list|set|remove|mode|clear` 需 token，最多 512 条自动淘汰最旧 observed；详见 [reference/ACL.md](reference/ACL.md)。后续正式版再做 Root 管理器式首次使用弹窗（人工点击、允许/拒绝一次 + 不显眼始终允许/始终拒绝）与白名单默认拒绝。
 - **待发布源码加固（离线回归通过，未上车）**：① ACL 硬上限 512，淘汰只限最旧 `observed`；全固定满表返回 `code:409`；写盘为同目录临时文件 `fsync` 后原子替换，失败保留旧文件与 `dirty`，载入先完整解析、失败保留内存态；管理写响应新增 `saved`，异常状态见 `loadWarning`/`saveWarning`。② `/api/grant` 每项新增 `readbackComplete`，仅完整回读才可 `verified:true`；Tananaev 超时/读流异常、shell null/异常不再误判。③ 日志脱敏见下条。回归：`AclManagerTest` 17、`AclFixTest` 20、`GrantManagerTest` 156、`GrantFixTest` 11、`RedactorTest` 49、`VersionPumpTest` 46 项全部通过（实测合计 299、0 失败；ACL 旧记 25/21 系口径误记，已纠正）；`assembleDebug --offline` 成功（未发布产物 2,776,326 B，SHA-256 `0512E90AEDE936B3516CECF13CEBB41098EDE8176E6CA2E0D91C38DC85131BE7`）。已发布 `exp.6` APK 2,559,190 B，SHA-256 `fbd4ed90e85602022f1c023aac5547fbe7db46f54ea9fde11c2b2dcc99ba0ef4`，不含以上修复。
@@ -120,7 +121,7 @@ curl -s "$BASE/api/update"                     # 更新检查
 | 文件 | 用途 |
 |---|---|
 | [`shared/C11Privilege/BaseClient.java`](../shared/C11Privilege/BaseClient.java) | 底座统一客户端示例（纯 Java，`com.c11.base`）：健康检查、车辆信息、动态状态、方控、录像、SOME/IP 等静态调用封装；其它应用示例也复用此类 |
-| [`shared/C11Privilege/ActiveLinkClient.java`](../shared/C11Privilege/ActiveLinkClient.java) | ActiveLink v1 最小客户端（`com.c11.linkclient`）：自动注册、每 15s 续租、`lease_expiring` 立即续租、SSE 断线重连、消息/反向调用回调 |
+| [`shared/C11Privilege/ActiveLinkClient.java`](../shared/C11Privilege/ActiveLinkClient.java) | ActiveLink v1 最小客户端（`com.c11.linkclient`）：自动注册、每 15s 续租、`lease_expiring` 立即续租、SSE 断线重连、消息/反向调用回调；工作树版本另自动 `lastSeq` 续传与 `epoch` 重置（旧底座兼容） |
 
 ActiveLink 车友接入只需：构造客户端 → `subscribeEdge/subscribeContinuous/callback` → `start()`；例如：
 ```java

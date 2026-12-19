@@ -60,10 +60,11 @@ C11Suite/
 ### C11Privilege（底座）
 - 统一 HTTP API（`127.0.0.1:8092`）：`/api/info`、`/api/state`（Settings 22 项 / vsomeip 动态状态）、`/api/vehicle`、`/api/wheel`、`/api/record`、`/api/someip`、`/api/exec`、`/api/adb-tn`、`/api/grant`、`/api/update`；
 - **固定车控 API（2026-12-18 已上机受控验证，随 `v0.1.5-exp.6` 发布；CarTool `0.4.0-ref1` 尚未接入仍只读）**：`/api/car/catalog`（只读目录，仍需当前每日 token）与 `/api/car/control`（仅 GET）；6 条固定 `Settings.Global` 单键命令，4 条舒适项按契约尝试写入、2 条受限仅登记并返回 1203（不读写），严格回读验证与审计，无多通道/回退/自动连锁；`verified` 仅回读一致，不代表实际执行器生效。纯 JVM fake gate 自测 3201 项通过；车机实测覆盖 token 鉴权、目录、参数/方法/受限/无权限错误码与 4 条幂等写入回读；详见 [docs/reference/CAR_CONTROL.md](docs/reference/CAR_CONTROL.md)；
-- **ActiveLink v1 主动接口**：`/api/link/register|stream|unregister|reply|status`，注册租约（60s TTL / 15s 续租 / 提前 10s 提醒 / 5s 断线宽限）、SSE 推送事件与持续遥测、反向调用注册回调；支持应用只加“注册 + 消息处理”即可接入；
+- **ActiveLink v1 主动接口**：`/api/link/register|stream|unregister|reply|status`，注册租约（60s TTL / 15s 续租 / 提前 10s 提醒 / 5s 断线宽限）、SSE 推送事件与持续遥测、反向调用注册回调；支持应用只加“注册 + 消息处理”即可接入。**2026-12-19 工作树（未提交/未发布/未上机，对旧客户端兼容）**：多应用一对多分发增强——事件一次序列化多订阅共享、遥测模板复用、默认 64 会话/256 队列、128 条离散事件短窗重放（`lastSeq`/`Last-Event-ID`、`epoch`、`hello.signals`、`overflow`/`replay_gap`）、客户端自动续传；详见 [docs/reference/ACTIVELINK_V1.md](docs/reference/ACTIVELINK_V1.md)；
+- **开机快速 ADB 第一版（2026-12-19，随 `v0.1.6-exp.8` 实验版发布；部分实车验证）**：每次 `BOOT_COMPLETED` 由 `BootAdbReceiver` 拉起前台底座并执行 `BootAdbManager`——复用内置 `assets/dfx`/`DfExecutor` DF 快速提权、厂商 `system_sdk_service`、`syncLog` 触发，脚本 `setprop persist.sys.leap.wifiadb 1`；就绪轮询（不用旧 90s 一次性熔断、不走慢 pump 的 1.8s+9s 固定 sleep），有界重试，默认启用可用 `/api/boot-adb?op=disable` 关闭；实车手动 `force=1` 全链路成功（8.803s，root `uid=0/leapmotor`），真实重启后接收器/worker 实跑；**开机 0→1 冷启动尚未隔离验证**，默认开启会启用 adbd 5555，请评估安全风险；详见 [docs/reference/BOOT_ADB.md](docs/reference/BOOT_ADB.md)；
 - 动态状态已打通 CAN SOME/IP（vsomeip 本地订阅）；当前仍在把常驻 daemon 与事件桥纳入标准启停/缓存流程；
 - 更新中心：GitHub + Gitee 双源检查、下载校验、用户确认安装；
-- 已有实验版 Release：`c11privilege-v0.1.5-exp.6`（固定车控受控原语 + ACL v0/token 收口 + `/api/grant` 真实 ADB 通道 + 遥测派生量；详见 [docs/C11Privilege.md](docs/C11Privilege.md)）。上一版 `c11privilege-v0.1.4-exp.5` 为 leap_link 常驻自动启停 + `/api/state` 实时快照 + WHEEL 原始订阅。
+- 最新已发布实验版 Release：`c11privilege-v0.1.6-exp.8`（2026-12-19，versionCode 7：开机快速 ADB 第一版 + 多应用一对多分发增强 + 继承 exp.7 离线加固；部分实车验证，详见 [docs/C11Privilege.md](docs/C11Privilege.md) 与本机发布记录）。exp.7 为 P0 离线加固；exp.6 为固定车控受控原语 + ACL v0/token 收口 + `/api/grant` 真实 ADB 通道 + 遥测派生量；exp.5 为 leap_link 常驻自动启停 + `/api/state` 实时快照 + WHEEL 原始订阅。
 
 ### C11CarTool
 - **0.4.0-ref1 重构版**：只调用底座 HTTP API/ActiveLink 的官方参考客户端/工作台——底座状态、动态状态/live 快照、Settings 22、ACL 列表、feed 状态、ActiveLink 实时事件/遥测监视；仅普通网络权限，无 root/DF/ADB/Shizuku/本地车控代码。旧版功能已基本废除并归档在本地备份标签，后续按底座固定控制 API 再逐步演示安全车控。详见 [docs/C11CarTool.md](docs/C11CarTool.md)。
