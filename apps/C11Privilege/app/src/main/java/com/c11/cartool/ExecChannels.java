@@ -29,21 +29,16 @@ public final class ExecChannels {
      * ★ 命令泵通道（[v1.0.0] 新增）。
      *
      * <h3>原理</h3>
-     * <p>shellcode 固定为 {@code sh -c ". /sdcard/.c/c"}，
-     * 所以只要把命令写进 {@code /sdcard/.c/c}，再触发 DF，
-     * 就能以 <b>leapmotor 域 uid=0</b> 执行任意 shell 命令。</p>
+     * <p>每次调用写入唯一的命令脚本 {@code /sdcard/.c/c_<id>.sh} 与输出文件
+     * {@code /sdcard/.c/out_<id>.txt}，并把 {@code /sdcard/.c/run} 指向本次脚本；
+     * 经 {@code /api/df-run} 落 hook，{@code /api/logserver} close→open，
+     * 再 {@code /api/leap-bridge?sync=system_log_service} 触发，轮询读取输出文件。</p>
      *
-     * <h3>能力边界（实测，报告 305）</h3>
-     * <table border="1">
-     *   <tr><th>命令</th><th>可用</th></tr>
-     *   <tr><td>id / ls / cat / cp / rm / chmod</td><td>✅</td></tr>
-     *   <tr><td>setprop / getprop</td><td>✅</td></tr>
-     *   <tr><td>appops / cmd / pm / settings / am / input</td><td>❌ Binder 受限</td></tr>
-     * </table>
-     *
-     * <h3>代价</h3>
-     * <p>每次执行约 6~10 秒（打 hook + 起进程 + 触发 + 读结果），
-     * 适合低频操作，不适合高频（如按键转发）。</p>
+     * <h3>代价与并发</h3>
+     * <p>每次执行约 15~25 秒，适合低频操作，不适合高频（如按键转发）。
+     * 进程内用 {@link #EXEC_LOCK} 串行化，避免并发覆盖全局 {@code run} 文件与输出错读；
+     * 已有 pump 在跑时立即返回 {@code "pump: 忙（另一条 pump 正在执行）"}，不排队等待。
+     * 该锁不能约束其它 App 对 {@code run} 的写入，也不改变 leap_link 与 pump 的底层关系。</p>
      */
     public static final class PumpChannel implements ExecChannel {
 
@@ -67,6 +62,14 @@ public final class ExecChannels {
         /** 生成唯一后缀（单调递增 + 时间戳，避免并发冲突） */
         private static final java.util.concurrent.atomic.AtomicLong SEQ =
                 new java.util.concurrent.atomic.AtomicLong(0);
+
+        /**
+         * 进程内互斥：{@code /sdcard/.c/run} 与 {@code out_*} 的写入、触发、轮询必须成串。
+         * 可重入、非阻塞：同线程内自调用（如 pump 内经 HTTP 自调用）可重入；
+         * 其它线程正在执行时立即报忙，不排队叠加 15~25 秒耗时。
+         */
+        private static final java.util.concurrent.locks.ReentrantLock EXEC_LOCK =
+                new java.util.concurrent.locks.ReentrantLock();
 
         @Override
         public String name() {
@@ -93,6 +96,23 @@ public final class ExecChannels {
         @Override
         public Sh.Result exec(String cmd, long timeout) {
             long start = System.currentTimeMillis();
+            boolean locked = EXEC_LOCK.tryLock();
+            if (!locked) {
+                Log.w(TAG, "pump: 忙，另一条 pump 正在执行");
+                return new Sh.Result(1, "", "pump: 忙（另一条 pump 正在执行）",
+                        System.currentTimeMillis() - start, false, name());
+            }
+            try {
+                return execLocked(cmd, start);
+            } catch (Throwable t) {
+                return new Sh.Result(1, "", "pump error: " + t,
+                        System.currentTimeMillis() - start, false, name());
+            } finally {
+                EXEC_LOCK.unlock();
+            }
+        }
+
+        private Sh.Result execLocked(String cmd, long start) {
             // ★ 每次调用生成唯一文件名，彻底避免与其他 App 冲突
             String id = Long.toHexString(start) + "_" + SEQ.incrementAndGet();
             final String cmdFile = CMD_PREFIX + id + ".sh";
@@ -120,52 +140,10 @@ public final class ExecChannels {
                 Log.i(TAG, "pump[1] df-run -> " + trunc(r1));
 
                 /*
-                 * 3. 起进程 —— ★ 关键时序（手工实测验证）：
-                 *    · 先 close 确保旧进程（映射了旧页缓存）被回收
-                 *    · 再 open 让新进程加载 hook 后的库
-                 *    · close 后必须等足够时间，否则 open 会复用旧进程
-                 *      （表现为 logserver 返回 before:"1"，进程没真正重建）
-                 */
-                /*
-                 * ★★★ [v1.1.0 决定性修复] 不要盲目 close→open！
-                 *
-                 * 手工实测（本轮上机）：
-                 *   · 进程【已存在】+ 已打 hook + 触发 → 100% 成功
-                 *   · 进程【不存在】时 close→open → 有时失败
-                 *
-                 * 原因：close→open 后新进程加载库需要时间，
-                 *      而 open 返回时进程还没映射好 hook 后的页缓存。
-                 *
-                 * 新策略：
-                 *   1. 若 leap_logcat 已在跑 → 【跳过】close/open，直接触发
-                 *   2. 若不在 → 只 open（不 close），等它起来
-                 */
-                /*
-                 * ★★★ [v0.3.0 实测修正] 不再强制校验进程存活。
-                 *
-                 * 上机实测发现：leap_logcat 在 shellcode 执行完后
-                 * 会自动退出（它是一次性的）。
-                 * 旧代码在这里检查进程是否存活，必然失败。
-                 *
-                 * 新策略：
-                 *   ① 进程在 → 直接触发
-                 *   ② 进程不在 → 先 open，等 6 秒，直接触发
-                 *   ③ 触发后不校验进程，直接轮询输出文件
-                 *
-                 * 只要触发成功（transact ok=true），shellcode 就会跑。
-                 */
-                /*
-                 * ★★★ [v0.8.0 上机实测修正] 总是 close → open → trigger
-                 *
-                 * 之前的优化（已运行就直接触发）导致了 exit=1：
-                 *   leap_logcat 只会在【首次加载 hook 后的库】时执行 shellcode。
-                 *   如果进程已经在跑（上次触发后的残留），再调 syncLog 不会
-                 *   重新走 shellcode 路径（实测 pump exit=1，无任何输出）。
-                 *
-                 * 手动验证 100% 成功的流程是：
-                 *   close → 等 1.5s → open → 等 9s → trigger
-                 *
-                 * 所以改成无条件重建进程。多花约 10 秒，但可靠。
+                 * 3. 重建 leap_logcat：close → 1.8s → open → 9s，让新进程加载 hook 后的库；
+                 *    随后 syncLog 才会落到带 hook 的进程并执行 run 文件。
+                 *    （更早的“进程已在就跑”“只 open 不 close”“无条件重建”等策略已废弃，
+                 *      当前实现全程在本锁内串行执行。）
                  */
                 Sh.httpGetLocal(PORT, "/api/logserver?op=close&t=" + AuthToken.current(), 15000);
                 Thread.sleep(1800);
@@ -178,24 +156,7 @@ public final class ExecChannels {
                         "/api/leap-bridge?sync=system_log_service&t=" + AuthToken.current(), 60000);
                 Log.i(TAG, "pump[4] trigger -> " + trunc(r4));
 
-                // 5. 轮询输出
-                /*
-                 * ★ [v1.1.0 关键修复] 轮询窗口必须覆盖完整执行链的耗时。
-                 *
-                 * 执行链实测耗时：
-                 *   df-run 打 hook   ~3~15s
-                 *   close + 等待      ~2.5s
-                 *   open + 等待       ~6s
-                 *   触发 syncLog      ~1s
-                 *   ────────────────────────
-                 *   合计             ~12~25s
-                 *
-                 * 之前用 Math.max(timeout, 20000)，但 timeout 来自
-                 * /api/exec 的 timeout 参数（默认 15000，上限 300000），
-                 * 导致轮询窗口不足，命令实际执行了但读不到输出。
-                 *
-                 * 现在：从【触发完成之后】开始计轮询窗口，至少 15 秒。
-                 */
+                // 5. 轮询输出：从触发完成起至少等 20 秒。
                 long triggerDone = System.currentTimeMillis();
                 long deadline = triggerDone + 20000;   // 触发后再给 20 秒读结果
                 String out = null;
@@ -253,9 +214,14 @@ public final class ExecChannels {
             return false;
         }
 
+        /** 当前是否有 pump 正在执行（诊断/测试用；不加锁读取）。 */
+        public static boolean isBusy() {
+            return EXEC_LOCK.isLocked();
+        }
+
         @Override
         public String describe() {
-            return "命令泵 leapmotor uid=0（文件队列，任意 shell，约6-10秒/次）";
+            return "命令泵 leapmotor uid=0（进程内串行，15-25秒/次）";
         }
     }
 
@@ -454,6 +420,7 @@ public final class ExecChannels {
     /** [v1.1.0] 截断长字符串（诊断日志用）。 */
     private static String trunc(String s) {
         if (s == null) return "(null)";
-        return s.length() <= 180 ? s : s.substring(0, 180) + "...";
+        s = s.length() <= 180 ? s : s.substring(0, 180) + "...";
+        return LogRedactor.text(s);
     }
 }

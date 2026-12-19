@@ -605,7 +605,7 @@ public final class Sh {
         public String trim() { return out == null ? "" : out.trim(); }
         public boolean contains(String s) { return out != null && out.contains(s); }
 
-        /** 获取完整的诊断信息（用于日志显示，含通道与执行结果） */
+        /** 获取完整的诊断信息（用于日志显示，含通道与执行结果）；输出原文已按日志脱敏。 */
         public String toDiagnosticString() {
             StringBuilder sb = new StringBuilder();
             sb.append("channel=").append(channel == null ? "?" : channel);
@@ -613,10 +613,10 @@ public final class Sh {
             sb.append(", duration=").append(durationMs).append("ms");
             if (timeout) sb.append(" [TIMEOUT]");
             if (out != null && !out.isEmpty()) {
-                sb.append("\n--- stdout ---\n").append(out);
+                sb.append("\n--- stdout ---\n").append(LogRedactor.text(out));
             }
             if (err != null && !err.isEmpty()) {
-                sb.append("\n--- stderr ---\n").append(err);
+                sb.append("\n--- stderr ---\n").append(LogRedactor.text(err));
             }
             return sb.toString();
         }
@@ -682,10 +682,10 @@ public final class Sh {
                 }
                 // 记录日志
                 if (!r.ok()) {
-                    Logger.warn(TAG, "[" + ch.name() + "] 命令失败: " + cmd
+                    Logger.warn(TAG, "[" + ch.name() + "] 命令失败: " + LogRedactor.command(cmd)
                             + "\n" + r.toDiagnosticString());
                 } else {
-                    Logger.debug(TAG, "[" + ch.name() + "] 成功(" + r.durationMs + "ms): " + cmd);
+                    Logger.debug(TAG, "[" + ch.name() + "] 成功(" + r.durationMs + "ms): " + LogRedactor.command(cmd));
                 }
                 Logger.onPerf(cmd, r.durationMs);
                 return r;
@@ -715,16 +715,16 @@ public final class Sh {
                     Result r = adbClient.shell(cmd, timeoutMs);
                     // 记录日志（含通道标识，失败不静默）
                     if (!r.ok()) {
-                        Logger.warn(TAG, "[adb] 命令失败: " + cmd + "\n" + r.toDiagnosticString());
+                        Logger.warn(TAG, "[adb] 命令失败: " + LogRedactor.command(cmd) + "\n" + r.toDiagnosticString());
                     } else {
-                        Logger.debug(TAG, "[adb] 命令成功(" + r.durationMs + "ms): " + cmd);
+                        Logger.debug(TAG, "[adb] 命令成功(" + r.durationMs + "ms): " + LogRedactor.command(cmd));
                     }
                     Logger.onPerf(cmd, r.durationMs);
                     return new Result(r.exit, r.out, r.err, r.durationMs, r.timeout, "adb");
                 }
                 // 连接对象存在但已断开：交给心跳线程自动重连，本次按本地执行并明确标注
                 if (adbClient != null) {
-                    Logger.warn(TAG, "[adb] 连接已断开，本次命令按本地 shell 执行（心跳线程将自动重连）: " + cmd);
+                    Logger.warn(TAG, "[adb] 连接已断开，本次命令按本地 shell 执行（心跳线程将自动重连）: " + LogRedactor.command(cmd));
                 }
             }
         }
@@ -758,7 +758,7 @@ public final class Sh {
 
             if (!finished) {
                 p.destroyForcibly();
-                Logger.warn(TAG, "[local] 命令超时(" + timeoutMs + "ms): " + cmd);
+                Logger.warn(TAG, "[local] 命令超时(" + timeoutMs + "ms): " + LogRedactor.command(cmd));
                 return new Result(-1, outReader.getResult(), errReader.getResult(), duration, true, "local");
             }
 
@@ -767,9 +767,9 @@ public final class Sh {
 
             // 记录执行日志（失败不静默）
             if (exit != 0) {
-                Logger.warn(TAG, "[local] 命令失败: " + cmd + "\n" + r.toDiagnosticString());
+                Logger.warn(TAG, "[local] 命令失败: " + LogRedactor.command(cmd) + "\n" + r.toDiagnosticString());
             } else {
-                Logger.debug(TAG, "[local] 命令成功(" + duration + "ms): " + cmd);
+                Logger.debug(TAG, "[local] 命令成功(" + duration + "ms): " + LogRedactor.command(cmd));
             }
 
             Logger.onPerf(cmd, duration);
@@ -777,7 +777,7 @@ public final class Sh {
 
         } catch (Exception e) {
             long duration = System.currentTimeMillis() - start;
-            Logger.error(TAG, "[local] 命令执行异常: " + cmd + " -> " + e.getMessage());
+            Logger.error(TAG, "[local] 命令执行异常: " + LogRedactor.command(cmd) + " -> " + e.getMessage());
             if (p != null) {
                 try { p.destroyForcibly(); } catch (Exception ignored) {}
             }

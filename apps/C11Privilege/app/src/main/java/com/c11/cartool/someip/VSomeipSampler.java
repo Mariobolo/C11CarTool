@@ -3,6 +3,7 @@ package com.c11.cartool.someip;
 import android.content.Context;
 import android.util.Log;
 
+import com.c11.cartool.LogRedactor;
 import com.c11.cartool.Sh;
 
 import java.io.File;
@@ -106,11 +107,11 @@ public final class VSomeipSampler {
                 + BIN + " " + APP_NAME + " " + OUT_FILE + " "
                 + CAN_SVC + " " + CAN_INST + " " + CAN_GROUP + " " + seconds + " " + EVENTS_FILE
                 + " ; echo __VSOMEIP_DONE__";
-        Log.i(TAG, "执行: " + cmd);
+        Log.i(TAG, "执行: " + LogRedactor.command(cmd));
         long t0 = System.currentTimeMillis();
         Sh.Result r = Sh.run(cmd, (seconds + 60) * 1000L);
         Log.i(TAG, "完成: exit=" + r.exit + " channel=" + r.channel + " durationMs=" + r.durationMs
-                + " err=" + textLimit(r.err, 300));
+                + " err=" + LogRedactor.text(textLimit(r.err, 300)));
 
         String content = null;
         long pollUntil = System.currentTimeMillis() + 20000L;
@@ -122,11 +123,11 @@ public final class VSomeipSampler {
             try { Thread.sleep(400); } catch (InterruptedException ignored) { break; }
         }
         if (content == null || content.isEmpty()) {
-            Log.w(TAG, "vsomeip_sub 无输出 exit=" + r.exit + " err=" + textLimit(r.err, 300));
+            Log.w(TAG, "vsomeip_sub 无输出 exit=" + r.exit + " err=" + LogRedactor.text(textLimit(r.err, 300)));
             return null;
         }
         if (!content.contains("[MSG]")) {
-            Log.w(TAG, "vsomeip_sub 无事件: " + textLimit(content.replace('\n', ' '), 400));
+            Log.w(TAG, "vsomeip_sub 无事件: " + LogRedactor.text(textLimit(content.replace('\n', ' '), 400)));
         }
         Map<Integer, String> m = parse(content);
         Log.i(TAG, "采样完成: 事件数=" + m.size() + " wallMs=" + (System.currentTimeMillis() - t0));

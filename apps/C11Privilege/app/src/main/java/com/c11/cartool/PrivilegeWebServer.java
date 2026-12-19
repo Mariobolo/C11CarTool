@@ -642,17 +642,25 @@ public final class PrivilegeWebServer {
         String op = param(path, "op");
         if (op == null) op = "cycle";
         StringBuilder sb = new StringBuilder("{\"success\":true,\"op\":\"").append(esc(op)).append("\"");
+        boolean txOk = true;
+        String verifiedWhy = "";
         try {
             String before = Sh.runDirect("getprop persist.sys.leap.logcat").out.trim();
             sb.append(",\"before\":\"").append(esc(before)).append("\"");
+            /*
+             * closeOk/openOk 只是 transact 被 Binder 接受（SystemSdkBridge 的布尔值恒为 true），
+             * 不代表属性已改、服务已重启；以回读 persist.sys.leap.logcat / init.svc.leap_logcat 为准。
+             */
             if ("close".equals(op) || "cycle".equals(op)) {
-                sb.append(",\"closeOk\":").append(
-                        com.c11.cartool.vehicle.SystemSdkBridge.closeLogServer().ok);
+                boolean closeOk = com.c11.cartool.vehicle.SystemSdkBridge.closeLogServer().ok;
+                txOk &= closeOk;
+                sb.append(",\"closeOk\":").append(closeOk);
                 Thread.sleep(2500);
             }
             if ("open".equals(op) || "cycle".equals(op)) {
-                sb.append(",\"openOk\":").append(
-                        com.c11.cartool.vehicle.SystemSdkBridge.openLogServer().ok);
+                boolean openOk = com.c11.cartool.vehicle.SystemSdkBridge.openLogServer().ok;
+                txOk &= openOk;
+                sb.append(",\"openOk\":").append(openOk);
                 Thread.sleep(2500);
             }
             String after = Sh.runDirect("getprop persist.sys.leap.logcat").out.trim();
@@ -661,10 +669,35 @@ public final class PrivilegeWebServer {
             sb.append(",\"after\":\"").append(esc(after)).append("\"");
             sb.append(",\"svc\":\"").append(esc(svc)).append("\"");
             sb.append(",\"ps\":\"").append(esc(ps)).append("\"");
+            verifiedWhy = logServerMismatch(op, after, svc);
+            if (verifiedWhy.isEmpty() && !txOk) verifiedWhy = "transact 未接受";
         } catch (Throwable t) {
+            txOk = false;
+            verifiedWhy = "异常: " + t;
             sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
         }
+        boolean verified = txOk && verifiedWhy.isEmpty();
+        sb.append(",\"verified\":").append(verified);
+        if (!verified) sb.append(",\"verifiedWhy\":\"").append(esc(verifiedWhy)).append("\"");
         return sb.append("}").toString();
+    }
+
+    /**
+     * 回读判据：close 要求 persist 为 "0"；open/cycle 要求 persist 为 "1" 且服务为 "running"。
+     * 返回空串表示符合，否则为不符原因（测试可直接调用）。
+     */
+    static String logServerMismatch(String op, String after, String svc) {
+        String a = after == null ? "" : after.trim();
+        String s = svc == null ? "" : svc.trim();
+        if ("close".equals(op)) {
+            return "0".equals(a) ? "" : "persist.sys.leap.logcat=" + a + "（期望 0）";
+        }
+        if ("open".equals(op) || "cycle".equals(op)) {
+            if (!"1".equals(a)) return "persist.sys.leap.logcat=" + a + "（期望 1）";
+            if (!"running".equals(s)) return "init.svc.leap_logcat=" + s + "（期望 running）";
+            return "";
+        }
+        return "未知 op=" + op;
     }
 
     private String handleLeapBridge(String path) {
@@ -749,12 +782,47 @@ public final class PrivilegeWebServer {
             String what = param(path, "what");
             com.c11.cartool.grant.GrantManager.Shell shell = GrantChannel.current();
             String json = com.c11.cartool.grant.GrantManager.handle(shell, pkg, what);
-            Logger.info("PrivWeb", "grant pkg=" + pkg + " what=" + what
-                    + " adbConnected=" + (shell != null) + " -> " + json);
+            Logger.info("PrivWeb", "grant " + grantLogSummary(pkg, what, shell != null, json));
             return json;
         } catch (Throwable t) {
             return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t)) + "\",\"code\":1199}";
         }
+    }
+
+    /** 仅记录白名单摘要字段与错误文本长度；不落整段 grant JSON（含设备回读原文与请求参数）。 */
+    private static String grantLogSummary(String pkg, String what, boolean adbConnected, String json) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("pkg", pkg);
+        out.put("what", what);
+        out.put("adbConnected", adbConnected);
+        try {
+            Map<String, Object> root = MiniJson.parseObject(json);
+            for (String k : new String[]{"success", "code", "okCount", "total", "allVerified", "channel"}) {
+                if (root.containsKey(k)) out.put(k, root.get(k));
+            }
+            Object err = root.get("error");
+            if (err != null) out.put("errorChars", String.valueOf(err).length());
+            Object results = root.get("results");
+            if (results instanceof java.util.List) {
+                StringBuilder items = new StringBuilder();
+                for (Object o : (java.util.List<?>) results) {
+                    if (!(o instanceof Map)) continue;
+                    Map<?, ?> m = (Map<?, ?>) o;
+                    if (items.length() > 0) items.append("; ");
+                    items.append(m.get("what")).append(":ok=").append(m.get("ok"))
+                            .append(",verified=").append(m.get("verified"))
+                            .append(",readbackComplete=").append(m.get("readbackComplete"))
+                            .append(",exit=").append(m.get("exit"));
+                    Object em = m.get("err");
+                    if (em != null) items.append(",errChars=").append(String.valueOf(em).length());
+                }
+                out.put("items", items.toString());
+            }
+        } catch (Throwable t) {
+            out.put("parse", "failed:" + t.getClass().getSimpleName());
+            out.put("jsonChars", json == null ? 0 : json.length());
+        }
+        return LogRedactor.fields(out);
     }
 
     /**
@@ -793,7 +861,7 @@ public final class PrivilegeWebServer {
             boolean dangerous = isDangerous(cmd);
             sb.append(",\"dangerous\":").append(dangerous);
             if (dangerous) {
-                Logger.warn("PrivWeb", "★★ 危险命令调用: " + cmd);
+                Logger.warn("PrivWeb", "★★ 危险命令调用: " + LogRedactor.command(cmd));
             }
 
             // 执行
@@ -809,7 +877,7 @@ public final class PrivilegeWebServer {
 
             // 审计日志
             Logger.info("Audit", "exec[" + r.channel + "] " + r.exit + " "
-                    + (r.durationMs) + "ms | " + truncate(cmd, 200));
+                    + (r.durationMs) + "ms | " + LogRedactor.command(cmd));
         } catch (Throwable t) {
             sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
         }

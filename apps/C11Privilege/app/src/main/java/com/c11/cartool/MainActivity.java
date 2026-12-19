@@ -43,7 +43,7 @@ public final class MainActivity extends Activity {
 
         // ── 标题 ──
         title(root, "C11 Privilege", 32, FG, true);
-        sub(root, "权限底座 · v0.1.2（实验版）· 端口 8092", 14, DIM);
+        sub(root, "权限底座 · v" + AppInfo.runtimeVersion(this) + "（实验版）· 端口 8092", 14, DIM);
 
         // ── 状态 ──
         statusView = new TextView(this);
@@ -176,7 +176,7 @@ public final class MainActivity extends Activity {
 
         section(root, "⑩ 故障排查");
         note(root, "无响应 → 检查 8092 端口和本服务是否在");
-        note(root, "pump 失败 → 通常是 leap_logcat 未启动，先 /api/logserver?op=open");
+        note(root, "pump 失败 → 看导出日志与 /api/logserver 回读的 svc/verified；另一条 pump 在跑时会返回「pump: 忙」，稍后重试");
         note(root, "服务被杀 → 确认通知栏有「C11 权限底座」常驻通知");
 
         setContentView(scroll);

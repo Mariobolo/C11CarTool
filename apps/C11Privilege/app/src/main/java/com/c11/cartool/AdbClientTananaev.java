@@ -159,18 +159,32 @@ public final class AdbClientTananaev {
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             long deadline = System.currentTimeMillis() + timeoutMs;
+            String readError = null;
             while (System.currentTimeMillis() < deadline) {
                 try {
                     byte[] chunk = stream.read();
-                    if (chunk == null || chunk.length == 0) break;
-                    bos.write(chunk, 0, chunk.length);
+                    if (chunk == null) continue;
+                    if (chunk.length > 0) bos.write(chunk, 0, chunk.length);
                 } catch (Throwable e) {
-                    break;   // 流关闭
+                    // 对端正常关闭时 read() 抛 "Stream closed" 且 isClosed()==true；其余异常属中断，输出不完整。
+                    if (!stream.isClosed()) {
+                        readError = String.valueOf(e);
+                        if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                    }
+                    break;
                 }
             }
             long dur = System.currentTimeMillis() - start;
-            return new Sh.Result(0, new String(bos.toByteArray(), "UTF-8"),
-                    "", dur, false, "adb-tn");
+            String partial = new String(bos.toByteArray(), "UTF-8");
+            if (readError != null) {
+                return new Sh.Result(-1, partial, "流异常: " + readError, dur, false, "adb-tn");
+            }
+            if (!stream.isClosed()) {
+                // 超时仍未收到对端关闭：输出可能被截断，不能伪装成完整 exit=0。
+                try { stream.close(); } catch (Throwable ignored) { }
+                return new Sh.Result(-1, partial, "TIMEOUT", dur, true, "adb-tn");
+            }
+            return new Sh.Result(0, partial, "", dur, false, "adb-tn");
         } catch (Throwable t) {
             long dur = System.currentTimeMillis() - start;
             return new Sh.Result(-1, "", String.valueOf(t), dur, false, "adb-tn");

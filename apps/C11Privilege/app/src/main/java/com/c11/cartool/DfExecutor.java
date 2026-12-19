@@ -219,7 +219,7 @@ public final class DfExecutor {
                     + " --sender-port " + senderPort
                     + " --spi " + spi
                     + " --aes-key " + aesHex;
-            Logger.info(TAG, "执行: " + cmd);
+            Logger.info(TAG, "执行: " + LogRedactor.command(cmd));
             /*
              * ★★★ [v1.0.0 关键修复] 必须用 runDirect，不能用 Sh.run！
              *

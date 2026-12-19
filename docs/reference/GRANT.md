@@ -1,6 +1,7 @@
 # `/api/grant` 能力授权（ADB shell 执行 + 回读校验）
 
-> 状态（2026-12-18）：**离线实现 + 纯 JVM 单测通过（156 项断言），随 `v0.1.5-exp.6` 发布；`/api/grant` 的真实 ADB 通道与回读链路本身尚未在车机上执行过授权**（车机本轮仅用 PC 侧 ADB 做了车控权限测试，见 CAR_CONTROL.md）。
+> 状态（2026-12-18）：**离线实现 + 纯 JVM 单测通过（原 156 项 + 新增完整性 11 项），随 `v0.1.5-exp.6` 发布；`/api/grant` 的真实 ADB 通道与回读链路本身尚未在车机上执行过授权**（车机本轮仅用 PC 侧 ADB 做了车控权限测试，见 CAR_CONTROL.md）。
+> **修复待发布**：已发布的 `exp.6` 未识别 Tananaev 超时/读流中断导致的截断回读，shell 返回 null 或抛异常时也未标记不完整。源码已修复并通过离线回归（`GrantManagerTest` 156 项 + 新增 `GrantFixTest` 11 项），**尚未发布、未上车**；本页正文按修复后语义描述。
 > 相关：接口总表 [PROTOCOL.md](PROTOCOL.md) §3.13/§3.14、底座状态 [C11Privilege.md](../C11Privilege.md)、能力表 [BASE_CAPABILITY_TABLE.md](BASE_CAPABILITY_TABLE.md)。
 
 ## 1. 这个接口做什么
@@ -32,7 +33,7 @@ GET /api/grant?pkg=<包名>&what=nl,overlay,secure&t=<当前每日 token>
 
 - 纯 Java 核心：[`GrantManager.java`](../../apps/C11Privilege/app/src/main/java/com/c11/cartool/grant/GrantManager.java)（无 Android 依赖，可在 JVM 离线单测）。
 - Android 适配：[`GrantChannel.java`](../../apps/C11Privilege/app/src/main/java/com/c11/cartool/GrantChannel.java) —— 只把**真实已连接**的 ADB 客户端适配成 Shell：优先 Tananaev 通道（`/api/adb-tn` 的 `sClient`），其次旧 `AdbClient`（若心跳已连上）；都没有则返回 `null`。
-- `PrivilegeWebServer.handleGrant` 只做参数取值、调用核心、写审计日志（`PrivWeb: grant pkg=... what=... adbConnected=... -> <json>`）。
+- `PrivilegeWebServer.handleGrant` 只做参数取值、调用核心、写审计摘要日志；日志经 `LogRedactor.fields` 只记录白名单字段（`success/code/okCount/total/allVerified/channel`）、`errorChars` 与每项 `what/ok/verified/readbackComplete/exit/errChars`，不落整段 grant JSON（含回读原文与错误文本）。
 
 ### 3.1 `ok` 的新语义
 
@@ -41,7 +42,9 @@ GET /api/grant?pkg=<包名>&what=nl,overlay,secure&t=<当前每日 token>
 - `exit`（写入命令退出码）、`out`/`err` 仍如实返回，仅作诊断；
 - 写入命令退出码非 0 / 报错文本，但回读已是目标状态 → `ok:true`（以最终状态为准，`exit` 仍显示异常供排查）；
 - 写入命令 `exit:0` 但回读未达目标 → `ok:false`（防止假成功）；
-- 某一步发生异常不崩溃：该项 `ok:false, exit:-1, err:"shell 异常: ..."`，其他项继续。
+- 某一步发生异常不崩溃：该项 `ok:false, exit:-1, err:"shell 异常: ..."`，其他项继续；
+- **回读必须完整**：`Shell.Outcome.complete=false`（Tananaev 超时/读流异常/输出流未正常结束、shell 返回 `null`、抛异常）时，即使已收到的部分或全部输出看起来像目标状态，也判 `ok:false, verified:false`；`err` 追加“回读不完整，未证实授权生效”，响应带 `readbackComplete:false`。Tananaev 读流异常时保留已读到的部分输出并返回 `exit:-1, timeout:false`，不再把异常当作空输出或成功。
+- `nl` 查找组件前的 `dumpsys package` 同样要求 `exit==0 && complete`；`overlay`/`secure` 的回读结果仅在完整时才参与判定，`mode`/`granted` 原始解析值仍如实返回供诊断。
 
 ### 3.2 响应字段
 
@@ -52,6 +55,7 @@ GET /api/grant?pkg=<包名>&what=nl,overlay,secure&t=<当前每日 token>
 | 顶层 `channel` | 实际执行命令的通道：`adb-tn`（Tananaev）或 `adb`（旧客户端）；都没连上为 `none`；适配器异常时 `unknown` |
 | 顶层 `allVerified` | `okCount == total && total > 0` |
 | 顶层 `verified`（每项） | 该能力回读是否通过；与该项 `ok` 相同 |
+| `readbackComplete`（每项） | 回读命令输出流是否正常完整结束；只有 `true` 才可能 `verified:true`。`false` 时 `err` 附“回读不完整，未证实授权生效” |
 | `nl.readback` | `settings get secure enabled_notification_listeners` 原始输出 |
 | `overlay.mode` | 回读到的 appops 模式（`allow`/`deny`/`ignore`/`foreground`…；读不到为 `null`） |
 | `overlay.readback` | `appops get <pkg> SYSTEM_ALERT_WINDOW` 原始输出 |
@@ -68,10 +72,10 @@ GET /api/grant?pkg=<包名>&what=nl,overlay,secure&t=<当前每日 token>
   "allVerified": true,
   "results": [
     {"what":"nl","comp":"com.c11.media/com.c11.media.NLService","ok":true,"verified":true,"exit":0,"out":"","err":"",
-     "readback":"com.xiaopao.launcher/...:com.c11.media/com.c11.media.NLService:...","channel":"adb-tn"},
+     "readback":"com.xiaopao.launcher/...:com.c11.media/com.c11.media.NLService:...","readbackComplete":true,"channel":"adb-tn"},
     {"what":"overlay","ok":true,"verified":true,"mode":"allow","exit":0,"out":"","err":"",
-     "readback":"SYSTEM_ALERT_WINDOW: allow; time=+5d...","channel":"adb-tn"},
-    {"what":"secure","ok":true,"verified":true,"granted":true,"exit":0,"out":"","err":"","channel":"adb-tn"}
+     "readback":"SYSTEM_ALERT_WINDOW: allow; time=+5d...","readbackComplete":true,"channel":"adb-tn"},
+    {"what":"secure","ok":true,"verified":true,"granted":true,"exit":0,"out":"","err":"","readbackComplete":true,"channel":"adb-tn"}
   ],
   "channel": "adb-tn"
 }
@@ -112,12 +116,13 @@ GET /api/grant?pkg=<包名>&what=nl,overlay,secure&t=<当前每日 token>
   - 三项全流程命令序列与字段；单项/子集选择；`adb-tn` 通道标识透传；
   - 回读优先于退出码：三项各自“exit 0 但未生效”都判失败；`exit 1` 但目标状态已达成判成功且保留 `exit/err`；
   - Shell 抛异常不崩溃、输出含引号/换行/反斜杠的 JSON 往返。
-- `gradle -p apps/C11Privilege assembleDebug --offline -q` 成功（APK 2,705,534 B，SHA-256 `73BC43488981260F113CA8E94A8A57BD1662D0FEE51050118B35653E648602C5`，开发构建未发布）。
+- 新增 `GrantFixTest`（11 项）覆盖：`complete=false` 时 `nl/overlay/secure` 即使输出呈目标状态也 `ok:false/verified:false`、`readbackComplete:false` 且 `err` 含不完整提示；shell 返回 `null`、抛异常、返回不完整 `Outcome`；Tananaev 适配 `timeout`/`exit=-1` 映射为不完整；四参 `Outcome` 默认 `complete=true` 保旧测。
+- 本轮离线编译（JDK 17 / Gradle 7.6.4，`assembleDebug --offline`）成功，产物 2,776,326 B，SHA-256 `0512E90AEDE936B3516CECF13CEBB41098EDE8176E6CA2E0D91C38DC85131BE7`；该 APK 是**未发布新产物**（同一工作树另含 pump 互斥、`/api/logserver` 回读 `verified`、版本号运行时化改动，详见 `docs/C11Privilege.md`）。已发布的 `exp.6` 为 2,559,190 B，SHA-256 `fbd4ed90e85602022f1c023aac5547fbe7db46f54ea9fde11c2b2dcc99ba0ef4`，**不含**本轮完整性修复。
 - 对车机仅做**只读**采集：`dumpsys package com.c11.media`、`dumpsys package com.c11.privilege`、`getprop persist.sys.leap.wifiadb`、`settings get secure enabled_notification_listeners`、`appops get com.c11.media SYSTEM_ALERT_WINDOW` 等，用于确认解析格式与现状；**没有**调用新 `/api/grant`、没有改任何权限/设置/应用。
 
 ## 5. 仍待上机验证（车门/上电相关的测试继续延后）
 
-1. 安装含本修复的构建（`v0.1.5-exp.6` 已发布，待上机实测 `/api/grant`）。
+1. 安装含本修复的后续构建（已发布的 `v0.1.5-exp.6` 未含完整性修复，源码修复待发布）。
 2. 实测 `/api/adb-tn?op=connect&t=...`：是否一次成功、是否触发车机授权弹窗、`AdbTananaevChannel.available()` 是否稳定；记录指纹与 `adb_keys` 现状。
 3. 若连接成功，调用 `/api/grant?pkg=com.c11.media&what=nl,overlay,secure&t=...`，看 `channel:"adb-tn"`、`okCount:3`、三项 `verified:true`；再用 PC `adb shell` 独立复核 `settings get secure enabled_notification_listeners`、`appops get`、`dumpsys package`（不依赖底座自己的回读）。
 4. 验证幂等（重复调用仍 `verified:true`）、单项失败不影响其他项、`pm grant` 在 targetSdk 28 上对 `WRITE_SECURE_SETTINGS` 的实际效果（若系统不支持/拒绝，应如实 `ok:false`）。
@@ -128,4 +133,5 @@ GET /api/grant?pkg=<包名>&what=nl,overlay,secure&t=<当前每日 token>
 
 | 日期 | 说明 |
 |---|---|
-| 2026-12-18 | 初版文档；`/api/grant` 离线重写为真实 ADB 通道 + 回读校验，新增 `GrantManager`/`GrantChannel`，单测 156 项通过；上机/发布待验 |
+| 2026-12-18 | 初版文档；`/api/grant` 离线重写为真实 ADB 通道 + 回读校验，新增 `GrantManager`/`GrantChannel`，单测 156 项通过；已随 `v0.1.5-exp.6` 发布 |
+| 2026-12-18 | 离线完整性修复（**未发布、未上车**）：`Outcome.complete`、截断/读流异常/超时/shell null 或异常均不判 `verified:true`，响应增逐项 `readbackComplete`；`handleGrant` 审计改白名单摘要并经日志脱敏；新增 `GrantFixTest` 11 项通过 |

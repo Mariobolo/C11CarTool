@@ -3,6 +3,7 @@ package com.c11.cartool.someip;
 import android.content.Context;
 import android.util.Log;
 
+import com.c11.cartool.LogRedactor;
 import com.c11.cartool.Sh;
 
 import java.io.File;
@@ -173,8 +174,8 @@ public final class SomeIpSampler {
                        + " && ls -l " + BIN;
             Sh.Result r = Sh.run(cmd, 60000);
             Log.i(TAG, "部署 /dev/c11sub: exit=" + r.exit
-                    + " out=" + textLimit(r.out, 200)
-                    + " err=" + textLimit(r.err, 200));
+                    + " out=" + LogRedactor.text(textLimit(r.out, 200))
+                    + " err=" + LogRedactor.text(textLimit(r.err, 200)));
 
             return new File(BIN).exists();
         } catch (Throwable t) {
@@ -292,14 +293,15 @@ public final class SomeIpSampler {
         cmd.append(" -o ").append(outFile);
         cmd.append(" -t ").append(seconds);
 
-        Log.i(TAG, "执行: " + cmd);
+        Log.i(TAG, "执行: " + LogRedactor.command(cmd.toString()));
         // 走 Sh.run → pump 通道（leapmotor 域）
         // 末尾 echo 让 pump 的 out 文件在 c11sub【正常结束后】立即有输出，
         // pump 可提前返回（不再干等 20s 轮询）；真正事件在 outFile 里由下面轮询读取。
         Sh.Result r = Sh.run(cmd.toString() + " ; echo __C11SUB_DONE__", (seconds + 60) * 1000L);
         // [2026-12-16] 诊断增强：原来只记 exit/channel，失败时看不到 c11sub 的 stderr
         Log.i(TAG, "完成: exit=" + r.exit + " channel=" + r.channel
-                + " out=" + textLimit(r.out, 400) + " err=" + textLimit(r.err, 400));
+                + " out=" + LogRedactor.text(textLimit(r.out, 400))
+                + " err=" + LogRedactor.text(textLimit(r.err, 400)));
 
         /*
          * [2026-12-17 修复] pump 命令的时序与 c11sub 实际启动/退出存在竞态：
@@ -321,11 +323,11 @@ public final class SomeIpSampler {
         }
         if (content == null || content.isEmpty()) {
             Log.w(TAG, "无输出 outFile=" + outFile
-                    + " exit=" + r.exit + " err=" + textLimit(r.err, 300));
+                    + " exit=" + r.exit + " err=" + LogRedactor.text(textLimit(r.err, 300)));
             return null;
         }
         if (!content.contains("evt=")) {
-            Log.w(TAG, "c11sub 无事件，仅日志: " + textLimit(content.replace('\n', ' '), 300));
+            Log.w(TAG, "c11sub 无事件，仅日志: " + LogRedactor.text(textLimit(content.replace('\n', ' '), 300)));
         }
         return parse(content);
     }

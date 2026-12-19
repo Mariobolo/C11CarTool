@@ -61,12 +61,19 @@ public final class GrantManager {
         public final String out;
         public final String err;
         public final String channel;
+        /** 通道是否确认流正常结束；仅有部分输出/超时/读异常时为 false，回读不得据此判定已生效。 */
+        public final boolean complete;
 
         public Outcome(int exit, String out, String err, String channel) {
+            this(exit, out, err, channel, true);
+        }
+
+        public Outcome(int exit, String out, String err, String channel, boolean complete) {
             this.exit = exit;
             this.out = out == null ? "" : out;
             this.err = err == null ? "" : err;
             this.channel = channel == null ? "" : channel;
+            this.complete = complete;
         }
     }
 
@@ -141,7 +148,7 @@ public final class GrantManager {
 
         Outcome probe = run(shell, "dumpsys package " + pkg, PROBE_TIMEOUT_MS);
         channel = pick(channel, probe.channel);
-        String comp = probe.exit == 0 ? findListenerComponent(pkg, probe.out) : null;
+        String comp = probe.exit == 0 && probe.complete ? findListenerComponent(pkg, probe.out) : null;
         if (comp == null) {
             item.put("ok", Boolean.FALSE);
             item.put("verified", Boolean.FALSE);
@@ -157,14 +164,17 @@ public final class GrantManager {
         channel = pick(channel, r.channel);
         Outcome v = run(shell, "settings get secure enabled_notification_listeners", PROBE_TIMEOUT_MS);
         channel = pick(channel, v.channel);
-        boolean verified = isListenerEnabled(v.out, comp);
+        // 只有回读流完整结束才认可；命令退出码仍仅作诊断（如 pm grant 可能非零但权限确已授予）。
+        boolean complete = v.complete;
+        boolean verified = complete && isListenerEnabled(v.out, comp);
 
         item.put("ok", verified);
         item.put("verified", verified);
         item.put("exit", r.exit);
         item.put("out", r.out);
-        item.put("err", join(r.err, v.err));
+        item.put("err", join(join(r.err, v.err), complete ? "" : "回读不完整，未证实授权生效"));
         item.put("readback", v.out);
+        item.put("readbackComplete", complete);
         item.put("channel", channel);
         return item;
     }
@@ -179,15 +189,17 @@ public final class GrantManager {
         Outcome v = run(shell, "appops get " + pkg + " " + OP_OVERLAY, PROBE_TIMEOUT_MS);
         channel = pick(channel, v.channel);
         String mode = parseOverlayMode(v.out);
-        boolean verified = "allow".equals(mode);
+        boolean complete = v.complete;
+        boolean verified = complete && "allow".equals(mode);
 
         item.put("ok", verified);
         item.put("verified", verified);
         item.put("mode", mode);
         item.put("exit", r.exit);
         item.put("out", r.out);
-        item.put("err", join(r.err, v.err));
+        item.put("err", join(join(r.err, v.err), complete ? "" : "回读不完整，未证实授权生效"));
         item.put("readback", v.out);
+        item.put("readbackComplete", complete);
         item.put("channel", channel);
         return item;
     }
@@ -202,14 +214,16 @@ public final class GrantManager {
         Outcome v = run(shell, "dumpsys package " + pkg, PROBE_TIMEOUT_MS);
         channel = pick(channel, v.channel);
         Boolean granted = parseSecureGranted(v.out);
-        boolean verified = Boolean.TRUE.equals(granted);
+        boolean complete = v.complete;
+        boolean verified = complete && Boolean.TRUE.equals(granted);
 
         item.put("ok", verified);
         item.put("verified", verified);
         item.put("granted", granted);
         item.put("exit", r.exit);
         item.put("out", r.out);
-        item.put("err", join(r.err, v.err));
+        item.put("err", join(join(r.err, v.err), complete ? "" : "回读不完整，未证实授权生效"));
+        item.put("readbackComplete", complete);
         item.put("channel", channel);
         return item;
     }
@@ -217,9 +231,9 @@ public final class GrantManager {
     private static Outcome run(Shell shell, String cmd, long timeoutMs) {
         try {
             Outcome o = shell.exec(cmd, timeoutMs);
-            return o != null ? o : new Outcome(-1, "", "shell 返回 null", "");
+            return o != null ? o : new Outcome(-1, "", "shell 返回 null", "", false);
         } catch (Throwable t) {
-            return new Outcome(-1, "", "shell 异常: " + t, "");
+            return new Outcome(-1, "", "shell 异常: " + t, "", false);
         }
     }
 

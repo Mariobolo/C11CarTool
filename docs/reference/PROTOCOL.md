@@ -116,9 +116,9 @@ GET /api/logserver?t=<token>&op=open|close|cycle
 
 | 参数 | 值 | 说明 |
 |---|---|---|
-| `op` | `open` | 启动（system_sdk_service code 5）|
-| | `close` | 停止（code 6）|
-| | `cycle` | 先 close 再 open |
+| `op` | `open` | 请求启动（system_sdk_service code 5）；回读要求 `persist.sys.leap.logcat=1` 且 `init.svc.leap_logcat=running` |
+| | `close` | 请求停止（code 6）；回读要求 `persist.sys.leap.logcat=0` |
+| | `cycle` | 先 close 再 open（默认） |
 
 **响应**：
 ```json
@@ -129,9 +129,12 @@ GET /api/logserver?t=<token>&op=open|close|cycle
   "openOk": true,
   "after": "1",
   "svc": "running",
-  "ps": "root 1115 1 68188 ... leap_logcat"
+  "ps": "root 1115 1 68188 ... leap_logcat",
+  "verified": true
 }
 ```
+
+**判据（未发布修复）**：`closeOk`/`openOk` 只是 Binder transact 被接受（底层 `SystemSdkBridge` 的布尔恒为 `true`），**不代表已生效**。响应新增 `verified`，仅当 transact 全部接受且回读符合上表时为 `true`；否则 `verified:false` 并附带 `verifiedWhy`（如 `init.svc.leap_logcat=stopped（期望 running）`）。是否真正重建进程仍需结合 `ps` 与 pump 结果判断。
 
 **能力**：拉起 uid=0（`u:r:leapmotor:s0`）的 root 进程。
 
@@ -233,8 +236,12 @@ GET /api/exec?t=<token>&cmd=<urlencoded>&timeout=10000[&adb=1]
 ```
 
 **★ 状态**：✅ 已实现，**2026-12-16 实测成功**（连续两次：19961ms / 20040ms，exit=0，uid=0 leapmotor，channel=pump）。
-**⚠️ 注意**：约 20 秒/次（命令泵流程：close→hook→open→trigger→syncLog），**不能当实时短接口用**；
-调用方需按 20–30s 超时设计，失败可重试一次。曾出现一次失败（"pump: 无输出"），**通但不稳**。
+**⚠️ 注意**：约 15–25 秒/次（命令泵流程：df-run → close/open → syncLog；触发后最多轮询 20 秒），**不能当实时短接口用**；
+调用方需按 30s 以上超时设计，失败可重试一次。曾出现一次失败（"pump: 无输出"），**通但不稳**。
+
+**并发（未发布修复）**：`PumpChannel` 进程内互斥；已有 pump 正在执行时，其它线程的调用**立即**返回
+`exit:1`、`err:"pump: 忙（另一条 pump 正在执行）"`、`ok:false`、`channel:"pump"`，不再并发覆盖 `/sdcard/.c/run`。
+同一线程内的自调用（pump 内部经 HTTP 调 `/api/df-run` 等）可重入。该锁只覆盖本进程，**不解决** `leap_link` 常驻与 pump 的底层冲突（待上机验证）。
 
 **★ 设计要点**：
 - 返回 `channel` 字段（pump / local / adb / bridge），让调用方知道用的是哪条通道
@@ -308,6 +315,7 @@ GET /api/grant?pkg=<pkg>&what=nl,overlay,secure&t=<当前每日 token>
 > **2026-12-18 离线修复（已随 exp.6 发布，`/api/grant` 上机实测待做；详见 [GRANT.md](GRANT.md)）**：
 > - `handleGrant` 改为调用纯 Java `grant.GrantManager` + `GrantChannel` 适配器；**只使用真实已连接的 ADB**（优先 `/api/adb-tn` 的 Tananaev 会话，其次旧 `AdbClient`）。未连接返回 `success:false, code:1104, channel:"none", okCount:0`，**不再经 `Sh.run(..., true)` 回退到应用自身 shell**，也不再固定回报 `"channel":"adb-forced"`。
 > - 每项执行后**回读校验**，`ok = verified`：`nl` 查 `settings get secure enabled_notification_listeners` 含目标组件；`overlay` 查 `appops get pkg SYSTEM_ALERT_WINDOW` 为 `allow`；`secure` 查 `dumpsys package pkg` 中 `WRITE_SECURE_SETTINGS: granted=true`。`exit/out/err` 仅作诊断；Tananaev `shell:` 无真实退出码，不再以 `exit==0` 判成功。
+> - **2026-12-18 离线完整性修复（未发布，exp.6 不含）**：回读仅在输出流完整结束时才可判 `verified:true`；Tananaev 超时/读流异常、shell 返回 null 或抛异常均视为回读不完整（`ok:false, verified:false`）。每项新增 `readbackComplete`；`err` 附“回读不完整，未证实授权生效”。`handleGrant` 审计日志仅落白名单摘要并脱敏；回归 `GrantFixTest` 11 项通过（原 156 项保持通过）。
 > - 顶层 `channel` 为实际通道（`adb-tn`/`adb`/`none`）；新增 `allVerified`；`nl` 仍带 `comp` + `readback`，`overlay` 增 `mode`/`readback`，`secure` 增 `granted`（`true/false/null` 未证实）。`what` 未知项返回 `code:1103`（不再静默忽略）；`pkg` 拒绝首尾点/连续点。
 > - **前提**：`/api/grant` 不自行开 `wifiadb`、不自动连接/不弹授权框；需先 `/api/adb-tn?op=connect&t=...` 成功或旧客户端已连接。“wifiadb→自动 connect→grant”的静默闭环仍待完善与上机验证；离线单测 156 项通过并已随 exp.6 发布；`/api/grant` 未在车机执行过授权（本轮车机验证的 `pm grant/revoke` 是 PC 侧 ADB 命令，见 [CAR_CONTROL.md](CAR_CONTROL.md)）。
 
@@ -506,3 +514,4 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 | 2026-12-18 | v1.2 | 新增 §3.16 ActiveLink v1 主动接口（`/api/link/register|stream|unregister|reply|status`，强制当前 token、租约/SSE/遥测/invoke）并链接 ACTIVELINK_V1.md；补充 §2.1 token 范围与 §3.13/3.14 静默 ADB/`adb-tn` 能力纠正（详见 BACKLOG T-07/T-10/T-11） |
 | 2026-12-18 | v1.3 | §3.13 `/api/grant` 离线重写为“真实已连接 ADB + 回读校验”（新增 [GRANT.md](GRANT.md)：code 1104 不回退本地 shell、三项 verified 口径、channel 如实回报；单测 156 项通过，上机/发布待验）；§3.14 同步说明 |
 | 2026-12-18 | v1.4 | §3.17 新增 `/api/car/catalog\|control` 固定车控（6 条：4 条舒适项按契约单键写入、2 条受限仅登记 1203；仅 `Settings.Global`、0/250/500ms 严格回读、结构化审计、业务码 1200–1208/1299；新增 [CAR_CONTROL.md](CAR_CONTROL.md)）；§2.1 明确 `/api/car/*` 全强制 token；纯 JVM 自测 3201 项通过；车机实测鉴权/目录/错误码/无权限 1204/临时授权后 4 条幂等写入回读一致并复原；随 `v0.1.5-exp.6` 发布；仍 `legacy-source` 未标定，CarTool 仍只读未接入 |
+| 2026-12-18 | v1.4（源码加固，未发新版） | §3.13 补 `/api/grant` 回读完整性：逐项 `readbackComplete`，仅完整回读才可 `verified:true`（超时/读流异常/shell null 或异常均不判成功）；`handleGrant` 审计改白名单摘要并脱敏。ACL 与日志脱敏见 [ACL.md](ACL.md)、[GRANT.md](GRANT.md) 与 `docs/C11Privilege.md` §3.2。**上述修复未发布，`exp.6` 不含** |

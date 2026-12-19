@@ -72,25 +72,28 @@ public final class Logger {
     // ═══ 命令执行日志 ═══
 
     public static void cmd(String command, Sh.Result result) {
-        String entry = TS.get().format(new Date()) + " $ " + command
+        String safeErr = LogRedactor.length("err", result.err);
+        String entry = TS.get().format(new Date()) + " $ " + LogRedactor.command(command)
                 + "\n  exit=" + result.exit
                 + " duration=" + result.durationMs + "ms"
                 + (result.timeout ? " [TIMEOUT]" : "")
-                + "\n  out=\"" + trunc(result.out, 500) + "\""
-                + "\n  err=\"" + trunc(result.err, 200) + "\"";
+                + "\n  out=" + LogRedactor.length("out", result.out) + " " + LogRedactor.text(result.out)
+                + "\n  " + safeErr;
         addCmdLog(entry);
         log(Level.CMD, null, command + " → " + (result.ok() ? "OK" : "exit=" + result.exit));
     }
 
     public static void cmd(String command, String output) {
-        String entry = TS.get().format(new Date()) + " $ " + command + "\n  → " + trunc(output, 500);
+        String safeOut = LogRedactor.text(output);
+        String entry = TS.get().format(new Date()) + " $ " + LogRedactor.command(command)
+                + "\n  → " + safeOut;
         addCmdLog(entry);
-        log(Level.CMD, null, command + " → " + trunc(output, 100));
+        log(Level.CMD, null, command + " → " + (safeOut.length() > 100 ? safeOut.substring(0, 100) + "..." : safeOut));
     }
 
     public static void onPerf(String cmd, long durationMs) {
         PerfCallback p = perfCbRef == null ? null : perfCbRef.get();
-        if (p != null) p.onPerf(cmd, durationMs);
+        if (p != null) p.onPerf(LogRedactor.command(cmd), durationMs);
     }
 
     // ═══ 日志管理 ═══
@@ -130,7 +133,7 @@ public final class Logger {
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
         sb.append("# C11 车控测试 日志导出\n");
         sb.append("# 导出时间: ").append(sdf.format(new Date())).append("\n");
-        sb.append("# APP 版本: ").append(AppInfo.VERSION).append("\n");
+        sb.append("# APP 版本: ").append(AppInfo.runtimeVersion(Sh.app())).append("\n");
         sb.append("# 日志条数: ").append(cmdLog.size()).append("\n\n");
         synchronized (cmdLog) {
             for (String entry : cmdLog) {
@@ -159,18 +162,20 @@ public final class Logger {
     private static void log(Level lv, String tag, String msg) {
         String ts = TS.get().format(new Date());
         String tagStr = (tag != null && !tag.isEmpty()) ? " [" + tag + "]" : "";
-        String line = "[" + ts + "]" + tagStr + " " + msg;
+        // 统一出口：所有等级、回调、logcat 与落盘日志都只在这里脱敏一次。
+        String safe = LogRedactor.message(msg);
+        String line = "[" + ts + "]" + tagStr + " " + safe;
 
         // 输出到 logcat
         switch (lv) {
-            case TITLE: Log.i(TAG, "═══ " + msg); break;
-            case STEP:  Log.i(TAG, "  → " + msg); break;
-            case OK:    Log.i(TAG, "  ✅ " + msg); break;
-            case ERROR: Log.e(TAG, "  ❌ " + msg); break;
-            case WARN:  Log.w(TAG, "  ⚠️ " + msg); break;
-            case CMD:   Log.d(TAG, "  $ " + msg); break;
-            case DEBUG: Log.d(TAG, "  · " + msg); break;
-            default:    Log.i(TAG, "  " + msg); break;
+            case TITLE: Log.i(TAG, "═══ " + safe); break;
+            case STEP:  Log.i(TAG, "  → " + safe); break;
+            case OK:    Log.i(TAG, "  ✅ " + safe); break;
+            case ERROR: Log.e(TAG, "  ❌ " + safe); break;
+            case WARN:  Log.w(TAG, "  ⚠️ " + safe); break;
+            case CMD:   Log.d(TAG, "  $ " + safe); break;
+            case DEBUG: Log.d(TAG, "  · " + safe); break;
+            default:    Log.i(TAG, "  " + safe); break;
         }
 
         // UI 回调（弱引用，目标已回收则跳过）

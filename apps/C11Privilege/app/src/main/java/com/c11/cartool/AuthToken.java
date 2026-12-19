@@ -76,7 +76,7 @@ public final class AuthToken {
                     }
                 } catch (Throwable ignored) { }
 
-                Log.i(TAG, "今日 token(" + day + ") = " + sToken);
+                Log.i(TAG, "今日 token(" + day + ") 已生成, " + LogRedactor.length("token", sToken));
                 return sToken;
             } catch (Throwable t) {
                 Log.w(TAG, "token 生成失败: " + t);
@@ -92,7 +92,7 @@ public final class AuthToken {
             if (!day.equals(sDayKey) || sToken == null) {
                 sDayKey = day;
                 sToken = derive(day);
-                Log.i(TAG, "跨天，token 更新: " + sToken);
+                Log.i(TAG, "跨天，token 已更新, " + LogRedactor.length("token", sToken));
             }
             return sToken;
         }
@@ -150,8 +150,7 @@ public final class AuthToken {
         } else if (current().equalsIgnoreCase(provided)) {
             Log.i(TAG, "调用（今日 token ✓）");
         } else {
-            Log.i(TAG, "调用（其他 token: "
-                    + (provided.length() > 8 ? provided.substring(0, 8) + "..." : provided) + "）");
+            Log.i(TAG, "调用（其他 token, " + LogRedactor.length("token", provided) + "）");
         }
         return true;
     }

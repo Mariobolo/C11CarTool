@@ -25,7 +25,9 @@ public final class GrantChannel {
                     Sh.Result r = tn.exec(command, timeoutMs);
                     if (r == null) return new GrantManager.Outcome(-1, "", "adb-tn 返回空", "adb-tn");
                     // 注意：tananaev shell: 流无真实退出码，r.exit 恒为 0；GrantManager 以回读结果为准。
-                    return new GrantManager.Outcome(r.exit, r.out, r.err, "adb-tn");
+                    // timeout=true 或 exit=-1 表示流中断/异常，输出可能不完整，不能当作回读依据。
+                    return new GrantManager.Outcome(r.exit, r.out, r.err, "adb-tn",
+                            !r.timeout && r.exit != -1);
                 }
             };
         }
@@ -35,8 +37,9 @@ public final class GrantChannel {
                 @Override
                 public GrantManager.Outcome exec(String command, long timeoutMs) {
                     Sh.Result r = legacy.shell(command, timeoutMs);
-                    if (r == null) return new GrantManager.Outcome(-1, "", "adb 返回空", "adb");
-                    return new GrantManager.Outcome(r.exit, r.out, r.err, "adb");
+                    if (r == null) return new GrantManager.Outcome(-1, "", "adb 返回空", "adb", false);
+                    return new GrantManager.Outcome(r.exit, r.out, r.err, "adb",
+                            !r.timeout && r.exit != -1);
                 }
             };
         }

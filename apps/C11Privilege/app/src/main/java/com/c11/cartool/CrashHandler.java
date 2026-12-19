@@ -76,7 +76,7 @@ public final class CrashHandler implements Thread.UncaughtExceptionHandler {
         sb.append("  C11 车控 APP 崩溃日志\n");
         sb.append("═══════════════════════════════════════════════\n\n");
         sb.append("崩溃时间: ").append(sdf.format(new Date())).append("\n");
-        sb.append("APP 版本: " + AppInfo.VERSION + "\n");
+        sb.append("APP 版本: " + AppInfo.runtimeVersion(Sh.app()) + "\n");
         sb.append("崩溃线程: ").append(thread.getName()).append(" (id=").append(thread.getId()).append(")\n");
         sb.append("异常类型: ").append(ex.getClass().getName()).append("\n");
         sb.append("异常信息: ").append(ex.getMessage()).append("\n\n");

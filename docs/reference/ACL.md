@@ -2,6 +2,7 @@
 
 > 状态（2026-12-18）：**离线实现 + 单元测试通过；随 `v0.1.5-exp.6` 发布。车控入口的 token 强制与业务边界已在车机上实测；ACL 管理接口与其余接口的 token/ACL 分层仍待逐项上机**。车机已不再运行 `v0.1.4-exp.5`。
 > 本阶段目标：**先观察、不默认拒绝**，让所有调用过的调用方/能力自动进入列表，逐步做列表内管理；面向普通用户的 Root 管理器式弹窗授权（人工点击）放到正式版阶段。
+> **修复待发布**：已发布的 `exp.6` 含下述加固前实现（满容量后仍可能无界增长、写盘为直接覆盖、载入失败会清空内存表）。源码已修复并通过离线回归（`AclManagerTest` 17 项 + 新增 `AclFixTest` 20 项；旧记 25/21 已按实测纠正），**尚未发布、未上车**；本页正文按修复后语义描述。
 
 ## 1. 设计原则
 
@@ -11,7 +12,8 @@
   - `mode=observe`（默认）：**只记录，不拦截**（即使条目被标记 deny 也仍放行）；
   - `mode=enforce`：仅对显式 `state=deny` 的条目返回 HTTP 403；未知/未列出与 `allow`/`observed` 条目依然**默认允许**（仍不是白名单默认拒绝）。
 - **管理接口保护**：`/api/info` 与 `/api/acl/*` 永远不被 ACL 拒绝（避免锁死 token 引导/管理入口）；`/api/acl/*` 管理接口要求当前每日 token。
-- **有界存储**：列表持久化在底座私有目录 `acl.json`；最多 512 条（超限优先淘汰最旧 `observed` 条目，不淘汰 allow/deny）；计数每 25 次调用或 5 秒批量落盘，条目/状态修改立即落盘；文件损坏时从空表恢复，不阻止底座启动。
+- **有界存储**：列表持久化在底座私有目录 `acl.json`；最多 512 条（`MAX_ENTRIES`）。超限时只淘汰 `lastAt` 最旧的 `observed` 条目，`allow`/`deny` 永不因容量被淘汰；若 512 条全部为固定条目，新 `observed` 不写入表中，`setEntry` 新增亦返回 `success:false, code:409, saved:false`，不改内存表。计数每 25 次调用或 5 秒批量落盘，条目/状态修改立即落盘。
+- **落盘与载入**：写盘先写同目录 `acl.json.tmp`、`flush` 并 `fsync`，再原子替换（不支持原子移动时回退为替换）；失败时保留旧文件与 `dirty` 供后续重试，并记录 `saveWarning`。载入上限 4096 项 / 4 MiB，先完整解析到临时表再整体替换；超限优先淘汰最旧 `observed`（全固定则丢弃末尾项），记 `loadWarning`；解析失败保留当前内存态并记 `loadWarning`，不因单次读取失败清空已观察数据。
 - **调用方标识**：优先 `X-C11-Client` 请求头（或 `?client=`）；ActiveLink register 从 JSON `appId` 取；没有标识的调用记为 `unknown`。客户端库已自动附带：`BaseClient` 默认 `c11-shared-client`（CarTool 副本为 `com.c11.cartool`）、DvrBase=`com.c11.dvr`、MediaBase/Shell=`com.c11.media`、ActiveLinkClient=注册的 appId。该标识是应用自报，不是强身份认证；未来弹窗/白名单需要更强的调用方身份/签名校验。
 
 ## 2. 数据结构
@@ -34,12 +36,14 @@
 
 | 接口 | 作用 |
 |---|---|
-| `GET /api/acl/status?t=<token>` | 当前模式、策略（default-allow）、总调用/拒绝数、各状态条目统计、maxEntries |
-| `GET /api/acl/list?t=<token>` | 全部观察/允许/拒绝条目及计数、时间、lastTokenOk |
-| `GET/POST /api/acl/set?t=<token>` | 设置条目状态：query `client=&capability=&state=allow|deny|observed`，或 POST JSON `{"client":"...","capability":"...","state":"deny"}` |
-| `GET/POST /api/acl/remove?t=<token>` | 删除条目（query 或 POST JSON client/capability） |
-| `GET/POST /api/acl/mode?t=<token>&value=observe|enforce` | 切换模式（POST `{"mode":"enforce"}`） |
-| `GET /api/acl/clear?t=<token>&observed=1` | 清除全部 observed 条目（保留 allow/deny） |
+| `GET /api/acl/status?t=<token>` | 当前模式、策略（default-allow）、总观察次数/被拒总数、`totalCalls/deniedTotal/observed/allowed/denied`、`maxEntries`、`dirty`；异常时另含 `loadWarning`/`saveWarning`；管理写操作另含 `saved` |
+| `GET /api/acl/list?t=<token>` | 全部观察/允许/拒绝条目及计数、时间、`lastTokenOk`（按 client/capability 排序） |
+| `GET/POST /api/acl/set?t=<token>` | 设置条目状态：query `client=&capability=&state=allow|deny|observed`，或 POST JSON `{"client":"...","capability":"...","state":"deny"}`。成功响应带 `saved`；表满且全为固定条目时新增返回 `code:409`、`maxEntries:512`、`saved:false` |
+| `GET/POST /api/acl/remove?t=<token>` | 删除条目（query 或 POST JSON client/capability），响应带 `saved` |
+| `GET/POST /api/acl/mode?t=<token>&value=observe|enforce` | 切换模式（POST `{"mode":"enforce"}`），响应带 `saved` |
+| `GET /api/acl/clear?t=<token>&observed=1` | 清除全部 observed 条目（保留 allow/deny），响应带 `saved` |
+
+> `saved:false` 表示内存变更已生效但写盘失败（旧文件仍保留，`saveWarning` 可在 `status` 查看），重启后可能丢失；请排查私有目录可写性/空间后再依赖持久化结果。
 
 ### 示例
 ```bash
@@ -83,5 +87,6 @@ curl -s "http://127.0.0.1:8092/api/acl/clear?t=$TOKEN&observed=1"
 ## 6. 实现位置与验证
 - 纯 Java 核心：`apps/C11Privilege/app/src/main/java/com/c11/cartool/acl/AclManager.java`（无 Android 依赖，可离线单测）。
 - 接入：`PrivilegeWebServer` 在 `handle()` 中对所有 `/api/*` 调用调用 `recordAndAllow()`；`/api/acl/*` 路由；`AuthToken.valid()` 用于敏感接口 token 门。
-- 离线单测（AclManagerTest）：默认 observe/default-allow、全量登记、observe 不拦截、enforce 仅拦显式 deny、未知/未列出默认允许、/api/info 与 /api/acl 豁免、显式 allow、文件持久化重载、列表 JSON 全部通过。
-- `C11Privilege`、`C11Dvr`、`C11Media` 离线构建通过，ACL v0 已随 `v0.1.5-exp.6` 发布；待后续上机验证管理接口、401/403、客户端 X-C11-Client 上报与 ACL 持久化。
+- 离线单测：`AclManagerTest`（17 项）覆盖默认 observe/default-allow、全量登记、observe 不拦截、enforce 仅拦显式 deny、未知/未列出默认允许、`/api/info` 与 `/api/acl` 豁免、显式 allow、文件持久化重载、列表 JSON；新增 `AclFixTest`（20 项）覆盖容量上限与全固定 409、只淘汰最旧 observed、载入超限/损坏保留内存态并告警、写失败保留旧文件与 `dirty`/`saveWarning`、原子替换无残留临时文件。
+- 构建：离线 `assembleDebug` 成功（JDK 17 / Gradle 7.6.4）；`exp.6` 已发布构建**不含**上述离线加固。
+- `C11Privilege`、`C11Dvr`、`C11Media` 原有离线构建通过，ACL v0 随 `v0.1.5-exp.6` 发布；修复后的新构建**待后续发布**，管理接口、401/403、客户端 `X-C11-Client` 上报与 ACL 持久化仍待上机逐项验证。

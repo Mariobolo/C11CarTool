@@ -3,6 +3,7 @@ package com.c11.cartool.someip;
 import android.content.Context;
 import android.util.Log;
 
+import com.c11.cartool.LogRedactor;
 import com.c11.cartool.Sh;
 
 import java.util.LinkedHashMap;
@@ -74,9 +75,9 @@ public final class SomeIpDaemon {
         cmd.append("echo $! > ").append(PID_FILE).append("; ");
         cmd.append("sleep 1; cat ").append(PID_FILE);
 
-        Log.i(TAG, "启动常驻: " + cmd);
+        Log.i(TAG, "启动常驻: " + LogRedactor.command(cmd.toString()));
         Sh.Result r = Sh.run(cmd.toString(), 90000);
-        Log.i(TAG, "启动结果 exit=" + r.exit + " out=" + r.out + " err=" + r.err);
+        Log.i(TAG, "启动结果 exit=" + r.exit + " out=" + LogRedactor.text(r.out) + " err=" + LogRedactor.text(r.err));
 
         // 校验是否真的活了
         try { Thread.sleep(2000); } catch (InterruptedException ignored) { }
@@ -95,7 +96,7 @@ public final class SomeIpDaemon {
                 + " ; echo __DAEMON_STOPPED__";
         try {
             Sh.Result r = Sh.run(cmd, 90000);
-            Log.i(TAG, "停止常驻: exit=" + r.exit + " out=" + r.out);
+            Log.i(TAG, "停止常驻: exit=" + r.exit + " out=" + LogRedactor.text(r.out));
         } catch (Throwable t) {
             Log.w(TAG, "停止常驻异常: " + t);
         }

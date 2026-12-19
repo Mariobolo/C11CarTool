@@ -1,7 +1,14 @@
 package com.c11.cartool;
 
+import android.content.Context;
+import android.content.pm.PackageInfo;
+
 /**
- * 应用版本与功能清单常量（唯一版本来源，所有 UI/日志/诊断统一引用）。
+ * 应用版本与功能清单。
+ *
+ * <p>版本常量只是构建期基线与兜底；主界面、日志、崩溃头一律通过
+ * {@link #runtimeVersion(Context)} / {@link #runtimeVersionCode(Context)}
+ * 读取系统已安装 APK 的真实版本，不再手写版本号。</p>
  *
  * 命名规范：0.x，测试阶段使用。
  */
@@ -9,11 +16,45 @@ public final class AppInfo {
 
     private AppInfo() {}
 
-    /** 版本号（与 build.gradle versionName 保持一致） */
+    /** 构建期版本基线（仅在读取已安装包失败时兜底） */
     public static final String VERSION = "0.1.5";
 
-    /** 内部版本号（与 build.gradle versionCode 保持一致） */
+    /** 内部版本号构建期基线（兜底） */
     public static final int VERSION_CODE = 6;
+
+    /** 运行时版本名（PackageManager 实测值；读取失败/为空回退 {@link #VERSION}）。 */
+    public static String runtimeVersion(Context ctx) {
+        try {
+            if (ctx != null) {
+                PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+                return pickVersion(pi == null ? null : pi.versionName, VERSION);
+            }
+        } catch (Throwable ignored) { }
+        return VERSION;
+    }
+
+    /** 运行时 versionCode（PackageManager 实测值；读取失败回退 {@link #VERSION_CODE}）。 */
+    public static int runtimeVersionCode(Context ctx) {
+        try {
+            if (ctx != null) {
+                PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+                return pickVersionCode(pi == null ? 0L : pi.getLongVersionCode(), VERSION_CODE);
+            }
+        } catch (Throwable ignored) { }
+        return VERSION_CODE;
+    }
+
+    /** 纯函数：版本名优先取已安装包的值，缺失/空白时回退。 */
+    static String pickVersion(String installed, String fallback) {
+        if (installed == null) return fallback;
+        String v = installed.trim();
+        return v.isEmpty() ? fallback : v;
+    }
+
+    /** 纯函数：versionCode 为正数才采用，否则回退。 */
+    static int pickVersionCode(long installed, int fallback) {
+        return installed > 0L ? (int) installed : fallback;
+    }
 
     /** 应用显示名 */
     public static final String APP_NAME = "C11 车控";

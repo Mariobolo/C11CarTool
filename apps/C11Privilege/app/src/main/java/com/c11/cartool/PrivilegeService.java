@@ -69,7 +69,7 @@ public final class PrivilegeService extends Service {
                 }
                 try {
                     String token = AuthToken.init(app);
-                    Log.i(TAG, "鉴权 token 就绪 (" + token.substring(0, Math.min(8, token.length())) + "...)");
+                    Log.i(TAG, "鉴权 token 就绪 (" + LogRedactor.length("token", token) + ")");
                 } catch (Throwable t) {
                     Log.e(TAG, "AuthToken.init 失败: " + t);
                 }
