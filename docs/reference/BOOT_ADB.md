@@ -1,6 +1,6 @@
 # 开机快速 ADB（第一版，2026-12-19，随 v0.1.6-exp.8 实验版发布）
 
-> 状态：虚拟时钟 JVM 单测 52/0 + 离线构建通过；**已做部分实车验证（2026-12-19，测试车）**：手动 `force=1` 快速路径全通（DF→close/open logcat→syncLog→root `uid=0/leapmotor`→adbd 可连，8.803s）；真实重启后 `BootAdbReceiver` 实收 `BOOT_COMPLETED`、拉起前台服务、worker 落盘 `already_enabled`。**开机从 wifiadb=0 自动置 1 的冷启动、setprop 0→1 跃迁尚未隔离验证**；`exp.7` 及更早不含本功能。实车测试先安装的是未升版本的 code6 测试构建，发布包 0.1.6/code7 为版本元数据递增后的构建、未再装车复测（详见 §4.1/§4.2）。
+> 状态：exp.8 发布版虚拟时钟 JVM 单测 52/0；**main 追加未发布 F1 修复（`finish()` 不再重采样 `isAdbdListening`，B12 回归）后 55/0**（该修复未进 exp.8 发布包、未上车）；离线构建通过；**已做部分实车验证（2026-12-19，测试车）**：手动 `force=1` 快速路径全通（DF→close/open logcat→syncLog→root `uid=0/leapmotor`→adbd 可连，8.803s）；真实重启后 `BootAdbReceiver` 实收 `BOOT_COMPLETED`、拉起前台服务、worker 落盘 `already_enabled`。**开机从 wifiadb=0 自动置 1 的冷启动、setprop 0→1 跃迁尚未隔离验证**；`exp.7` 及更早不含本功能。实车测试先安装的是未升版本的 code6 测试构建，发布包 0.1.6/code7 为版本元数据递增后的构建、未再装车复测（详见 §4.1/§4.2）。
 > 目标：车友反馈「底座开机 ADB 没生效」的修复第一版——利用底座内已有的 DF 快速提权原语（`assets/dfx` / `DfExecutor`）与厂商 `system_sdk_service`，开机后**就绪即执行**，把 `persist.sys.leap.wifiadb` 置 1 让 adbd 5555 起来；不再用旧一次性 `BootOnceReceiver` 的 90 秒延时，也不走通用慢 `PumpChannel` 的 1.8s+9s 固定 sleep。不触碰车锁、哨兵、车控或 `Settings.Global`。
 
 ## 1. 为什么之前没生效（代码事实）
@@ -56,7 +56,7 @@ GET /api/boot-adb?t=<...>&op=run                  # 立即同步执行一次快�
 
 ## 4. 离线验证（本机 JDK 17 / 虚拟时钟；无 Android 真机/车机）
 
-- `BootAdbManagerTest`（`%TEMP%\c11_linkopt\tests\BootAdbManagerTest.java`，52 项断言、0 失败）：
+- `BootAdbManagerTest`（`%TEMP%\c11_linkopt\tests\BootAdbManagerTest.java`；exp.8 发布版 52 项；main 追加 B12 `finish()` 结果一致性回归后 **55 项断言、0 失败**）：
   - B1 冷启动 happy path：storage 200ms、注入 700ms、logcat 就绪 900ms、触发到 wifiadb 800ms、adbd 300ms → `status=enabled`、`wifiadb=1`、`listening=true`、1 次注入/1 次触发、虚拟 `elapsedMs=2900`，远低于 90s/20s；
   - B2 旧 logcat 在跑：先 close 并轮询停止（200ms）再 open（400ms）→ 无固定 sleep；`elapsedMs=1500`；
   - B3 已为 `wifiadb=1`：零注入/零触发/零 open，只确认 adbd 200ms；
@@ -65,7 +65,7 @@ GET /api/boot-adb?t=<...>&op=run                  # 立即同步执行一次快�
   - B6 DF 注入失败：2 次注入尝试后退出，不 open/不触发；B7 disabled 零动作；B8 存储未就绪：等到配置上限才退出（默认 `storageWaitMs=5000`，虚拟时钟测试用 500ms 验证轮询行为）；B9 wifiadb=1 但 adbd 始终不可连 → 如实失败；B10 dfx 输出解析：`exit=2` + `C11 no-KO: hook armed` / `patched` 判成功（含 DfExecutor 把换行转成 ` | ` 的真实扁平形态）；`exit=3`/`patch: ERROR`/`exit=134`/`TLS underaligned`/`exit=-1`/无 hook 标记的 `exit=2` usage 错误均判失败，`exit=0` 但含 `patch: ERROR` 也判失败。
 - 离线构建：Gradle 7.6.4 `--offline --no-daemon -p apps\C11Privilege assembleDebug` → `BUILD SUCCESSFUL in 34s`（4 executed、25 up-to-date），日志 `%TEMP%\c11_linkopt\logs\assemble_bootadb_force2.log`。
 - 合并后 APK 检查（`aapt2 dump xmltree`）：Manifest 仅注册 `com.c11.cartool.BootAdbReceiver` + `BOOT_COMPLETED`，无 `BootOnceReceiver`/`LOCKED_BOOT_COMPLETED`；dex 内含 `BootAdbReceiver`、`BootAdbRuntime`、`BootAdbManager` 及字符串 `setprop persist.sys.leap.wifiadb 1`。
-- 工作树未发布 APK（含 12-19 晚多应用分发增强 + 本开机 ADB 第一版）：**2,795,162 B**，mtime `2026-12-19 19:03:33`，SHA-256 `7b67e2854453c7d2f73d7579ea496c3b3e43fbb06b525924c6b66b8267676173`；`apksigner verify` v2 通过，证书仍 `967db0db…ca8b`。已发布 exp.7 包（2,776,326 B `0512e90a…1be7`）未动。
+- **exp.8 发布前 code6 测试构建（仅用于实车测试，不是发布资产；后已被 exp.8 code7 覆盖为发布）**：**2,795,162 B**，mtime `2026-12-19 19:03:33`，SHA-256 `7b67e2854453c7d2f73d7579ea496c3b3e43fbb06b525924c6b66b8267676173`；`apksigner verify` v2 通过，证书仍 `967db0db…ca8b`。exp.8 正式发布包为 **2,595,914 B**、SHA-256 `8b901f487f4284d1c5712d85cd1fea30dca1723aa075c55a37dde48f2a97ebe5`（versionCode 7/0.1.6；发布包/Release 已双平台发布，未再装车复测）；exp.7 包（2,776,326 B `0512e90a…1be7`）保留未动。
 
 ### 4.1 2026-12-19 实车只读核对（哨兵/路边状态，仅只读；未安装/未注入/未重启/未写属性）
 
@@ -81,7 +81,7 @@ GET /api/boot-adb?t=<...>&op=run                  # 立即同步执行一次快�
 
 ### 4.2 2026-12-19 19:00–19:08 实车上机测试（用户授权：除不动车锁/车门锁/后备箱锁外可测试；已执行并结束）
 
-> 测试包：工作树未发布构建 **2,795,162 B**、mtime `2026-12-19 19:03:33`、SHA-256 `7b67e2854453c7d2f73d7579ea496c3b3e43fbb06b525924c6b66b8267676173`（仍 versionCode 6/0.1.5，同 debug 签名；`adb install -r` 覆盖 exp.6，原数据保留，旧 exp.6 APK 留在本机可回滚）。2026-12-19 19:04 实测后**测试包仍安装在车机上**，底座前台服务在运行；未发布、未提交。
+> 测试包：exp.8 发布前的 code6 测试构建（不是发布资产） **2,795,162 B**、mtime `2026-12-19 19:03:33`、SHA-256 `7b67e2854453c7d2f73d7579ea496c3b3e43fbb06b525924c6b66b8267676173`（仍 versionCode 6/0.1.5，同 debug 签名；`adb install -r` 覆盖 exp.6，原数据保留，旧 exp.6 APK 留在本机可回滚）。2026-12-19 19:04 实测后**测试包仍安装在车机上**，底座前台服务在运行；未发布、未提交。
 
 **与内置 `dfx_pump2` 有关的实测纠偏（重要）**：
 - 首次 `force=1` 失败：日志 `DF inject ... transformOk=true native=true err=null out=exit=2 out= err=`，即实车内置 `assets/dfx`（`dfx_pump2`，`7f8bd4d6…`）成功装载 hook 时 **exit=2 且 stdout 为空**（前一日 12-18 多轮 pump 日志同样 `dfx exit=2、out 空`，但之后 pump 命令成功）。旧通用 pump 从不检查该退出码。最初仅接受带 `hook armed/patched` 文本的 exit=2 会误判失败；已按实车行为修正 `dfxOutputIndicatesSuccess()`：**exit=0 或 exit=2（无 fatal 标记）均成功**，当前维护源码重编版打印标记的 exit=2 同样接受。`BootAdbManagerTest` 补 B10/B11 后 **52 项断言、0 失败**。
@@ -97,7 +97,7 @@ GET /api/boot-adb?t=<...>&op=run                  # 立即同步执行一次快�
 **开机路径接线 + 真实重启**：
 - 先以 `run-as com.c11.privilege am start-foreground-service --user 0 -n …PrivilegeService -a com.c11.privilege.action.BOOT_ADB` 模拟动作：日志 `[PrivilegeSvc] 收到开机快速 ADB 动作` → `[C11BootAdb] result success=true status=already_enabled wifiadb=1 adbd=running listening=true … elapsed=5ms`，状态 `runs=2`。
 - 之后执行一次 `adb reboot`（Android 客户机；只读核对锁状态前后不变）：约 51s 后远程 ADB 重新在线，`sys.boot_completed=1`；车机软件日志记录 `19:06:45.019 [C11BootAdbRx] 收到 BOOT_COMPLETED，拉起前台底座并排队开机快速 ADB` → `19:06:45.042 [PrivilegeSvc] 收到开机快速 ADB 动作，启动后台工作线程` → `19:06:45.074 [C11BootAdb] result success=true status=already_enabled … elapsed=4ms` → `19:06:45.137 [PrivWeb] 权限底座 HTTP 已启动，端口 8092`；`dumpsys activity services` 显示 `PrivilegeService` 为前台且 intent 带 `ACTION_BOOT_ADB`；`wifiadb=1`、`adbd running`、`leap_logcat running`。
-- **但注意**：本次重启后 `persist.sys.leap.wifiadb` 在 BOOT_COMPLETED 时已经是 1（可能该车当前固件不会在开机清零，或另有组件在 worker 之前置 1），所以开机 worker 走的是 `already_enabled` 短路，**开机自动从 0→1 的完整冷启动路径尚未在实车隔离验证**；本次已证实的是：① 手动 force 路径 DF→root→触发完全成功；② 新 `BootAdbReceiver` 在真实开机广播下确实收到、拉起了前台底座、执行了 worker 并记录了结果；③ 重启后底座服务运行、lock/gear/acc 只读值未变。待后续安全窗口用可控方式（如先清零属性并预先准备恢复手段）单独验证自动 0→1。
+- **但注意**：本次重启后 `persist.sys.leap.wifiadb` 在 BOOT_COMPLETED 时已经是 1（用户说明其侧另有自动脚本负责开 ADB；因此该次重启后 ADB 可用来自用户侧脚本，不能归因于 BootAdb），所以开机 worker 走的是 `already_enabled` 短路，**开机自动从 0→1 的完整冷启动路径尚未在实车隔离验证**；本次已证实的是：① 手动 force 路径 DF→root→触发完全成功；② 新 `BootAdbReceiver` 在真实开机广播下确实收到、拉起了前台底座、执行了 worker 并记录了结果；③ 重启后底座服务运行、lock/gear/acc 只读值未变。待后续安全窗口用可控方式（如先清零属性并预先准备恢复手段）单独验证自动 0→1。
 
 **状态/清理**：测试前后只读 `strCarVehicleLock=1`、`gear_level=2`、`camera_acc_sts=0` 一致，未发送任何锁/车门/后备箱/哨兵/车控/`Settings.Global` 写/广播/`/api/grant`/`/api/car/control`；测试结束移除端口转发并 `adb disconnect`；测试包与旧 exp.6 备份（`%TEMP%\c11_car_ro\installed_base.apk`）并存，回滚可由负责人决定。ACL 只读基线（observe，仅 observed 记录）与模块版本（dvr/media dev、CarTool 未装）另见工作记忆。
 
@@ -114,4 +114,4 @@ GET /api/boot-adb?t=<...>&op=run                  # 立即同步执行一次快�
 
 - 源码：`apps/C11Privilege/app/src/main/java/com/c11/cartool/BootAdbManager.java`、`BootAdbRuntime.java`、`BootAdbReceiver.java`、`PrivilegeService.java`、`ExecChannels.java`、`PrivilegeWebServer.java`、`AndroidManifest.xml`。
 - 测试与日志：`%TEMP%\c11_linkopt\tests\BootAdbManagerTest.java`、`%TEMP%\c11_linkopt\logs\final_BootAdbManagerTest.txt`、`assemble_bootadb_force2.log`、`audit_*.txt`（分发增强回归）。
-- 工作树未发布 APK：`apps\C11Privilege\app\build\outputs\apk\debug\app-debug.apk`（2,795,162 B，`7b67e285…6173`）。
+- APK：exp.8 发布资产 `C11Privilege-v0.1.6-exp.8.apk` 2,595,914 B、`8b901f48…ebe5`（在 KB 发布包目录/双平台 Release；车上仍为 code6 测试构建）；**当前 main 未发布 dev APK**（含 F1 `finish()` 修复 + 文档同步，versionCode 仍 7，未发布未上车）：`apps\C11Privilege\app\build\outputs\apk\debug\app-debug.apk` 2,821,490 B、mtime 2026-12-19 20:43:09、SHA-256 `27ca76b444623b3b72334f8813a3a1aac8f09ce21827eee89845b27870f88386`；不要把 dev APK 当 exp.8 发布资产。

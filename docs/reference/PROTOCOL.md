@@ -1,10 +1,10 @@
 # C11Suite 接口协议规范
 
-> 版本 v1.4 · 2026-12-18（v1.0 初版 2026-12-11）
+> 版本 v1.6 · 2026-12-19（v1.0 初版 2026-12-11）
 > **本文定义所有接口的格式、鉴权、错误码。加/改 API 必读。**
 > 2026-12-18 更新：v1.4 增补固定车控 `/api/car/catalog|control`（§3.17；已上机受控验证，随 exp.6 发布）；v1.3 为 `/api/grant` 离线重写（[GRANT.md](GRANT.md)）；v1.2 补全路由、token 收口与 ActiveLink v1；v1.1 补 12-16 实测与熔断/自启状态。
-> 2026-12-19 工作树（未提交/未发布/未上机）：§3.16 ActiveLink 多应用分发增强（共享事件帧、遥测模板、`lastSeq` 短窗重放、`hello.signals`、`overflow`/`replay_gap`、默认 64 会话/256 队列）；§3.8 `/api/state` 回退采样单飞合并；详见 [ACTIVELINK_V1.md](ACTIVELINK_V1.md) §4.4/§8.1。已发布 exp.7 不含本次增强。
-> 2026-12-19 工作树续增：§3.18 `/api/boot-adb` 开机快速 ADB 第一版（复用内置 dfx/DF 快速原语与厂商 `system_sdk_service`，就绪轮询、不走慢 pump 的 1.8s+9s 固定 sleep、不沿用 90s 一次性延时；默认启用，详见 [BOOT_ADB.md](BOOT_ADB.md)；离线验证未上机）。
+> 2026-12-19（已随 v0.1.6-exp.8 发布）：§3.16 ActiveLink 多应用分发增强（共享事件帧、遥测模板、`lastSeq` 短窗重放、`hello.signals`、`overflow`/`replay_gap`、默认 64 会话/256 队列）；§3.8 `/api/state` 回退采样单飞合并；详见 [ACTIVELINK_V1.md](ACTIVELINK_V1.md) §4.4/§8.1。exp.7 及更早不含本次增强。
+> 2026-12-19（已随 v0.1.6-exp.8 发布；部分实车验证）：§3.18 `/api/boot-adb` 开机快速 ADB 第一版（复用内置 dfx/DF 快速原语与厂商 `system_sdk_service`，就绪轮询、不走慢 pump 的 1.8s+9s 固定 sleep、不沿用 90s 一次性延时；默认启用、`op=disable` 持久关；详见 [BOOT_ADB.md](BOOT_ADB.md)）。手动 `force=1` 实车成功 8.803s；真实重启 receiver/worker 实跑；**开机自动 wifiadb 0→1 冷启动未隔离验证**（测试车重启后 ADB 来自车主侧自动脚本）。
 
 ---
 
@@ -532,5 +532,5 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 | 2026-12-18 | v1.3 | §3.13 `/api/grant` 离线重写为“真实已连接 ADB + 回读校验”（新增 [GRANT.md](GRANT.md)：code 1104 不回退本地 shell、三项 verified 口径、channel 如实回报；单测 156 项通过，上机/发布待验）；§3.14 同步说明 |
 | 2026-12-18 | v1.4 | §3.17 新增 `/api/car/catalog\|control` 固定车控（6 条：4 条舒适项按契约单键写入、2 条受限仅登记 1203；仅 `Settings.Global`、0/250/500ms 严格回读、结构化审计、业务码 1200–1208/1299；新增 [CAR_CONTROL.md](CAR_CONTROL.md)）；§2.1 明确 `/api/car/*` 全强制 token；纯 JVM 自测 3201 项通过；车机实测鉴权/目录/错误码/无权限 1204/临时授权后 4 条幂等写入回读一致并复原；随 `v0.1.5-exp.6` 发布；仍 `legacy-source` 未标定，CarTool 仍只读未接入 |
 | 2026-12-18 | v1.4（源码加固，未发新版） | §3.13 补 `/api/grant` 回读完整性：逐项 `readbackComplete`，仅完整回读才可 `verified:true`（超时/读流异常/shell null 或异常均不判成功）；`handleGrant` 审计改白名单摘要并脱敏。ACL 与日志脱敏见 [ACL.md](ACL.md)、[GRANT.md](GRANT.md) 与 `docs/C11Privilege.md` §3.2。**上述修复未发布，`exp.6` 不含** |
-| 2026-12-19 | v1.5（工作树增强，未提交/未发布/未上机） | §3.16 ActiveLink 多应用分发：订阅计划预编译、事件共享帧、遥测模板缓存、`lastSeq`/`Last-Event-ID` 128 条事件短窗重放、`epoch`/`hello.signals`/`overflow`/`replay_gap`、SSE `id:`、默认 64 会话/256 队列；§3.8 `/api/state` 回退采样单飞合并。旧 `c11-link/1` 客户端不传游标时行为不变；exp.7 及更早不含本次增强 |
-| 2026-12-19 | v1.6（工作树续增，未提交/未发布/未上机） | 新增 §3.18 `/api/boot-adb`（status/enable/disable/run，强制 token）；`BootAdbReceiver` 每次 `BOOT_COMPLETED` 拉起前台底座并执行 `BootAdbManager` 快速路径，取代一次性 `BootOnceReceiver`；`BootAdbManagerTest` 52/0、离线构建成功；详见 [BOOT_ADB.md](BOOT_ADB.md)。exp.7 及更早不含此功能 |
+| 2026-12-19 | v1.5（随 v0.1.6-exp.8 发布） | §3.16 ActiveLink 多应用分发：订阅计划预编译、事件共享帧、遥测模板缓存、`lastSeq`/`Last-Event-ID` 128 条事件短窗重放、`epoch`/`hello.signals`/`overflow`/`replay_gap`、SSE `id:`、默认 64 会话/256 队列；§3.8 `/api/state` 回退采样单飞合并。旧 `c11-link/1` 客户端不传游标时行为不变；exp.7 及更早不含本次增强 |
+| 2026-12-19 | v1.6（随 v0.1.6-exp.8 发布；部分实车验证） | 新增 §3.18 `/api/boot-adb`（status/enable/disable/run[&force=1]，强制 token；`force=1` 为诊断模式）；`BootAdbReceiver` 每次 `BOOT_COMPLETED` 拉起前台底座并执行 `BootAdbManager` 快速路径，取代一次性 `BootOnceReceiver`；实测内置 dfx 成功为 exit=2 且 stdout 空；手动 force 路径实车成功 8.803s；真实重启 receiver/worker 实跑但 0→1 自动冷启未隔离验证；`BootAdbManagerTest` exp.8 发布版 52/0，main 追加未发布 `finish()` 修复后 55/0；详见 [BOOT_ADB.md](BOOT_ADB.md)。exp.7 及更早不含此功能 |

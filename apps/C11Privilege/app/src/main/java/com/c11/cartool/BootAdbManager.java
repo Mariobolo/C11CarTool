@@ -294,7 +294,6 @@ public final class BootAdbManager {
         r.elapsedMs = Math.max(0L, d.elapsedRealtime() - start);
         if (r.wifiAdb == null || r.wifiAdb.isEmpty()) r.wifiAdb = safe(d.readWifiAdb());
         if (r.adbdState == null || r.adbdState.isEmpty()) r.adbdState = safe(d.readAdbdState());
-        if (!r.listening) r.listening = d.isAdbdListening();
         if (r.status == null || r.status.isEmpty()) r.status = r.success ? "enabled" : "failed";
         d.log("result success=" + r.success + " status=" + r.status + " wifiadb=" + r.wifiAdb
                 + " adbd=" + r.adbdState + " listening=" + r.listening
