@@ -151,7 +151,15 @@ public final class Sh {
             while (keepAliveRunning) {
                 try { Thread.sleep(KEEPALIVE_INTERVAL_MS); } catch (InterruptedException e) { break; }
                 synchronized (adbLock) {
-                    if (adbClient == null) { failStreak = 0; continue; }
+                    if (adbClient == null) {
+                        // [2026-12-20 N-15] 初始连接失败曾把 adbClient 置 null 导致心跳直接 continue、无自动重连；
+                        // 非未授权失败时重建对象进入下面的重连逻辑；未授权仍暂停避免弹窗风暴。
+                        if (lastAuthFailed) { failStreak = 0; adbUid = -1; notifyStateChanged(); continue; }
+                        adbClient = new AdbClient(adbHost, adbPort);
+                        if (appContext != null && adbClient.initKeys(appContext)) {
+                            lastKeyFingerprint = adbClient.keyFingerprint();
+                        }
+                    }
                     if (!adbClient.isConnected()) {
                         /*
                          * [v0.3.44 ★弹窗风暴根治] 未授权时【绝不】自动重连！
@@ -328,6 +336,10 @@ public final class Sh {
             if (adbClient != null && adbClient.isConnected()) {
                 Logger.info(TAG, "ADB 已连接，无需重复连接");
                 return true;
+            }
+            // [2026-12-20 N-11] 覆盖旧连接前先关闭旧 socket/流，避免重复 connect 泄漏 FD/流。
+            if (adbClient != null) {
+                try { adbClient.close(); } catch (Exception ignored) { }
             }
             adbClient = new AdbClient(host, port);
             if (appContext == null || !adbClient.initKeys(appContext)) {

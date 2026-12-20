@@ -48,7 +48,25 @@ public class AuditRegressionTest {
         check(ev != null && ev.contains("signal.turn") && ev.contains("left"), "R2 old subscription plan still active after failed renew: " + ev);
         h3.detach();
 
-        System.out.println("CHECKS=" + (8 - fails) + " FAILURES=" + fails);
+        // R3: shutdown() 后同进程重新 register 必须复活调度器，租约能正常过期关流（N-03）。
+        ActiveLinkManager m3 = new ActiveLinkManager(450, 100, 100, 50, 4, 32);
+        m3.shutdown();
+        Map<String, Object> r3 = obj(m3.register("{\"appId\":\"app.revive\",\"subscriptions\":[]}", "t"));
+        check(Boolean.TRUE.equals(r3.get("success")), "R3 register after shutdown revives manager");
+        String cid3 = (String) r3.get("clientId"), st3 = (String) r3.get("sessionToken");
+        ActiveLinkManager.StreamHandle h4 = m3.attachStream(cid3, st3);
+        check(h4 != null && waitType(h4, "hello", 500) != null, "R3 post-shutdown stream gets hello");
+        boolean closed = false;
+        long closeEnd = System.currentTimeMillis() + 2000;
+        while (System.currentTimeMillis() < closeEnd) {
+            String m = h4.poll(100);
+            if (ActiveLinkManager.CLOSE_SENTINEL.equals(m)) { closed = true; break; }
+        }
+        check(closed, "R3 shutdown->register->lease scheduler expires stream (scheduler revived)");
+        check(obj(m3.statusJson()).get("clients") instanceof Number && ((Number) obj(m3.statusJson()).get("clients")).intValue() == 0, "R3 expired session cleaned after revived timer");
+        m3.shutdown();
+
+        System.out.println("CHECKS=" + (12 - fails) + " FAILURES=" + fails);
         System.out.println(fails == 0 ? "ALL AUDIT REGRESSION TESTS PASSED" : "AUDIT REGRESSION FAILED");
         if (fails != 0) System.exit(1);
     }
