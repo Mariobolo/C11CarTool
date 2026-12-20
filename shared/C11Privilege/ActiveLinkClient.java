@@ -250,8 +250,9 @@ public final class ActiveLinkClient {
                                         serverEpoch = ep;
                                     }
                                 }
-                            } else {
-                                // 数据/租约帧的 seq 作为续传游标；hello/overflow/replay_gap 等控制帧不进游标。
+                            } else if ("event".equals(type)) {
+                                // 只有可重放的离散 event 才推进续传游标；telemetry/invoke/lease/控制帧不推进，
+                                // 否则后续帧的 seq 会越过 handler 失败或 overflow 丢失的事件导致其永不重放。
                                 seq = getLong(json, "seq", -1L);
                             }
                             if ("lease_expiring".equals(type)) forceRenew = true;

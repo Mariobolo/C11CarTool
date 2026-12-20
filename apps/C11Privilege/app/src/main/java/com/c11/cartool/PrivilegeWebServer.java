@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -69,8 +70,11 @@ public final class PrivilegeWebServer {
         // 8092 被占用时小幅递增（但优先用规划端口）
         for (int i = 0; i < 8; i++) {
             try {
-                ss = new ServerSocket(PORT + i);
-                Logger.ok(TAG, "权限底座 HTTP 已启动，端口 " + (PORT + i));
+                // 仅绑定本机回环：/api/info 开放返回当日 token，且 /api/exec、/api/boot-adb、
+                // /api/grant、/api/car/* 权力极大；绝不能监听 WiFi/热点等外部网卡。
+                // 外部 PC 通过 adb forward 访问时仍可从 adbd 本机连接 127.0.0.1:<port>。
+                ss = new ServerSocket(PORT + i, 50, InetAddress.getByName("127.0.0.1"));
+                Logger.ok(TAG, "权限底座 HTTP 已启动，127.0.0.1:" + (PORT + i));
                 break;
             } catch (Exception e) {
                 last = e;
@@ -268,8 +272,9 @@ public final class PrivilegeWebServer {
     /**
      * [v0.7.0 P2-1] 鉴权校验。
      *
-     * <p>token 由 {@link AuthToken} 管理：每次启动随机生成，写入私有文件。
-     * 内部应用读文件获取；debug 版仍接受 {@code c11debug} 便于调试。</p>
+     * <p>token 由 {@link AuthToken} 管理：按日期确定性派生（非随机）的每日 token，写入私有文件；
+     * 开放的 /api/info 会返回当日 token 供本机客户端引导，因此 token 不构成对同机 App 的强访问控制（后续需 UDS/调用方身份校验）。
+     * 仅接受当前每日 token；旧硬编码 {@code c11debug} 不是有效 token。</p>
      */
     /** 提取接口名（供审计） */
     private static String apiOf(String path) {
@@ -585,15 +590,9 @@ public final class PrivilegeWebServer {
         String sessionToken = param(req.path, "sessionToken");
         // 可选续传游标：?lastSeq=<n>（ActiveLinkClient 用）或标准 SSE Last-Event-ID 头（浏览器 EventSource 等）。
         // 都未提供时不重放，保持旧客户端行为。非法/负数忽略。
-        Long resumeAfter = null;
-        String resumeRaw = param(req.path, "lastSeq");
-        if (resumeRaw == null || resumeRaw.isEmpty()) resumeRaw = req.header("last-event-id");
-        if (resumeRaw != null && !resumeRaw.isEmpty()) {
-            try {
-                long v = Long.parseLong(resumeRaw.trim());
-                if (v >= 0L) resumeAfter = Long.valueOf(v);
-            } catch (Throwable ignored) { }
-        }
+        Long resumeAfter = parseCursor(param(req.path, "lastSeq"));
+        // 仅当 lastSeq 缺失/非法/负数时才回退 Last-Event-ID（合法 lastSeq 优先）。
+        if (resumeAfter == null) resumeAfter = parseCursor(req.header("last-event-id"));
         ActiveLinkManager.StreamHandle handle = ActiveLinkManager.getInstance()
                 .attachStream(clientId, sessionToken, resumeAfter);
         if (handle == null) {
@@ -645,8 +644,22 @@ public final class PrivilegeWebServer {
         out.flush();
     }
 
-    /** 提取帧顶层 seq 作为 SSE id；没有 seq 的控制帧（overflow/replay_gap）返回 null。 */
+    /** 解析续传游标：只接受非负十进制整数；缺失/非法/负数返回 null（调用方再回退 Last-Event-ID）。 */
+    private static Long parseCursor(String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        try {
+            long v = Long.parseLong(raw.trim());
+            if (v >= 0L) return Long.valueOf(v);
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    /**
+     * 提取 SSE id：仅对可重放的 event 帧输出顶层 seq；telemetry/invoke/hello/租约/控制帧不输出 id，
+     * 避免浏览器 EventSource 的 Last-Event-ID 被非重放帧推进导致事件游标越过丢失事件。
+     */
     private static String sseIdOf(String msg) {
+        if (!msg.contains("\"type\":\"event\"")) return null;
         int i = msg.indexOf("\"seq\":");
         if (i < 0) return null;
         int p = i + 6;

@@ -29,7 +29,7 @@ C11Media 是套件里负责方向盘按键接管、媒体播放/信息展示与�
 - **方控接管**：`BridgeService`、`WheelBinding`、`WheelControlActivity`、`MainActivity`；媒体键映射与动作（播放/暂停/切歌/启动播放器等），并保留原版接口/兼容命名。
 - **通知监听与媒体信息**：`NLService`（NotificationListenerService）读取当前媒体 TITLE/封面/播放器；`MediaOverlay`（悬浮窗）展示媒体/歌词信息。
 - **播放器管理**：`PlayerList`、`PlayerStarter`、`AudioInfo`、`Prefs` 等。
-- **底座执行通道**：`Shell.java` 走底座 HTTP `/api/exec`（原 Shizuku 替换为自研通道；旧代码中仍有 `c11debug` token 常量，待统一到当前 token/白名单方案）。
+- **底座执行通道**：`Shell.java` 走底座 HTTP `/api/exec`（原 Shizuku 替换为自研通道）。**注意**：底座端仅接受当前每日 token（来自 `/api/info` 的 `auth.token` 或 `C11Privilege/files/priv.token`），历史 `c11debug` 常量已不被接受；旧客户端若仍硬编码 `c11debug` 需改用 `BaseClient` 每日 token 读取/刷新逻辑（见 `docs/reference/PROTOCOL.md` §2.1）。
 - **厂商回调封装**：`systemsdk/` 下 `ISystemSDK`、`ICarStatusCallback`、`OnCarStatusCallback` 等接口封装。
 - **辅助**：`BootGuard`/`BootReceiver`、UI/资源文件等。
 

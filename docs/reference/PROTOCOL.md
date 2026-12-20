@@ -64,7 +64,7 @@
 - ✅ 敏感/写入/执行接口缺少或传入错误 token → HTTP 401 `{success:false,code:401,error:"invalid token..."}`，写审计日志；
 - ✅ 只读接口 token 仍可选/记录审计；`/api/info` 开放以便调用方获取今日 token（因此 token 目前只是统一入口凭证，不是强隔离；后续白名单/调用方校验再加强）；
 - ✅ 审计日志记录每次调用的接口/耗时/结果/token 情况；
-- ⚠️ 历史 `c11debug` 兼容 token 不再被严格校验通过；旧客户端请使用更新后的 BaseClient 或自行从 `/api/info` 取 `auth.token`。
+- ⚠️ 历史硬编码 `c11debug` 不是有效 token（`AuthToken.valid()` 只接受当前每日 token，debug 版同样不接受）；旧客户端请使用更新后的 BaseClient 或自行从 `/api/info` 取 `auth.token`。`/api/info` 本身开放并返回当日 token（供本机客户端引导），因此 token 不是对同机 App 的强隔离；白名单/调用方身份校验是后续工作。
 
 ### 2.2 当前边界说明（历史开放模式 + 2026-12-18 token 收口）
 
@@ -462,20 +462,20 @@ GET /api/adb-tn?op=connect|disconnect|exec&...
 
 ```bash
 # 1. 检查底座
-curl "http://127.0.0.1:8092/api/info?t=c11debug"
+curl "http://127.0.0.1:8092/api/info"          # 开放接口；返回 auth.token（本机客户端引导用）
 
 # 2. 启动 root 环境
-curl "http://127.0.0.1:8092/api/logserver?t=c11debug&op=open"
+curl "http://127.0.0.1:8092/api/logserver?t=<当前每日token>&op=open"
 
 # 3. 触发 syncLog
-curl "http://127.0.0.1:8092/api/leap-bridge?t=c11debug&sync=system_log_service"
+curl "http://127.0.0.1:8092/api/leap-bridge?t=<当前每日token>&sync=system_log_service"
 
 # 4. 查熔断
-curl "http://127.0.0.1:8092/api/fuse?t=c11debug"
+curl "http://127.0.0.1:8092/api/fuse"          # 只读开放；reset 需 token
 
 # 5. DF（危险，停车操作）
-curl "http://127.0.0.1:8092/api/df-run?t=c11debug&dry=1"   # 先 dry
-curl "http://127.0.0.1:8092/api/df-run?t=c11debug"          # 再实跑
+curl "http://127.0.0.1:8092/api/df-run?t=<当前每日token>&dry=1"   # 先 dry
+curl "http://127.0.0.1:8092/api/df-run?t=<当前每日token>"          # 再实跑
 ```
 
 ### 6.1 固定车控（2026-12-18 已上机受控验证；仅格式示意，勿在行车中执行）

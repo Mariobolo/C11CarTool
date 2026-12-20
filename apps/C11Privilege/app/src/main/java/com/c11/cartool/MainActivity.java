@@ -74,8 +74,8 @@ public final class MainActivity extends Activity {
 
         // ── ★ 鉴权 token ──
         section(root, "鉴权 token");
-        note(root, "每次启动随机生成，写入 App 私有目录。");
-        note(root, "内部应用读 priv.token 获取；debug 版也接受 c11debug。");
+        note(root, "按日期派生（非随机）的每日 token，写入 App 私有目录。");
+        note(root, "内部应用读 priv.token 或开放 /api/info 获取；仅接受当前每日 token（旧 c11debug 已不再接受）。token 仅供本机调用引导，不是强访问控制。");
         tokenView = new TextView(this);
         tokenView.setTextSize(13);
         tokenView.setTextColor(BLUE);

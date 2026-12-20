@@ -90,13 +90,24 @@ public final class SettingsVehicleSource {
 
     private SettingsVehicleSource() { }
 
+    /** 只允许仓库内登记的固定只读键；用于阻断 /api/state?source=settings&what=任意值 的注入与任意键读取。 */
+    public static boolean isAllowedKey(String key) {
+        if (key == null) return false;
+        for (String[] kv : KEYS) {
+            if (kv[0].equals(key)) return true;
+        }
+        return false;
+    }
+
     /**
      * 读单个键。
      *
      * <p>优先用 {@code Settings.Global.getString}（App 内直读，最快）。
-     * 失败时降级到 {@code settings get global <key>}（需要 shell，但无需额外权限）。</p>
+     * 降级到 {@code settings get global <key>} 只允许 {@link #KEYS} 白名单键，
+     * 绝不把外部参数拼接进 shell 命令。</p>
      */
     public static String get(Context ctx, String key) {
+        if (!isAllowedKey(key)) return null;
         // 1. 直读（App 内，可能有 SELinux 阻挡，但 settings 命令更稳）
         try {
             String v = Settings.Global.getString(ctx.getContentResolver(), key);

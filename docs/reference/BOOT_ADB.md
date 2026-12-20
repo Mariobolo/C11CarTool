@@ -32,9 +32,9 @@
 
 1. 读配置：`enabled=false` → 立即返回 disabled，零动作。默认 `DEFAULT_ENABLED=true`（实验版默认开机启用；可持久关闭）。
 2. 若 `persist.sys.leap.wifiadb` 已为 `1` → 不重复注入，只轮询 `127.0.0.1:5555` 是否可连（最多 `adbdWaitMs`），确认 adbd 已监听即返回 `already_enabled`。
-3. 轮询 `/sdcard/.c` 可写并写脚本（最多 `storageWaitMs=5s`，通常立即通过）：`/sdcard/.c/c_bootadb.sh` 内容 `{ setprop persist.sys.leap.wifiadb 1 ; } > /sdcard/.c/bootadb.out 2>&1`；`/sdcard/.c/run` 内容 `. /sdcard/.c/c_bootadb.sh`。每轮注入前重写一次，防被其它写者覆盖。
+3. 轮询 `/sdcard/.c` 可写并写脚本（最多 `storageWaitMs=5s`，通常立即通过）：`/sdcard/.c/c_bootadb.sh` 内容 `{ id ; setprop persist.sys.leap.wifiadb 1 ; } > /sdcard/.c/bootadb.out 2>&1`（`id` 输出用于确认 root/域身份）；`/sdcard/.c/run` 内容 `. /sdcard/.c/c_bootadb.sh`。每轮注入前重写一次，防被其它写者覆盖。
 4. 有界轮次（默认 `maxInjectRounds=2`）：
-   - `DfExecutor.execute(ctx, true)` → native dfx 注入页缓存；判定用 `BootAdbManager.dfxOutputIndicatesSuccess(dfxOut)`：`transformOk && nativePath != null && error == null` 且（`exit=0`，或 **`exit=2` 且输出含 `hook armed` / `C11 no-KO` / `savebuf: hook @` / `patched `**）；出现 `patch: ERROR`/`failed to patch`/`TLS segment underaligned` 一律失败。**注意：当前 C11 no-KO 路径 `exp.c` 装载 hook 成功后返回码是 2，不是 0**（主程序 `rc=2`；旧通用 pump 从不检查该退出码）；失败仅短暂 `retryGapMs=200ms` 后重试，不打开/触发。
+   - `DfExecutor.execute(ctx, true)` → native dfx 注入页缓存；判定用 `BootAdbManager.dfxOutputIndicatesSuccess(dfxOut)`：`transformOk && nativePath != null && error == null` 且 **`exit=0` 或 `exit=2`（排除 `patch: ERROR`/`failed to patch`/`TLS segment underaligned`）**；实车内置 `dfx_pump2` 成功就是 `exit=2` 且 stdout 为空，源码重编版则打印 `savebuf: hook @`/`patched`/`hook armed`。注意当前实现对 exit=0/2 较宽，未区分未知版本/usage 的 exit=2（预审 F7 待收紧）。**注意：当前 C11 no-KO 路径 `exp.c` 装载 hook 成功后返回码是 2，不是 0**（主程序 `rc=2`；旧通用 pump 从不检查该退出码）；失败仅短暂 `retryGapMs=200ms` 后重试，不打开/触发。
    - 若 `init.svc.leap_logcat == running`：`SystemSdkBridge.closeLogServer()`，轮询 `init.svc.leap_logcat` 直到非 running（最多 `stopWaitMs=2s`）；本来没跑则跳过。
    - `SystemSdkBridge.openLogServer()`，轮询 `LeapmotorBridge.serviceExists("system_log_service")` 直到 binder 出现（最多 `serviceReadyWaitMs=9s`；不是固定睡 9 秒）。
    - 每轮最多触发 `triggersPerRound=2` 次 `LeapmotorBridge.callSyncLog("system_log_service")`；每次触发后轮询 `persist.sys.leap.wifiadb == 1`（最多 `triggerWaitMs=7s`，命中立即进入下一步）。
@@ -62,7 +62,7 @@ GET /api/boot-adb?t=<...>&op=run                  # 立即同步执行一次快�
   - B3 已为 `wifiadb=1`：零注入/零触发/零 open，只确认 adbd 200ms；
   - B4 第一次 syncLog 未产生 wifiadb：同轮第二次触发成功（2 triggers / 1 inject / 1 open）；
   - B5 永不成功：2 轮 × 2 触发共 4 次触发、2 次注入后有限退出（1700ms），不无限循环；
-  - B6 DF 注入失败：2 次注入尝试后退出，不 open/不触发；B7 disabled 零动作；B8 存储未就绪：等到配置上限才退出（默认 `storageWaitMs=5000`，虚拟时钟测试用 500ms 验证轮询行为）；B9 wifiadb=1 但 adbd 始终不可连 → 如实失败；B10 dfx 输出解析：`exit=2` + `C11 no-KO: hook armed` / `patched` 判成功（含 DfExecutor 把换行转成 ` | ` 的真实扁平形态）；`exit=3`/`patch: ERROR`/`exit=134`/`TLS underaligned`/`exit=-1`/无 hook 标记的 `exit=2` usage 错误均判失败，`exit=0` 但含 `patch: ERROR` 也判失败。
+  - B6 DF 注入失败：2 次注入尝试后退出，不 open/不触发；B7 disabled 零动作；B8 存储未就绪：等到配置上限才退出（默认 `storageWaitMs=5000`，虚拟时钟测试用 500ms 验证轮询行为）；B9 wifiadb=1 但 adbd 始终不可连 → 如实失败；B10 dfx 输出解析（与当前实现一致）：`exit=0` 或 `exit=2` 且无 fatal 标记即成功，含**裸 `exit=2` + stdout 为空**（内置 dfx_pump2 实车形态）与带 `C11 no-KO: hook armed`/`patched` 标记形态；`exit=1`/`exit=3`/`exit=134`/`exit=-1`、含 `patch: ERROR`/`failed to patch`/`TLS segment underaligned` 均失败。预审 F7：未知版本/usage 的 exit=2 仍可能误判成功，计划收紧。
 - 离线构建：Gradle 7.6.4 `--offline --no-daemon -p apps\C11Privilege assembleDebug` → `BUILD SUCCESSFUL in 34s`（4 executed、25 up-to-date），日志 `%TEMP%\c11_linkopt\logs\assemble_bootadb_force2.log`。
 - 合并后 APK 检查（`aapt2 dump xmltree`）：Manifest 仅注册 `com.c11.cartool.BootAdbReceiver` + `BOOT_COMPLETED`，无 `BootOnceReceiver`/`LOCKED_BOOT_COMPLETED`；dex 内含 `BootAdbReceiver`、`BootAdbRuntime`、`BootAdbManager` 及字符串 `setprop persist.sys.leap.wifiadb 1`。
 - **exp.8 发布前 code6 测试构建（仅用于实车测试，不是发布资产；后已被 exp.8 code7 覆盖为发布）**：**2,795,162 B**，mtime `2026-12-19 19:03:33`，SHA-256 `7b67e2854453c7d2f73d7579ea496c3b3e43fbb06b525924c6b66b8267676173`；`apksigner verify` v2 通过，证书仍 `967db0db…ca8b`。exp.8 正式发布包为 **2,595,914 B**、SHA-256 `8b901f487f4284d1c5712d85cd1fea30dca1723aa075c55a37dde48f2a97ebe5`（versionCode 7/0.1.6；发布包/Release 已双平台发布，未再装车复测）；exp.7 包（2,776,326 B `0512e90a…1be7`）保留未动。

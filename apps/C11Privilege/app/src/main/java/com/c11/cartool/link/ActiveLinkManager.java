@@ -179,18 +179,21 @@ public final class ActiveLinkManager {
                     }
                     return err(404, "session expired or invalid; register without clientId");
                 }
-                // 更新订阅/回调（仅在请求携带时更新）
+                // 更新订阅/回调：先全部解析校验到局部变量，最后一次性提交；失败请求不改任何会话状态。
+                List<Subscription> newSubs = null;
+                SessionPlan newPlan = null;
+                List<CallbackDef> newCbs = null;
                 if (obj.containsKey("subscriptions")) {
                     try {
-                        s.subscriptions = parseSubscriptions(obj.get("subscriptions"));
-                        s.plan = SessionPlan.compile(s.subscriptions);
+                        newSubs = parseSubscriptions(obj.get("subscriptions"));
+                        newPlan = SessionPlan.compile(newSubs);
                     } catch (Throwable t) {
                         return err(400, "invalid subscriptions: " + t.getMessage());
                     }
                 }
                 if (obj.containsKey("callbacks")) {
                     try {
-                        s.callbacks = parseCallbacks(obj.get("callbacks"));
+                        newCbs = parseCallbacks(obj.get("callbacks"));
                     } catch (Throwable t) {
                         return err(400, "invalid callbacks: " + t.getMessage());
                     }
@@ -199,9 +202,12 @@ public final class ActiveLinkManager {
                     String a = str(obj.get("appId")).trim();
                     if (!a.isEmpty() && !a.equals(s.appId)) return err(400, "appId mismatch");
                 }
+                if (newSubs != null) { s.subscriptions = newSubs; s.plan = newPlan; }
+                if (newCbs != null) s.callbacks = newCbs;
                 s.expiresAt = now + ttlMs;
                 s.warnedExpiring = false;
-                s.disconnectedAt = 0L;
+                // 仅“流仍附着”的续租才清断线宽限；无流会话只续租不应把 disconnectedAt 清 0 而无限滞留。
+                if (s.streamAttached) s.disconnectedAt = 0L;
                 return okRegistration(s, token, now);
             }
 
@@ -320,7 +326,21 @@ public final class ActiveLinkManager {
                 String notice = mgr.takeOverflowNoticeLocked(session);
                 if (notice != null) return notice;
             }
-            return session.queue.poll(timeoutMs, TimeUnit.MILLISECONDS);
+            String msg = session.queue.poll(timeoutMs, TimeUnit.MILLISECONDS);
+            if (msg == null) return null;
+            synchronized (mgr.lock) {
+                boolean owner = session.handle == this && !session.closed
+                        && mgr.sessions.get(session.clientId) == session;
+                if (!owner) {
+                    // 旧流已在新 attachStream 时退役：可能被同一个共享队列唤醒并取走新连接的 hello/首帧。
+                    // 若误取了非哨兵帧，归还队首让新连接正确收到；随后返回哨兵让旧线程退出。
+                    if (!CLOSE_SENTINEL.equals(msg)) {
+                        session.queue.offerFirst(msg);
+                    }
+                    return CLOSE_SENTINEL;
+                }
+                return msg;
+            }
         }
         public boolean isClosed() {
             synchronized (mgr.lock) {

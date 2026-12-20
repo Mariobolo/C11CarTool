@@ -6,6 +6,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 录像生命周期服务（[v0.2.0]）—— 底座统一提供，应用只消费。
@@ -69,8 +70,18 @@ public final class RecordService {
 
     public static void setDir(String d) {
         if (d != null && !d.isEmpty()) {
-            dir = d;
-            Log.i(TAG, "录像目录 -> " + dir);
+            try {
+                String c = new File(d).getCanonicalPath();
+                // /api/record 的 dir 是外部输入：仅允许共享存储根下的目录，禁止逃逸到应用私有/系统目录。
+                if (!(c.startsWith("/sdcard/") || c.startsWith("/storage/emulated/0/"))) {
+                    Log.w(TAG, "拒绝设置录像目录（不在共享存储）: " + c);
+                    return;
+                }
+                dir = c;
+                Log.i(TAG, "录像目录 -> " + dir);
+            } catch (Throwable t) {
+                Log.w(TAG, "录像目录非法: " + t);
+            }
         }
     }
 
@@ -123,15 +134,16 @@ public final class RecordService {
      */
     public static boolean markImportant(String clipName, boolean important) {
         try {
-            File f = new File(dir, clipName);
-            if (!f.exists()) return false;
-            File keep = new File(dir, clipName + ".keep");
+            File f = resolveClip(clipName);
+            if (f == null) return false;
+            File keep = new File(f.getParentFile(), f.getName() + ".keep").getCanonicalFile();
+            if (!f.getParentFile().equals(keep.getParentFile())) return false;
             if (important) {
                 if (!keep.exists()) keep.createNewFile();
             } else {
                 if (keep.exists()) keep.delete();
             }
-            Log.i(TAG, (important ? "标记重要: " : "取消标记: ") + clipName);
+            Log.i(TAG, (important ? "标记重要: " : "取消标记: ") + f.getName());
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "标记失败: " + t);
@@ -148,19 +160,40 @@ public final class RecordService {
     /** 删除片段（重要片段默认不删，除非 force）。 */
     public static boolean delete(String clipName, boolean force) {
         try {
-            File f = new File(dir, clipName);
-            if (!f.exists()) return false;
+            File f = resolveClip(clipName);
+            if (f == null) return false;
             if (!force && isImportant(f)) {
-                Log.w(TAG, "拒绝删除重要片段: " + clipName);
+                Log.w(TAG, "拒绝删除重要片段: " + f.getName());
                 return false;
             }
             boolean ok = f.delete();
             // 顺带删标记文件
-            File keep = new File(dir, clipName + ".keep");
-            if (keep.exists()) keep.delete();
+            File keep = new File(f.getParentFile(), f.getName() + ".keep").getCanonicalFile();
+            if (f.getParentFile().equals(keep.getParentFile()) && keep.exists()) keep.delete();
             return ok;
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    /**
+     * 把外部传入的片段名限定为录像目录内已存在的普通 .mp4/.ts 文件：
+     * 拒绝路径分隔符、..、空字节、非白名单后缀，并用 canonical 路径确认父目录就是录像根目录。
+     */
+    private static File resolveClip(String clipName) {
+        try {
+            if (clipName == null || clipName.isEmpty()) return null;
+            if (clipName.indexOf('/') >= 0 || clipName.indexOf('\\') >= 0
+                    || clipName.indexOf('\0') >= 0 || clipName.contains("..")) return null;
+            String lower = clipName.toLowerCase(Locale.US);
+            if (!lower.endsWith(".mp4") && !lower.endsWith(".ts")) return null;
+            File base = new File(dir).getCanonicalFile();
+            File f = new File(base, clipName).getCanonicalFile();
+            if (!base.equals(f.getParentFile())) return null;
+            if (!f.exists() || !f.isFile()) return null;
+            return f;
+        } catch (Throwable t) {
+            return null;
         }
     }
 
