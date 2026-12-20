@@ -56,7 +56,10 @@ public final class AdbClientTananaev {
     }
 
     public boolean isConnected() {
-        return connected && connection != null;
+        // [2026-12-20 N-06/B-F6] 底层读线程退出时 AdbConnection.connected 会清 false；
+        // 不再只信本类缓存的 connected，避免死连接持续报告 connected:true。
+        return connected && connection != null && connection.isConnected()
+                && socket != null && !socket.isClosed();
     }
 
     /**
@@ -126,7 +129,13 @@ public final class AdbClientTananaev {
             connection = AdbConnection.create(socket, crypto);
             // ★ 用带超时和未授权检测的版本（比无参 connect 更明确）
             //    throwOnUnauthorised=true：未授权时抛 AdbAuthenticationFailedException
-            connection.connect(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS, true);
+            boolean ok = connection.connect(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS, true);
+            if (!ok) {
+                // [2026-12-20 N-08] 超时返回 false 时不得置 connected=true。
+                Log.w(TAG, "连接超时（tananaev connect=false）");
+                close();
+                return false;
+            }
 
             connected = true;
             connectedAt = System.currentTimeMillis();
@@ -155,17 +164,26 @@ public final class AdbClientTananaev {
         long start = System.currentTimeMillis();
         AdbStream stream = null;
         try {
-            stream = connection.open("shell:" + cmd);
+            long deadline = start + Math.max(1L, timeoutMs);
+            stream = connection.open("shell:" + cmd, Math.max(1L, deadline - System.currentTimeMillis()));
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[4096];
-            long deadline = System.currentTimeMillis() + timeoutMs;
             String readError = null;
-            while (System.currentTimeMillis() < deadline) {
+            boolean timedOut = false;
+            while (true) {
+                long remain = deadline - System.currentTimeMillis();
+                if (remain <= 0L) { timedOut = true; break; }
                 try {
-                    byte[] chunk = stream.read();
+                    byte[] chunk = stream.read(remain);
                     if (chunk == null) continue;
                     if (chunk.length > 0) bos.write(chunk, 0, chunk.length);
                 } catch (Throwable e) {
+                    // [2026-12-20 N-09] 带剩余超时读：超时单独识别为 TIMEOUT，不再等无限阻塞。
+                    String em = e.getMessage();
+                    if (em != null && em.contains("read timeout")) {
+                        timedOut = true;
+                        break;
+                    }
                     // 对端正常关闭时 read() 抛 "Stream closed" 且 isClosed()==true；其余异常属中断，输出不完整。
                     if (!stream.isClosed()) {
                         readError = String.valueOf(e);
@@ -179,7 +197,7 @@ public final class AdbClientTananaev {
             if (readError != null) {
                 return new Sh.Result(-1, partial, "流异常: " + readError, dur, false, "adb-tn");
             }
-            if (!stream.isClosed()) {
+            if (timedOut || !stream.isClosed()) {
                 // 超时仍未收到对端关闭：输出可能被截断，不能伪装成完整 exit=0。
                 try { stream.close(); } catch (Throwable ignored) { }
                 return new Sh.Result(-1, partial, "TIMEOUT", dur, true, "adb-tn");

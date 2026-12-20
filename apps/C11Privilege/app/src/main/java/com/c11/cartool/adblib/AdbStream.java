@@ -107,6 +107,11 @@ public class AdbStream implements Closeable {
         writeReady.set(true);
     }
 
+    /** 供 AdbConnection.open(timeout) 判断 OKAY 是否已到。 */
+    boolean isWriteReady() {
+        return writeReady.get();
+    }
+
     /**
      * Called by the connection thread to notify that the stream was closed by the peer.
      */
@@ -136,12 +141,27 @@ public class AdbStream implements Closeable {
      * @throws IOException          If the stream fails while waiting
      */
     public byte[] read() throws InterruptedException, IOException {
+        return read(0L);
+    }
+
+    /**
+     * [2026-12-20 N-09] 带超时的读取：timeoutMs>0 时等待最多 timeoutMs 毫秒，
+     * 超时抛 IOException("stream read timeout")，避免无限阻塞在 readQueue.wait()。
+     */
+    public byte[] read(long timeoutMs) throws InterruptedException, IOException {
         byte[] data = null;
 
         synchronized (readQueue) {
             /* Wait for the connection to close or data to be received */
+            long deadlineNanos = timeoutMs > 0L ? System.nanoTime() + timeoutMs * 1_000_000L : 0L;
             while ((data = readQueue.poll()) == null && !isClosed) {
-                readQueue.wait();
+                if (timeoutMs <= 0L) {
+                    readQueue.wait();
+                } else {
+                    long remNanos = deadlineNanos - System.nanoTime();
+                    if (remNanos <= 0L) throw new IOException("stream read timeout");
+                    readQueue.wait(remNanos / 1_000_000L, (int) (remNanos % 1_000_000L));
+                }
             }
 
             if (isClosed) {

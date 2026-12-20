@@ -370,6 +370,9 @@ public final class AdbClient {
                 }
 
                 if (msg.command == A_CNXN) {
+                    // [2026-12-20 N-02] 认证已成功：清除“曾收到 AUTH 请求”标志，
+                    // 否则后续已授权断线会被心跳误判为未授权而永久暂停自动重连（与底座同款修复）。
+                    authRequested = false;
                     connected = true;
                     connectedAt = System.currentTimeMillis();
                     try { socket.setSoTimeout(30000); } catch (Exception ignored) {}

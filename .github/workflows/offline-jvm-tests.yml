@@ -1,0 +1,20 @@
+name: offline-jvm-tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  offline-jvm-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run offline JVM tests (no Android SDK / no car)
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\offline\run.ps1

@@ -234,7 +234,10 @@ public class AdbConnection implements Closeable {
 
                 /* This thread takes care of cleaning up pending streams */
                 synchronized (conn) {
+                    // [2026-12-20 N-06/B-F6] 读线程退出即连接已死：清 connected/connectAttempted，
+                    // 让 isConnected()/waitForConnection 不再把死连接当成可用。
                     cleanupStreams();
+                    conn.connected = false;
                     conn.notifyAll();
                     conn.connectAttempted = false;
                 }
@@ -315,12 +318,18 @@ public class AdbConnection implements Closeable {
      * @throws InterruptedException         If we are unable to wait for the connection to finish
      */
     public AdbStream open(String destination) throws UnsupportedEncodingException, IOException, InterruptedException {
+        return open(destination, 0L);
+    }
+
+    /** [2026-12-20 N-09] 带超时的 open：waitForConnection 与等待 OKAY 都受 timeoutMs 限制。 */
+    public AdbStream open(String destination, long timeoutMs) throws UnsupportedEncodingException, IOException, InterruptedException {
         int localId = ++lastLocalId;
 
         if (!connectAttempted)
             throw new IllegalStateException("connect() must be called first");
 
-        waitForConnection(Long.MAX_VALUE, TimeUnit.MILLISECONDS);
+        boolean connReady = waitForConnection(timeoutMs > 0L ? timeoutMs : Long.MAX_VALUE, TimeUnit.MILLISECONDS);
+        if (!connReady) throw new IOException("connect timeout");
 
         /* Add this stream to this list of half-open streams */
         AdbStream stream = new AdbStream(this, localId);
@@ -334,7 +343,20 @@ public class AdbConnection implements Closeable {
 
         /* Wait for the connection thread to receive the OKAY */
         synchronized (stream) {
-            stream.wait();
+            if (timeoutMs <= 0L) {
+                stream.wait();
+            } else {
+                long deadline = System.currentTimeMillis() + timeoutMs;
+                while (!stream.isWriteReady() && !stream.isClosed()) {
+                    long rem = deadline - System.currentTimeMillis();
+                    if (rem <= 0L) {
+                        openStreams.remove(localId);
+                        try { stream.close(); } catch (Throwable ignored) { }
+                        throw new IOException("stream open timeout");
+                    }
+                    stream.wait(rem);
+                }
+            }
         }
 
         /* Check if the open was rejected */
@@ -343,6 +365,11 @@ public class AdbConnection implements Closeable {
 
         /* We're fully setup now */
         return stream;
+    }
+
+    /** [2026-12-20 N-06/B-F6] 底层读线程是否仍存活且已连接。 */
+    public boolean isConnected() {
+        return connected && connectAttempted;
     }
 
     private boolean waitForConnection(long timeout, TimeUnit unit) throws InterruptedException, IOException {

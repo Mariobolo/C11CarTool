@@ -93,7 +93,7 @@ public class NLService extends NotificationListenerService {
      *
      * <p>★ 原 jadx 反编译失败（抛 UnsupportedOperationException），
      * 本实现从 smali 逐行还原
-     * （_SECRET_C11_PRIVATE/fangkong_ref/decomp/.../NLService.smali L693-969）。</p>
+     * （参考实现反编译资料 NLService.smali L693-969）。</p>
      *
      * <h3>逻辑</h3>
      * <ol>

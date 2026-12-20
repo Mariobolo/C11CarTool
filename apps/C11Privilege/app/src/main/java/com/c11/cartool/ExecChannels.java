@@ -132,16 +132,21 @@ public final class ExecChannels {
                  *   2. run     —— 分发器（内容：. <cmdFile>）
                  *      shellcode 固定执行 . run，所以必须让 run 指向我们的 cmdFile
                  */
-                String script = "{ " + cmd + " ; } > " + outFile + " 2>&1";
+                // [2026-12-20 N-01] 捕获命令退出码：输出后向同一结果文件附加唯一标记+$?，
+                // 由 execLocked 解析并剥离，禁止再以“有输出=exit 0”掩盖失败。
+                final String exitMarker = "__C11PEXIT_" + id + "__";
+                String script = "{ " + cmd + " ; } > " + outFile + " 2>&1; echo "
+                        + exitMarker + "$? >> " + outFile;
                 if (!Sh.writeTextFile(cmdFile, script)) {
                     return new Sh.Result(1, "", "pump: 写命令文件失败",
                             System.currentTimeMillis() - start, false, name());
                 }
+                // 先清空输出文件，再发布 run 指针，避免触发后清空造成竞态。
+                Sh.writeTextFile(outFile, "");
                 if (!Sh.writeTextFile(RUN_FILE, ". " + cmdFile)) {
                     return new Sh.Result(1, "", "pump: 写 run 文件失败",
                             System.currentTimeMillis() - start, false, name());
                 }
-                Sh.writeTextFile(outFile, "");
 
                 // 2. 打 hook（幂等）
                 String r1 = Sh.httpGetLocal(PORT, "/api/df-run?t=" + AuthToken.current(), 90000);
@@ -168,18 +173,40 @@ public final class ExecChannels {
                 long triggerDone = System.currentTimeMillis();
                 long deadline = triggerDone + 20000;   // 触发后再给 20 秒读结果
                 String out = null;
+                boolean markerFound = false;
+                int exitCode = 1;
                 while (System.currentTimeMillis() < deadline) {
                     out = Sh.readTextFile(outFile);      // ★ 读唯一输出文件
-                    if (out != null && out.length() > 0) {
-                        Log.i(TAG, "pump: 读到输出 " + out.length() + " 字符");
-                        break;
+                    if (out != null) {
+                        int mp = out.lastIndexOf(exitMarker);
+                        if (mp >= 0) {
+                            int eol = out.indexOf('\n', mp + exitMarker.length());
+                            String codeStr = (eol >= 0
+                                    ? out.substring(mp + exitMarker.length(), eol)
+                                    : out.substring(mp + exitMarker.length())).trim();
+                            try {
+                                exitCode = Integer.parseInt(codeStr);
+                                out = out.substring(0, mp);
+                                markerFound = true;
+                                Log.i(TAG, "pump: 读到输出 " + out.length() + " 字符, exit=" + exitCode);
+                                break;
+                            } catch (Throwable bad) {
+                                // 标记尚未写完（半行）继续等
+                            }
+                        }
                     }
                     Thread.sleep(400);
                 }
-                boolean ok = (out != null && out.length() > 0);
-                return new Sh.Result(ok ? 0 : 1,
-                        out == null ? "" : out,
-                        ok ? "" : "pump: 无输出（触发可能失败）",
+                if (out == null) out = "";
+                if (!markerFound) {
+                    boolean hasOut = out.length() > 0;
+                    return new Sh.Result(1, out,
+                            hasOut ? "pump: 未收到退出标记（命令可能未在20s内完成）" : "pump: 无输出（触发可能失败）",
+                            System.currentTimeMillis() - start, false, name());
+                }
+                return new Sh.Result(exitCode,
+                        out,
+                        exitCode == 0 ? "" : "pump: command exit=" + exitCode,
                         System.currentTimeMillis() - start, false, name());
             } catch (Throwable t) {
                 return new Sh.Result(1, "", "pump error: " + t,

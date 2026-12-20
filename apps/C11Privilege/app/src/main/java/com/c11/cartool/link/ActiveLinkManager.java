@@ -133,13 +133,20 @@ public final class ActiveLinkManager {
     }
 
     private void ensureScheduler() {
-        if (scheduler != null && scheduler.isAlive()) return;
-        Thread t = new Thread(new Runnable() {
-            @Override public void run() { schedulerLoop(); }
-        }, "c11-activelink-lease");
-        t.setDaemon(true);
-        scheduler = t;
-        t.start();
+        synchronized (lock) {
+            // [2026-12-20 N-03] shutdown() 后同进程重新 register 时可逆：清除 stopped 并复活/重建调度线程。
+            stopped = false;
+            if (scheduler != null && scheduler.isAlive()) {
+                scheduler.interrupt(); // 唤醒可能仍处于 sleep 的旧调度线程（stopped 已复位，它会继续 tick）
+                return;
+            }
+            Thread t = new Thread(new Runnable() {
+                @Override public void run() { schedulerLoop(); }
+            }, "c11-activelink-lease");
+            t.setDaemon(true);
+            scheduler = t;
+            t.start();
+        }
     }
 
     private void schedulerLoop() {

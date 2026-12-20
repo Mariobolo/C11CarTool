@@ -251,7 +251,7 @@ public class MainActivity extends Activity {
          * [v0.2.0 修复] 原 jadx 反编译失败（抛 UnsupportedOperationException，
          * 导致 MainActivity 一启动就 FATAL EXCEPTION 崩溃）。
          * 本实现从 smali 还原
-         * （_SECRET_C11_PRIVATE/fangkong_ref/decomp/.../MainActivity.smali L207-372）。
+         * （参考实现反编译资料 MainActivity.smali L207-372）。
          *
          * 检查三个关键权限并把状态刷到 UI：
          *   1. 通知监听（NotificationListener）— 读媒体元数据
