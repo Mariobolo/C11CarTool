@@ -534,3 +534,11 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 | 2026-12-18 | v1.4（源码加固，未发新版） | §3.13 补 `/api/grant` 回读完整性：逐项 `readbackComplete`，仅完整回读才可 `verified:true`（超时/读流异常/shell null 或异常均不判成功）；`handleGrant` 审计改白名单摘要并脱敏。ACL 与日志脱敏见 [ACL.md](ACL.md)、[GRANT.md](GRANT.md) 与 `docs/C11Privilege.md` §3.2。**上述修复未发布，`exp.6` 不含** |
 | 2026-12-19 | v1.5（随 v0.1.6-exp.8 发布） | §3.16 ActiveLink 多应用分发：订阅计划预编译、事件共享帧、遥测模板缓存、`lastSeq`/`Last-Event-ID` 128 条事件短窗重放、`epoch`/`hello.signals`/`overflow`/`replay_gap`、SSE `id:`、默认 64 会话/256 队列；§3.8 `/api/state` 回退采样单飞合并。旧 `c11-link/1` 客户端不传游标时行为不变；exp.7 及更早不含本次增强 |
 | 2026-12-19 | v1.6（随 v0.1.6-exp.8 发布；部分实车验证） | 新增 §3.18 `/api/boot-adb`（status/enable/disable/run[&force=1]，强制 token；`force=1` 为诊断模式）；`BootAdbReceiver` 每次 `BOOT_COMPLETED` 拉起前台底座并执行 `BootAdbManager` 快速路径，取代一次性 `BootOnceReceiver`；实测内置 dfx 成功为 exit=2 且 stdout 空；手动 force 路径实车成功 8.803s；真实重启 receiver/worker 实跑但 0→1 自动冷启未隔离验证；`BootAdbManagerTest` exp.8 发布版 52/0，main 追加未发布 `finish()` 修复后 55/0；详见 [BOOT_ADB.md](BOOT_ADB.md)。exp.7 及更早不含此功能 |
+
+---
+
+## 2026-12-20 负责人审计整改：接口变更摘要
+- **已下线/收敛（A-07/N-04）**：`/api/someip`（含 `native=1`、publish、collect、daemon custom args 等）整体下线（返回 code 1610）；`/api/state?light=` 线下（code 1120）；`/api/vehicle?set=&op=` 下线（code 1507，`get` 保留）；`/api/leap-bridge` 仅保留内部固定 `sync=system_log_service`，任意 `svc/desc/code/args` 返回 code 1520；`/api/wheel` 保留 Media 所需 mode/forward/target 与白名单动作（`launch:包名`、`media:标准键`、`exec:input keyevent 3|4|223|224`），任意 shell/`publish` 动作拒绝 code 1713/1712。
+- **安全加固（非鉴权改造）**：HTTP 仅绑定 `127.0.0.1`；Host 仅允许回环主机名，Origin/Referer 存在时仅允许回环来源（N-05）；`/api/exec`、`/api/logserver`、`/api/df-run`、`/api/fuse`、`/api/leap-bridge`、`/api/df-probe` 等 handler 失败/异常返回 `success:false` 并记录日志（N-06/N-07）；DVR `grantAssistAccess` 修复读取失败/`null`/覆盖写无障碍列表问题（N-13）。
+- **搁置（负责人决定）**：高熵 token/本机客户端鉴权改造、`/api/exec` 仅管理员/默认禁用——保持现开放低门槛模型；A-02 作为已知接受风险记录。
+- **BootAdb**：负责人接收开机 DF 快速路径，红线文档已修订（仍保留默认开关/`op=disable`/有界重试/不碰车锁哨兵车控等）。**DVR 直连取帧**：负责人认可，`ARCHITECTURE.md` 口径已修订。仓库公开为本意。

@@ -12,7 +12,7 @@ C11Suite 是一套解耦的车机应用套件：**一个权限/整车总线底�
 | 应用 | 包名 | 定位 | 文档 | 示例代码 |
 |---|---|---|---|---|
 | **C11Privilege** | `com.c11.privilege` | 权限与整车总线接口底座（HTTP :8092）：动态状态、SOME/IP、方控、录像生命周期、ActiveLink 主动接口、更新中心、固定车控目录（2026-12-18 上机受控验证，v0.1.5-exp.6） | [docs/C11Privilege.md](docs/C11Privilege.md) | [shared/C11Privilege/](shared/C11Privilege/) |
-| **C11CarTool** | `com.c11.cartool` | **C11Privilege 官方参考客户端 / 底座能力演示工作台**（0.4.0-ref1 重构版，仅调底座 API/ActiveLink；旧版已归档，独立 Git 仓库位于 `apps/C11CarTool/`） | [docs/C11CarTool.md](docs/C11CarTool.md) | [shared/C11CarTool/](shared/C11CarTool/) |
+| **C11CarTool** | `com.c11.cartool` | **C11Privilege 官方参考客户端 / 底座能力演示工作台**（0.4.0-ref1 重构版，仅调底座 API/ActiveLink；旧版已归档；**2026-12-20 已作为第四 App 并入本主仓 `apps/C11CarTool/`**，统一版本/构建/发布） | [docs/C11CarTool.md](docs/C11CarTool.md) | [shared/C11CarTool/](shared/C11CarTool/) |
 | **C11Dvr** | `com.c11.dvr` | 多路行车记录 / 哨兵 / 环视（取帧、零拷贝编码、落盘与配额，开发中） | [docs/C11Dvr.md](docs/C11Dvr.md) | [shared/C11Dvr/](shared/C11Dvr/) |
 | **C11Media** | `com.c11.media` | 方控 / 媒体 / 通知监听与悬浮信息（去 Shizuku 化，开发中） | [docs/C11Media.md](docs/C11Media.md) | [shared/C11Media/](shared/C11Media/) |
 
@@ -31,7 +31,7 @@ C11Suite 是一套解耦的车机应用套件：**一个权限/整车总线底�
 C11Suite/
 ├── apps/                          # 四个主程序（大件）
 │   ├── C11Privilege/              # 权限底座（Android Gradle 工程）
-│   ├── C11CarTool/                # 官方参考客户端/工作台（独立 Git 仓库，父仓库不收录）
+│   ├── C11CarTool/                # 官方参考客户端/工作台（已并入主仓，统一构建）
 │   ├── C11Dvr/                    # 行车记录/哨兵/环视
 │   └── C11Media/                  # 方控/媒体
 ├── docs/                          # 公开文档
@@ -51,14 +51,15 @@ C11Suite/
 ```
 
 > `_private/`、`_archive/` 为维护者本地内部资料/历史备份，已在 `.gitignore` 中排除，不属于公开仓库内容。  
-> `apps/C11CarTool/` 是独立 Git 仓库，父仓库的 `.gitignore` 不收录它；克隆本套件后如需 CarTool，请按其自身仓库说明获取/管理。
+> 四件套为 **C11Privilege（底座，中心）+ C11Dvr + C11Media + C11CarTool（只读参考客户端/附加开发）**；自 2026-12-20 起四个 App 均在主仓 `apps/` 下统一管理，CarTool 旧独立仓历史已归档到维护者私有 bundle，不再使用共享同名远端。  
+> **开源边界（2026-12-20 负责人确认）**：本仓库公开是本意；仅用于个人/授权车辆研究，仍禁止把真实 token、私钥、个人数据和未脱敏实车日志提交到仓库。
 
 ---
 
 ## 主要功能
 
 ### C11Privilege（底座）
-- 统一 HTTP API（`127.0.0.1:8092`）：`/api/info`、`/api/state`（Settings 22 项 / vsomeip 动态状态）、`/api/vehicle`、`/api/wheel`、`/api/record`、`/api/someip`、`/api/exec`、`/api/adb-tn`、`/api/grant`、`/api/update`；
+- 统一 HTTP API（`127.0.0.1:8092`）：`/api/info`、`/api/state`（Settings 22 项 / vsomeip 只读缓存/ActiveLink live）、`/api/vehicle`（仅 get）、`/api/wheel`（仅 Media 白名单：pass/forward/custom，`exec:` 限 keyevent 3/4/223/224）、`/api/record`、`/api/exec`、`/api/adb-tn`、`/api/grant`、`/api/update`、`/api/boot-adb`、`/api/link/*`；**2026-12-20 负责人整改：`/api/someip`（发布/daemon custom args 等）、`/api/state?light=`、`/api/vehicle` set/op、`/api/leap-bridge` 任意 svc/desc/code/args 已下线/收敛；高熵鉴权改造与 `/api/exec` 管理员化搁置**；
 - **固定车控 API（2026-12-18 已上机受控验证，随 `v0.1.5-exp.6` 发布；CarTool `0.4.0-ref1` 尚未接入仍只读）**：`/api/car/catalog`（只读目录，仍需当前每日 token）与 `/api/car/control`（仅 GET）；6 条固定 `Settings.Global` 单键命令，4 条舒适项按契约尝试写入、2 条受限仅登记并返回 1203（不读写），严格回读验证与审计，无多通道/回退/自动连锁；`verified` 仅回读一致，不代表实际执行器生效。纯 JVM fake gate 自测 3201 项通过；车机实测覆盖 token 鉴权、目录、参数/方法/受限/无权限错误码与 4 条幂等写入回读；详见 [docs/reference/CAR_CONTROL.md](docs/reference/CAR_CONTROL.md)；
 - **ActiveLink v1 主动接口**：`/api/link/register|stream|unregister|reply|status`，注册租约（60s TTL / 15s 续租 / 提前 10s 提醒 / 5s 断线宽限）、SSE 推送事件与持续遥测、反向调用注册回调；支持应用只加“注册 + 消息处理”即可接入。**2026-12-19 工作树（未提交/未发布/未上机，对旧客户端兼容）**：多应用一对多分发增强——事件一次序列化多订阅共享、遥测模板复用、默认 64 会话/256 队列、128 条离散事件短窗重放（`lastSeq`/`Last-Event-ID`、`epoch`、`hello.signals`、`overflow`/`replay_gap`）、客户端自动续传；详见 [docs/reference/ACTIVELINK_V1.md](docs/reference/ACTIVELINK_V1.md)；
 - **开机快速 ADB 第一版（2026-12-19，随 `v0.1.6-exp.8` 实验版发布；部分实车验证）**：每次 `BOOT_COMPLETED` 由 `BootAdbReceiver` 拉起前台底座并执行 `BootAdbManager`——复用内置 `assets/dfx`/`DfExecutor` DF 快速提权、厂商 `system_sdk_service`、`syncLog` 触发，脚本 `setprop persist.sys.leap.wifiadb 1`；就绪轮询（不用旧 90s 一次性熔断、不走慢 pump 的 1.8s+9s 固定 sleep），有界重试，默认启用可用 `/api/boot-adb?op=disable` 关闭；实车手动 `force=1` 全链路成功（8.803s，root `uid=0/leapmotor`），真实重启后接收器/worker 实跑；**开机 0→1 冷启动尚未隔离验证**，默认开启会启用 adbd 5555，请评估安全风险；详见 [docs/reference/BOOT_ADB.md](docs/reference/BOOT_ADB.md)；
@@ -117,7 +118,7 @@ gradle assembleDebug --offline
 cd apps/C11Media
 gradle assembleDebug --offline
 
-# C11CarTool 为独立 Git 仓库，构建方式以其自身 README/build.gradle 为准：
+# C11CarTool（已并入主仓，统一构建）：
 cd apps/C11CarTool
 gradle assembleDebug --offline
 ```

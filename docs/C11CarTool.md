@@ -1,5 +1,5 @@
 # C11CarTool —— C11Privilege 官方参考客户端 / 底座能力工作台
-> 包名：`com.c11.cartool`　｜　当前重构版：`0.4.0-ref1`（`versionCode=62`，开发/参考实现）　｜　源码：`apps/C11CarTool/`（独立 Git 仓库）
+> 包名：`com.c11.cartool`　｜　当前重构版：`0.4.0-ref1`（`versionCode=62`，开发/参考实现）　｜　源码：`apps/C11CarTool/`（**2026-12-20 已并入 C11Suite 主仓统一版本/构建/发布**；旧独立仓历史归档于维护者私有 bundle）
 >
 > **方向定案（2026-12-18）**：旧版 C11CarTool 的实现基本废除并已从工作树移除；旧代码/旧文档保存在本地 Git 标签 `backup-before-base-rewrite-20261218`（以及历史提交/发布标签）仅作参考。新 C11CarTool 按规划**完全重构为只调用 C11Privilege 的官方参考客户端/工作台**：不再内嵌 root/DF/ADB/Shizuku/本地车控逻辑，作为车友接入底座的“活示例”。
 

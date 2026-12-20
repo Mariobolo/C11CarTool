@@ -394,17 +394,41 @@ public final class Sh {
             StringBuilder sb = new StringBuilder();
             Result en = adbClient.shell("pm enable " + comp, 6000);
             sb.append("pm enable exit=").append(en.exit);
+            if (en.exit != 0) {
+                sb.append(" | pm enable 失败，未修改无障碍设置");
+                return sb.toString();
+            }
             Result cur = adbClient.shell(
                     "settings get secure enabled_accessibility_services", 6000);
+            if (cur.exit != 0) {
+                // [2026-12-20 N-13] 读取失败时绝不能用单组件覆盖写，否则会清掉用户其它无障碍服务。
+                sb.append(" | 读取现有列表失败(exit=").append(cur.exit).append(")，不写入以避免覆盖");
+                return sb.toString();
+            }
             String existing = cur.out != null ? cur.out.trim() : "";
-            sb.append(" | 现有=").append(existing.isEmpty() ? "(空)" : existing);
-            if (existing.contains(comp)) {
+            if ("null".equals(existing)) existing = "";
+            if (!existing.isEmpty() && !existing.matches("[A-Za-z0-9_.:/,+-]+")) {
+                sb.append(" | 现有列表含非法字符，拒绝写入以避免注入/破坏");
+                return sb.toString();
+            }
+            java.util.LinkedHashSet<String> parts = new java.util.LinkedHashSet<>();
+            for (String p : existing.split(":")) {
+                String t = p.trim();
+                if (!t.isEmpty() && !"null".equals(t)) parts.add(t);
+            }
+            sb.append(" | 现有=").append(parts.isEmpty() ? "(空)" : existing);
+            if (parts.contains(comp)) {
                 sb.append(" | 已在列表，无需追加");
             } else {
-                String merged = existing.isEmpty() ? comp : existing + ":" + comp;
+                parts.add(comp);
+                String merged = String.join(":", parts);
                 Result put = adbClient.shell(
                         "settings put secure enabled_accessibility_services '" + merged + "'", 6000);
                 sb.append(" | 追加 exit=").append(put.exit);
+                if (put.exit != 0) {
+                    sb.append(" | 写入失败，未改 accessibility_enabled");
+                    return sb.toString();
+                }
                 adbClient.shell("settings put secure accessibility_enabled 1", 5000);
                 sb.append(" | accessibility_enabled=1");
             }

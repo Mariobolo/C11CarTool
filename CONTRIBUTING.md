@@ -93,7 +93,7 @@
 
 ```
 apps/C11Privilege/   权限底座（HTTP :8092）
-apps/C11CarTool/     主仪表盘 / 车控 / 诊断
+apps/C11CarTool/     官方参考客户端 / 底座能力演示工作台（已并入主仓）
 apps/C11Dvr/         录像 / 哨兵 / 环视
 apps/C11Media/       方控 / 媒体 / 通知监听
 shared/              各应用示例代码（按 apps 同名分目录）

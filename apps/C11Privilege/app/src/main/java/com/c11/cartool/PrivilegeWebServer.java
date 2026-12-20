@@ -20,6 +20,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -122,6 +123,14 @@ public final class PrivilegeWebServer {
         try {
             HttpRequest req = readHttpRequest(sock.getInputStream());
             if (req == null) return;
+            // [2026-12-20 N-05] 防 DNS rebinding / 跨站浏览器请求：Host 必须是回环主机名；
+            // 浏览器带来的 Origin/Referer 若存在也必须是回环来源（普通本机客户端通常不带这两个头）。
+            String originErr = loopbackPolicyError(req);
+            if (originErr != null) {
+                Logger.info("Audit", "403 origin-policy " + originErr + " host=" + req.header("host"));
+                send(sock, 403, "{\"success\":false,\"code\":403,\"error\":\"origin policy: " + originErr + "\"}");
+                return;
+            }
             String path = req.path;
 
             // ★ [v0.7.0] 不拦截，只记录（开放模式：仅记录不拦截）
@@ -208,7 +217,9 @@ public final class PrivilegeWebServer {
             } else if (path.startsWith("/api/vehicle")) {
                 body = handleVehicle(path);
             } else if (path.startsWith("/api/someip")) {
-                body = handleSomeIp(path);
+                // [2026-12-20 负责人决定 A-07/N-04] 遗留 SOME/IP 发布/采样/daemon custom args 全部下线；
+                // 仅保留 /api/state?source=someip 的只读缓存读取（SdCache）与固定 ActiveLink 事件面。
+                body = "{\"success\":false,\"error\":\"legacy /api/someip endpoint disabled by owner policy (2026-12-20); use /api/state?source=someip (read-only) or /api/link\",\"code\":1610}";
             } else if (path.startsWith("/api/state")) {
                 body = handleState(path);
             } else if (path.startsWith("/api/wheel")) {
@@ -263,7 +274,12 @@ public final class PrivilegeWebServer {
             } catch (Throwable ignored) { }
 
             send(sock, 200, body);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            // [2026-12-20 N-07] 不再吞异常：记录日志并尽量返回 500，便于排障/审计。
+            try { Logger.warn(TAG, "HTTP handler exception: " + t); } catch (Throwable ignored) { }
+            try {
+                send(sock, 500, "{\"success\":false,\"code\":500,\"error\":\"internal error\"}");
+            } catch (Throwable ignored) { }
         } finally {
             try { c.close(); } catch (Throwable ignored) { }
         }
@@ -333,6 +349,56 @@ public final class PrivilegeWebServer {
     private static String rawQueryOf(String path) {
         int i = path == null ? -1 : path.indexOf('?');
         return i < 0 ? "" : path.substring(i + 1);
+    }
+
+    /** [2026-12-20 N-05] 回环 Host / Origin / Referer 校验（防 DNS rebinding、跨站读取/CSRF）。 */
+    private static String loopbackPolicyError(HttpRequest req) {
+        String host = req.header("host");
+        if (host == null || host.isEmpty()) return "missing Host";
+        if (!isLoopbackAuthority(host)) return "non-loopback Host";
+        String origin = req.header("origin");
+        if (origin != null && !origin.isEmpty() && !isLoopbackOriginUrl(origin)) return "non-loopback Origin";
+        String referer = req.header("referer");
+        if (referer != null && !referer.isEmpty() && !isLoopbackOriginUrl(referer)) return "non-loopback Referer";
+        return null;
+    }
+
+    private static boolean isLoopbackAuthority(String authority) {
+        if (authority == null) return false;
+        String a = authority.trim().toLowerCase(Locale.US);
+        if (a.isEmpty()) return false;
+        if (a.startsWith("[")) {
+            int end = a.indexOf(']');
+            if (end < 0) return false;
+            String h6 = a.substring(1, end);
+            if (!"::1".equals(h6)) return false;
+            String rest = a.substring(end + 1);
+            return rest.isEmpty() || (rest.startsWith(":") && rest.substring(1).matches("[0-9]{1,5}"));
+        }
+        if (a.indexOf('@') >= 0) return false;
+        String hostPart = a;
+        int colon = a.indexOf(':');
+        if (colon >= 0) {
+            hostPart = a.substring(0, colon);
+            String port = a.substring(colon + 1);
+            if (!port.matches("[0-9]{1,5}")) return false;
+        }
+        return "127.0.0.1".equals(hostPart) || "localhost".equals(hostPart);
+    }
+
+    private static boolean isLoopbackOriginUrl(String url) {
+        if (url == null) return false;
+        String u = url.trim().toLowerCase(Locale.US);
+        String rest;
+        if (u.startsWith("http://")) rest = u.substring(7);
+        else if (u.startsWith("https://")) rest = u.substring(8);
+        else return false;
+        int cut = rest.length();
+        for (int i = 0; i < rest.length(); i++) {
+            char c = rest.charAt(i);
+            if (c == '/' || c == '?' || c == '#') { cut = i; break; }
+        }
+        return isLoopbackAuthority(rest.substring(0, cut));
     }
 
     /** 固定车控路由：只把原始 query 交给纯 Java 核心；token 不进入核心或结构化审计。 */
@@ -723,6 +789,9 @@ public final class PrivilegeWebServer {
             sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
         }
         boolean verified = txOk && verifiedWhy.isEmpty();
+        if (!verified) {
+            sb.replace(0, "{\"success\":true".length(), "{\"success\":false");
+        }
         sb.append(",\"verified\":").append(verified);
         if (!verified) sb.append(",\"verifiedWhy\":\"").append(esc(verifiedWhy)).append("\"");
         return sb.append("}").toString();
@@ -748,29 +817,25 @@ public final class PrivilegeWebServer {
 
     private String handleLeapBridge(String path) {
         StringBuilder sb = new StringBuilder("{\"success\":true");
+        boolean ok = true;
         try {
             String sync = param(path, "sync");
-            if (sync != null && !sync.isEmpty()) {
-                sb.append(",\"sync\":\"").append(esc(LeapmotorBridge.callSyncLog(sync))).append("\"");
-            }
             String svc = param(path, "svc");
             String desc = param(path, "desc");
             String codeS = param(path, "code");
-            if (svc != null && desc != null) {
-                int code = 1;
-                try { if (codeS != null) code = Integer.parseInt(codeS); } catch (Throwable ignored) { }
-                int[] args = null;
-                String argsS = param(path, "args");
-                if (argsS != null && !argsS.isEmpty()) {
-                    String[] ps = argsS.split(",");
-                    args = new int[ps.length];
-                    for (int k = 0; k < ps.length; k++) {
-                        try { args[k] = Integer.parseInt(ps[k].trim()); } catch (Throwable ignored) { }
-                    }
+            String argsS = param(path, "args");
+            // [2026-12-20 A-07] 遗留任意 Binder transact(svc/desc/code/args) 下线；
+            // 只保留内部通用 pump 使用的固定 sync=system_log_service 触发，其他服务名拒绝。
+            if (svc != null || desc != null || codeS != null || argsS != null) {
+                return "{\"success\":false,\"error\":\"legacy arbitrary leap-bridge transact disabled by owner policy (2026-12-20)\",\"code\":1520}";
+            }
+            if (sync != null && !sync.isEmpty()) {
+                if (!"system_log_service".equals(sync)) {
+                    return "{\"success\":false,\"error\":\"leap-bridge sync only allows system_log_service\",\"code\":1521}";
                 }
-                sb.append(",\"tx\":\"")
-                  .append(esc(LeapmotorBridge.callTransact(svc, desc, code, args)))
-                  .append("\"");
+                String syncRes = LeapmotorBridge.callSyncLog(sync);
+                if (syncRes == null || !syncRes.startsWith("transact ok=true")) ok = false;
+                sb.append(",\"sync\":\"").append(esc(syncRes)).append("\"");
             }
             String[] rel = LeapmotorBridge.listRelatedServices();
             sb.append(",\"services\":[");
@@ -780,8 +845,10 @@ public final class PrivilegeWebServer {
             }
             sb.append("]");
         } catch (Throwable t) {
+            ok = false;
             sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
         }
+        if (!ok) sb.replace(0, "{\"success\":true".length(), "{\"success\":false");
         return sb.append("}").toString();
     }
 
@@ -888,6 +955,7 @@ public final class PrivilegeWebServer {
      */
     private String handleExec(String path) {
         StringBuilder sb = new StringBuilder("{\"success\":true");
+        boolean ok = true;
         try {
             String cmd = paramDecoded(path, "cmd");
             if (cmd == null || cmd.isEmpty()) {
@@ -920,13 +988,17 @@ public final class PrivilegeWebServer {
             sb.append(",\"timeout\":").append(r.timeout);
             sb.append(",\"channel\":\"").append(esc(r.channel)).append("\"");
             sb.append(",\"ok\":").append(r.ok());
+            // [2026-12-20 N-06] success 反映真实结果（exit==0 且未超时），不再恒 true。
+            ok = r.exit == 0 && !r.timeout;
 
             // 审计日志
             Logger.info("Audit", "exec[" + r.channel + "] " + r.exit + " "
                     + (r.durationMs) + "ms | " + LogRedactor.command(cmd));
         } catch (Throwable t) {
+            ok = false;
             sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
         }
+        if (!ok) sb.replace(0, "{\"success\":true".length(), "{\"success\":false");
         return sb.append("}").toString();
     }
 
@@ -1030,6 +1102,7 @@ public final class PrivilegeWebServer {
 
     private String handleFuse(String path) {
         StringBuilder sb = new StringBuilder("{\"success\":true");
+        boolean ok = true;
         try {
             if ("1".equals(param(path, "reset"))) {
                 sb.append(",\"reset\":\"").append(
@@ -1043,8 +1116,10 @@ public final class PrivilegeWebServer {
                 sb.append(",\"reason\":\"").append(esc(canRun)).append("\"");
             }
         } catch (Throwable t) {
+            ok = false;
             sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
         }
+        if (!ok) sb.replace(0, "{\"success\":true".length(), "{\"success\":false");
         return sb.append("}").toString();
     }
 
@@ -1140,18 +1215,8 @@ public final class PrivilegeWebServer {
              */
             String lightStr = param(path, "light");
             if (lightStr != null && !lightStr.isEmpty()) {
-                try {
-                    String[] p = lightStr.split(",");
-                    int r = Integer.parseInt(p[0].trim());
-                    int g = p.length > 1 ? Integer.parseInt(p[1].trim()) : 0;
-                    int b = p.length > 2 ? Integer.parseInt(p[2].trim()) : 0;
-                    int a = p.length > 3 ? Integer.parseInt(p[3].trim()) : 0;
-                    String res = com.c11.cartool.LeapmotorBridge.setAmbientLight(r, g, b, a);
-                    Logger.info(TAG, "氛围灯 setRgb(" + r + "," + g + "," + b + "," + a + ") = " + res);
-                    return res;
-                } catch (Throwable t) {
-                    return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t)) + "\"}";
-                }
+                // [2026-12-20 A-07] 遗留氛围灯写入口下线（不属于固定车控 6 键目录）。
+                return "{\"success\":false,\"error\":\"legacy light write disabled by owner policy (2026-12-20)\",\"code\":1120}";
             }
 
             String src = param(path, "source");
@@ -1326,7 +1391,9 @@ public final class PrivilegeWebServer {
                 catch (Throwable t) {
                     return "{\"success\":false,\"error\":\"key 必须是整数\",\"code\":1711}";
                 }
-                com.c11.cartool.vehicle.WheelService.setKeyAction(evt, action);
+                if (!com.c11.cartool.vehicle.WheelService.setKeyAction(evt, action)) {
+                    return "{\"success\":false,\"error\":\"action 不在白名单（2026-12-20 策略）\",\"code\":1713}";
+                }
                 return "{\"success\":true,\"action\":\"set_key\"," +
                         "\"detail\":" + com.c11.cartool.vehicle.WheelService.toJson() + "}";
             }
@@ -1446,13 +1513,18 @@ public final class PrivilegeWebServer {
         String op  = param(path, "op");
         String val = paramDecoded(path, "value");
 
+        // [2026-12-20 A-07] 遗留 vehicle set/op 写入口下线；get 只读保留。
+        if (set != null || op != null) {
+            return "{\"success\":false,\"error\":\"legacy /api/vehicle set/op disabled by owner policy (2026-12-20)\",\"code\":1507}";
+        }
+
         if (get == null && set == null && op == null) {
             sb.append(",\"methods\":[")
               .append("\"vin\",\"model\",\"location\",\"address\",")
               .append("\"audio\",\"hwaudio\",\"vmoslist\",")
               .append("\"logenable\",\"ktvplaying\"]")
-              .append(",\"setters\":[\"location\",\"address\"]")
-              .append(",\"ops\":[\"logopen\",\"logclose\",\"ktvopen\",\"ktvclose\"]")
+              .append(",\"setters\":[]")
+              .append(",\"ops\":[]")
               .append(",\"service\":\"system_sdk_service\"");
             return sb.append(",\"hint\":\"用 ?get=<方法名> 或 ?set=<名>&value=<值>\"}").toString();
         }
@@ -1960,6 +2032,7 @@ public final class PrivilegeWebServer {
 
     private String handleDfRun(String path) {
         StringBuilder sb = new StringBuilder("{\"success\":true");
+        boolean ok = false;
         try {
             String dry = param(path, "dry");
             boolean doRun = !"1".equals(dry);
@@ -1978,16 +2051,22 @@ public final class PrivilegeWebServer {
             sb.append(",\"detail\":\"").append(esc(r.detail == null ? "" : r.detail)).append("\"");
             if (r.error != null) sb.append(",\"error\":\"").append(esc(r.error)).append("\"");
             if (r.dfxOut != null) sb.append(",\"out\":\"").append(esc(r.dfxOut)).append("\"");
+            // [2026-12-20 N-06] 成功语义：原语/注入链路成功或（dry 只验环境时）基础环境就绪；
+            // 有 error 一律 false，避免失败仍报 success:true。
+            ok = (r.error == null) && r.transformOk && r.nativePath != null;
         } catch (Throwable t) {
+            ok = false;
             sb.append(",\"exception\":\"").append(esc(String.valueOf(t))).append("\"");
         }
+        // dry=1 时 native 不执行，仅要求 env 建立成功（error==null && transformOk）
+        if (!ok) sb.replace(0, "{\"success\":true".length(), "{\"success\":false");
         return sb.append("}").toString();
     }
 
     private String handleDfProbe() {
         try {
             DfProbe.Result r = DfProbe.probe(appCtx);
-            StringBuilder sb = new StringBuilder("{\"success\":true");
+            StringBuilder sb = new StringBuilder("{\"success\":").append(r.error == null);
             sb.append(",\"spiOk\":").append(r.spiOk);
             sb.append(",\"spiValue\":").append(r.spiValue);
             sb.append(",\"socketOk\":").append(r.socketOk);
