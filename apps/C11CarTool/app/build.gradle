@@ -1,0 +1,27 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    compileSdk 28
+    namespace 'com.c11.cartool'
+    defaultConfig {
+        applicationId "com.c11.cartool"
+        minSdk 28
+        targetSdk 28
+        versionCode 62
+        versionName "0.4.0-ref1"
+    }
+    buildTypes {
+        debug { minifyEnabled false }
+        release { minifyEnabled false }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    // 刻意不引入任何第三方依赖：本应用是底座参考客户端/工作台，只用 Android 标准组件 + BaseClient/ActiveLinkClient。
+}
