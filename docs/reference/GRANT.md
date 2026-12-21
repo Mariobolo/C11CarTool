@@ -106,8 +106,8 @@ GET /api/grant?pkg=<包名>&what=nl,overlay,secure&t=<当前每日 token>
 > **2026-12-21 第四批（源码 `fbb634f`，未发布、未上机）**：
 > - **N-02 根因修复**：`AdbClientTananaev.connect()` 第三参由 `throwOnUnauthorised=true` 改为 `false`。旧值令首个 `AUTH_TOKEN` 到达即抛异常、公钥从未发给 adbd，故授权框永不出现（实测日志：`send_auth_request` 只出现一次后即 `认证失败`）。改后走「先签名 → 未登记则发 `RSA_PUBLIC` → 系统弹框」路径。权限授予类调用（`/api/grant`、`what=…`）因此才有机会在真实 ADB 上完成；是否真能弹框/授权成功仍须上机验证。
 > - **状态可观测**：`AdbConnection` 新增 `isAuthRequested()`/`isAuthorisationFailed()`/`getFailureReason()`，`AdbClientTananaev` 新增 `getLastFailure()`/`isLastAuthRequested()`；`/api/adb-tn` 的 `op=exec` 支持 `timeout`（1000–15000ms，默认 15000）。
-> - **a11y 合并回读（N-12）**：`Sh.grantAssistAccess()` 改走锁外的 `GrantAccess.mergeAssist()`——`pm enable` → 读现有 `enabled_accessibility_services`（`null`/读失败不覆盖写）→ 去重追加 → `settings put` → 再读回确认含本组件才 `verified=true`；原实现整段持 `adbLock` 且不检查 `exit`。`C11Dvr` 的 `Sh.grantAssistAccess()` **未改**，仍为旧实现。
-> - **已知缺口（N-13，未修）**：`C11Privilege` 与 `C11Dvr` 的 manifest 均未声明无障碍服务、源码无 `C11AssistService` 类，故 `grantAssistAccess()` 中的组件名必然 `pm enable` 失败；是否补一个最小无障碍服务或改指向真实组件，待负责人定。
+> - **N-13 处置：无障碍死代码已删除（2026-12-21，源码 `c6a0ced`）**：`C11Privilege` 与 `C11Dvr` 均无任何 `AccessibilityService` 实现，`grantAssistAccess()` 只会 `pm enable` 一个不存在的组件、**必失败**；`awaitA11yReady()` 因 `enabled_accessibility_services` 永不含本包而每次冷启动白等 30s；`PermissionCenter.autoGrant()` 是返回 0 的桩。已整体删除：两个 App 的 `grantAssistAccess()`、`GrantAccess`/合并回读、`awaitA11yReady()` 与 30s 等待常量、两处 `PermissionCenter` 桩（−304 行）。删除后 `Sh.autoConnectLocal` 不再等待、冷启动立即发起连接。**/api/grant 的 `nl/overlay/secure` 授权路径不受影响**（`C11Privilege` 与 `C11Dvr` 的 APK 均已重新 `clean assembleDebug`，未发布、未上车）。
+> - 第四批原「N-12 a11y 合并回读」改动随之废弃：该代码已不存在，不再作为修复内容引用。
 
 ## 4. 离线验证（本次实际做了什么）
 
@@ -141,4 +141,4 @@ GET /api/grant?pkg=<包名>&what=nl,overlay,secure&t=<当前每日 token>
 |---|---|
 | 2026-12-18 | 初版文档；`/api/grant` 离线重写为真实 ADB 通道 + 回读校验，新增 `GrantManager`/`GrantChannel`，单测 156 项通过；已随 `v0.1.5-exp.6` 发布 |
 | 2026-12-18 | 离线完整性修复（**未发布、未上车**）：`Outcome.complete`、截断/读流异常/超时/shell null 或异常均不判 `verified:true`，响应增逐项 `readbackComplete`；`handleGrant` 审计改白名单摘要并经日志脱敏；新增 `GrantFixTest` 11 项通过 |
-| 2026-12-21 | 第四批（源码 `fbb634f`，**未发布、未上机**）：Tananaev `connect` 改 `throwOnUnauthorised=false` 修 N-02 授权框不弹根因；`/api/adb-tn` `exec` 支持 `timeout`；`Sh.GrantAccess.mergeAssist` 锁外合并+回读（N-12）；N-13 组件缺失待定 |
+| 2026-12-21 | 第四批（源码 `fbb634f`，**未发布、未上机**）：Tananaev `connect` 改 `throwOnUnauthorised=false` 修 N-02 授权框不弹根因；`/api/adb-tn` `exec` 支持 `timeout`；**当日同批补丁 `c6a0ced`：N-13 删除无实现的无障碍死代码（`grantAssistAccess`/`GrantAccess`/`awaitA11yReady`/`PermissionCenter`，底座+Dvr），N-14 补丁的 pump 预算修复（`PumpBudget` 30~60s）与 pump 失败不再降级重跑（`ChannelFallback`）** |

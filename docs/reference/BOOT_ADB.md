@@ -107,7 +107,7 @@ GET /api/boot-adb?t=<...>&op=run                  # 立即同步执行一次快�
 2. **默认开启的安全影响**：`DEFAULT_ENABLED=true` 是为解车友「默认装了就开机 ADB」的阻塞；它会每次开机把 `persist.sys.leap.wifiadb` 置 1 并开启 adbd 5555 监听。若设备在不可信网络或车友不希望暴露 ADB，请先 `op=disable`；是否需要改成默认关闭由项目负责人决定（一行常量 + 文档）。
 3. **权限边界/红线**：只写 `/sdcard/.c/c_bootadb.sh`、`/sdcard/.c/run` 和一次 `setprop persist.sys.leap.wifiadb 1`；不写系统分区、不改 SELinux、不动车锁/哨兵/车控/Settings.Global、不重启/关机、不恢复出厂。DF 页缓存写本身是既有实验能力（重启即清），风险与 exp.7 的 pump 相同或更低（无通用任意命令）。
 4. **并发**：只防底座进程内与 pump 共用 `EXEC_LOCK`；其它 App 直接写 `/sdcard/.c/run` 仍可能干扰（历史 C11Media 曾覆盖），本版只通过每轮重写 run 缓解，未解决跨进程争用。`leap_link` 自动启动若在 boot 几秒内被注册触发，其 pump 会立即报忙；属预期，不等待、不排队。
-5. **未做自动连接**：本版只负责开启 wifiadb/adbd；底座内置 ADB 客户端（`/api/adb-tn?op=connect`）自动连接、`adb_keys` 授权记忆、`/api/grant` 静默闭环仍是后续单独功能；旧 `Sh.autoConnectLocal` 带无障碍等待、不应在 boot 路径调用。远程 PC `adb connect <车机IP>:5555` 仍需此前已授权的密钥可用性由实机确认。
+5. **未做自动连接**：本版只负责开启 wifiadb/adbd；底座内置 ADB 客户端（`/api/adb-tn?op=connect`）自动连接、`adb_keys` 授权记忆、`/api/grant` 静默闭环仍是后续单独功能；旧 `Sh.autoConnectLocal` 曾带无障碍等待（每次冷启动白等 30s），该等待已随 2026-12-21 N-13 删除，boot 路径仍不应调用 `autoConnectLocal`。远程 PC `adb connect <车机IP>:5555` 仍需此前已授权的密钥可用性由实机确认。
 6. **旧 BootOnceReceiver 类保留但未注册**：旧 `c11_fuse` 标记对本次新路径无影响；旧类代码不再执行，后续可清理。**测试包目前仍在车上运行**（2026-12-19 19:04 安装，versionCode 6 同 debug 签名，覆盖 exp.6；未发布、未提交）；旧 exp.6 发布包留作回滚，是否保留测试包/何时回滚由负责人决定。后续任何发布须递增 versionCode 并另行授权，当前工作树仍未 commit/push/tag/Release。
 
 ## 6. 证据位置

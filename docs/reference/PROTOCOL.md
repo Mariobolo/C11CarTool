@@ -248,14 +248,14 @@ GET /api/exec?t=<token>&cmd=<urlencoded>&timeout=10000[&adb=1]
 ```
 - `ok` 仅在 `exit==0 && !timeout && !incomplete && !channelFailed` 时为 `true`；否则顶层 `success:false`。
 - `incomplete`：结果不完整（如 pump 未收到退出标记），即使 `exit` 恰为 0 也不可当作命令已执行。
-- `channelFailed`：通道层失败（如 pump 忙、通道内部错误），不是命令本身的退出码；仅此类允许降级到下一通道重试。
+- `channelFailed`：通道层失败（如 pump 忙、通道内部错误），不是命令本身的退出码；**仅非 pump 通道的此类失败才允许降级到下一通道重试**（见 `ChannelFallback`）。pump 的忙/预算耗尽/内部异常一律直接返回给调用方，由调用方按 `failReason` 决定是否重试。
 - `failReason`：机器可读原因枚举，成功为 `null`：`timeout` / `channel_busy` / `output_incomplete` / `channel_unavailable` / `exec_error` / `exit_code_unknown`。
 - `timeout` 查询参数：毫秒，缺省 15000；`<=0` 或 `>300000` 回退 **30000**（`handleExec` 现状）。`local` 通道 `timeout<=0` 不超时。
 - `channel` 取值含 `pump` / `local` / `adb`；N-01 修复后 pump 注入脚本以子 shell 隔离 `exit N`（`( cmd ) > out 2>&1; rc=$?; echo MARK$rc >> out`），命令内提前 `exit` 不再吞掉退出标记；尚未在车机复验。
-- **pump 预算（2026-12-21 补丁 `025ad73` 已修）**：`PumpBudget.budgetMs(timeout)` 把正 `timeout` 夹到 **[30000, 60000]ms**，`timeout<=0` 取 60000ms 上限。故默认 `/api/exec`（15000ms）实际预算为 **30 秒**，`timeout=120000` 实际截为 60 秒。第四批初版 `fbb634f` 写成 `timeout<=0 ? 60000 : timeout`，30s 下限 `PUMP_MIN_BUDGET_MS` 仅声明未参与计算，默认只给 15s（短于一次正常泵的 15–25s，易落入 `incomplete`/`channelFailed` 并降级）；该偏差已由 `PumpBudget` + `PumpBudgetTest`（29 项）修复覆盖。第四批前旧实现为「触发后固定给 20 秒读结果、不受调用方 timeout 约束」。
+- **pump 预算（2026-12-21 补丁，源码已提交，未发布、未上机）**：`PumpBudget.budgetMs(timeout)` 把正 `timeout` 夹到 **[30000, 60000]ms**，`timeout<=0` 取 60000ms 上限。故默认 `/api/exec`（15000ms）实际预算为 **30 秒**，`timeout=120000` 实际截为 60 秒。第四批初版 `fbb634f` 写成 `timeout<=0 ? 60000 : timeout`，30s 下限 `PUMP_MIN_BUDGET_MS` 仅声明未参与计算，默认只给 15s（短于一次正常泵的 15–25s，易落入 `incomplete`/`channelFailed`）；该偏差已由 `PumpBudget` + `PumpBudgetTest`（29 项）修复覆盖。**同时修掉降级重跑：预算耗尽/异常/忙的 pump 结果不再降级到下一通道，直接返回 `timeout=true, incomplete=true, channelFailed=true, failReason=timeout|channel_busy|exec_error`，避免命令可能仍在后台执行时落到应用 uid 的 local 通道重跑。**第四批前旧实现为「触发后固定给 20 秒读结果、不受调用方 timeout 约束」。
 
 **并发（未发布修复）**：`PumpChannel` 进程内互斥；已有 pump 正在执行时，其它线程的调用**立即**返回
-`exit:1`、`err:"pump: 忙（另一条 pump 正在执行）"`、`ok:false`、`channel:"pump"`，不再并发覆盖 `/sdcard/.c/run`。
+`exit:1`、`err:"pump: 忙（另一条 pump 正在执行）"`、`ok:false`、`channel:"pump"`、`channelFailed:true`、`failReason:"channel_busy"`，**不再并发覆盖 `/sdcard/.c/run`，也不再降级到其他通道重试**（`ChannelFallback`：pump 失败直接返回）。
 同一线程内的自调用（pump 内部经 HTTP 调 `/api/df-run` 等）可重入。该锁只覆盖本进程，**不解决** `leap_link` 常驻与 pump 的底层冲突（待上机验证）。
 
 **★ 设计要点**：
@@ -550,13 +550,13 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 | 2026-12-19 | v1.5（随 v0.1.6-exp.8 发布） | §3.16 ActiveLink 多应用分发：订阅计划预编译、事件共享帧、遥测模板缓存、`lastSeq`/`Last-Event-ID` 128 条事件短窗重放、`epoch`/`hello.signals`/`overflow`/`replay_gap`、SSE `id:`、默认 64 会话/256 队列；§3.8 `/api/state` 回退采样单飞合并。旧 `c11-link/1` 客户端不传游标时行为不变；exp.7 及更早不含本次增强 |
 | 2026-12-19 | v1.6（随 v0.1.6-exp.8 发布；部分实车验证） | 新增 §3.18 `/api/boot-adb`（status/enable/disable/run[&force=1]，强制 token；`force=1` 为诊断模式）；`BootAdbReceiver` 每次 `BOOT_COMPLETED` 拉起前台底座并执行 `BootAdbManager` 快速路径，取代一次性 `BootOnceReceiver`；实测内置 dfx 成功为 exit=2 且 stdout 空；手动 force 路径实车成功 8.803s；真实重启 receiver/worker 实跑但 0→1 自动冷启未隔离验证；`BootAdbManagerTest` exp.8 发布版 52/0，main 追加未发布 `finish()` 修复后 55/0；详见 [BOOT_ADB.md](BOOT_ADB.md)。exp.7 及更早不含此功能 |
 | 2026-12-21 | 第四批（源码已提交 `fbb634f`，**未发布、未上机**） | §3.7 `/api/exec` 响应新增 `incomplete`/`channelFailed`/`failReason`，`ok` 严格化；§3.14 `/api/adb-tn` `exec` 新增 `timeout`（1000–15000ms）；授权侧 `throwOnUnauthorised=false` 等修复见 [GRANT.md](GRANT.md) 与 `C11Privilege.md`；CI run `50716818885` 通过；离线 JVM 10 组全过 |
-| 2026-12-21 | 第四批补丁（源码已提交 `025ad73`，**未发布、未上机**） | pump 预算下限未生效修复：新增纯 Java `PumpBudget`（`MIN_MS=30000`、`MAX_MS=60000`、`budgetMs()`），`PumpChannel.execLocked` 改用它；默认 `/api/exec` 15000ms 实际预算 30s，`>60000` 截到 60s；离线 JVM 新增 `PumpBudgetTest` 29/0、共 11 组全过；dev APK 2,613,130 B / `1AD16388…ECC22`；CI run `50720957011` 通过 |
+| 2026-12-21 | 第四批补丁（源码已提交，**未发布、未上机**） | pump 预算下限未生效修复：新增纯 Java `PumpBudget`（`MIN_MS=30000`、`MAX_MS=60000`、`budgetMs()`），`PumpChannel.execLocked` 改用它；默认 `/api/exec` 15000ms 实际预算 30s，`>60000` 截到 60s；离线 JVM 新增 `PumpBudgetTest` 29/0、共 12 组全过；dev APK 2,609,068 B / `979ECCFC…6BA0E9`。**同批 `c6a0ced`**：N-13 删除无实现的无障碍死代码（底座+Dvr，−304 行）；新增 `ChannelFallback`，pump 的忙/预算耗尽/异常不再降级到下一通道重跑（避免重复执行或权限降级）；Dvr APK 732,802 B / `B4DCD1F6…707` |
 
 ---
 
 ## 2026-12-20 负责人审计整改：接口变更摘要
 - **已下线/收敛（A-07/N-04）**：`/api/someip`（含 `native=1`、publish、collect、daemon custom args 等）整体下线（返回 code 1610）；`/api/state?light=` 线下（code 1120）；`/api/vehicle?set=&op=` 下线（code 1507，`get` 保留）；`/api/leap-bridge` 仅保留内部固定 `sync=system_log_service`，任意 `svc/desc/code/args` 返回 code 1520；`/api/wheel` 保留 Media 所需 mode/forward/target 与白名单动作（`launch:包名`、`media:标准键`、`exec:input keyevent 3|4|223|224`），任意 shell/`publish` 动作拒绝 code 1713/1712。
-- **安全加固（非鉴权改造）**：HTTP 仅绑定 `127.0.0.1`；Host 仅允许回环主机名，Origin/Referer 存在时仅允许回环来源（N-05）；`/api/exec`、`/api/logserver`、`/api/df-run`、`/api/fuse`、`/api/leap-bridge`、`/api/df-probe` 等 handler 失败/异常返回 `success:false` 并记录日志（N-06/N-07）；DVR `grantAssistAccess` 修复读取失败/`null`/覆盖写无障碍列表问题（N-13）。
+- **安全加固（非鉴权改造）**：HTTP 仅绑定 `127.0.0.1`；Host 仅允许回环主机名，Origin/Referer 存在时仅允许回环来源（N-05）；`/api/exec`、`/api/logserver`、`/api/df-run`、`/api/fuse`、`/api/leap-bridge`、`/api/df-probe` 等 handler 失败/异常返回 `success:false` 并记录日志（N-06/N-07）；DVR `grantAssistAccess` 的读取/覆盖写问题曾随第四批处理，**后于 2026-12-21 N-13 整段删除**（组件不存在，无任何实现）。
 - **搁置（负责人决定）**：高熵 token/本机客户端鉴权改造、`/api/exec` 仅管理员/默认禁用——保持现开放低门槛模型；A-02 作为已知接受风险记录。
 - **BootAdb**：负责人接收开机 DF 快速路径，红线文档已修订（仍保留默认开关/`op=disable`/有界重试/不碰车锁哨兵车控等）。**DVR 直连取帧**：负责人认可，`ARCHITECTURE.md` 口径已修订。仓库公开为本意。
 
@@ -571,10 +571,26 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 
 ---
 
-## 2026-12-21 第四批补丁：pump 预算修复（源码 `025ad73`，未发布、未上机）
+## 2026-12-21 第四批补丁：pump 预算与降级修复（源码 `025ad73`、`c6a0ced`，未发布、未上机）
 
-- **问题**：第四批 `fbb634f` 在 `ExecChannels.PumpChannel` 声明了 `PUMP_MIN_BUDGET_MS=30000` / `PUMP_MAX_BUDGET_MS=60000`，但 `execLocked` 实际写成 `final long budget = timeout <= 0 ? PUMP_MAX_BUDGET_MS : timeout;`——正的 `timeout` 既未抬到 30s 下限、也未截到 60s 上限。默认 `/api/exec` 的 `timeout=15000` 只给 pump 15 秒，短于一次正常泵的 15–25 秒；预算耗尽时返回 `timeout=true, incomplete=true, channelFailed=true, failReason="timeout"`，`Sh.run` 因 `channelFailed` 继续尝试下一通道（可能落到 local）。**这是相对第四批前旧行为（触发后固定给 20s 读结果）的回归。**
+### A. pump 预算下限未生效（`025ad73`）
+
+- **问题**：第四批 `fbb634f` 在 `ExecChannels.PumpChannel` 声明了 `PUMP_MIN_BUDGET_MS=30000` / `PUMP_MAX_BUDGET_MS=60000`，但 `execLocked` 实际写成 `final long budget = timeout <= 0 ? PUMP_MAX_BUDGET_MS : timeout;`——正的 `timeout` 既未抬到 30s 下限、也未截到 60s 上限。默认 `/api/exec` 的 `timeout=15000` 只给 pump 15 秒，短于一次正常泵的 15–25 秒。**这是相对第四批前旧行为（触发后固定给 20s 读结果）的回归。**
 - **修复**：新增纯 Java `PumpBudget`（`apps/C11Privilege/.../PumpBudget.java`）：`budgetMs(timeout)` 对正值夹到 `[30000, 60000]`，`timeout<=0` 取 `60000`；`ExecChannels.execLocked` 改为 `final long budget = PumpBudget.budgetMs(timeout);`，删除未使用的两个旧常量；`deadlineAll` 与触发后 20s 读窗仍取 `min(triggerDone+20000, deadlineAll)`，不改其他逻辑。
 - **效果**：`/api/exec` 不带 `timeout`（15000ms）→ 实际预算 30s；`timeout=45000` → 45s；`timeout=120000` → 60s。只改 pump 通道预算，不动 `/api/adb-tn`、`local` 通道、`BootAdb`/`runDirect`。
-- **测试**：新增 `tests/offline/tests/PumpBudgetTest.java`（29 项：默认 15s→30s、下限/上限边界、`<=0`/负值取 60s、区间不变式），接入 `run.ps1`；离线 JVM **11 组全过**（退出码 0）。
-- **构建与验证**：补丁后 `clean assembleDebug` 得 dev APK **2,613,130 B**，SHA-256 `1AD163883F82EF0ACEF14CD92BB96AD6AA74294F9BEB27E24CFB770C906ECC22`（versionCode 7 / versionName 0.1.6）；`dexdump` 核对 `classes9.dex` 含 `PumpBudget`（`MIN_MS=30000`、`MAX_MS=60000`）且 `PumpChannel.execLocked` 调用 `PumpBudget.budgetMs(J)J`。CI run `50720957011` `offline-jvm-tests` success。**未发布、未 bump、未动 exp.8 tag/资产；未装车、未上机复验**（补丁仅离线验证；车机上仍是补丁前构建）。
+- **测试**：新增 `tests/offline/tests/PumpBudgetTest.java`（29 项：默认 15s→30s、下限/上限边界、`<=0`/负值取 60s、区间不变式），接入 `run.ps1`。
+
+### B. pump 失败不再降级重跑（`c6a0ced`）
+
+- **问题**：预算耗尽/异常/忙的 pump 结果带 `channelFailed=true`，`Sh.run` 的通用降级会尝试下一通道，最终可能落到应用 uid 的 local 通道重跑——超时或异常时命令可能仍在后台执行，会**重复执行**或**权限降级**。
+- **修复**：新增纯 Java `ChannelFallback`（`apps/C11Privilege/.../ChannelFallback.java`）：`shouldFallback(channel, channelFailed)` 对 `channelFailed` 且通道非 `pump` 返回 `true`，pump 一律返回 `false`。`Sh.Result.shouldFallback()` 改为调用它，`Sh.run` 注释同步。非 pump 通道（bridge/adb/local）的原有降级语义不变。
+- **效果**：pump 的忙、预算耗尽、内部异常均直接返回 `channel:"pump"` + `channelFailed:true` + 对应 `failReason`，调用方自行决定是否重试；不再可能落到 local 重跑。
+- **测试**：新增 `tests/offline/tests/ChannelFallbackTest.java`（9 项），接入 `run.ps1`。
+
+### C. N-13：无障碍死代码删除（`c6a0ced`）
+
+- **背景**：`C11Privilege` 与 `C11Dvr` 都没有 `AccessibilityService` 实现，`grantAssistAccess()` 只能 `pm enable` 一个不存在的组件、必失败；`awaitA11yReady()` 因 `enabled_accessibility_services` 永不含本包而每次冷启动白等 30s；`PermissionCenter.autoGrant()` 是返回 0 的桩。旧 CarTool 的 `C11AssistService` 职责（自动点系统 Demo「turn on adb wifi」、自动确认 ADB 授权弹窗）早已被 `dfx` 静默 `setprop` 路线取代，未迁入底座。
+- **处置**：删除底座与 Dvr 的 `grantAssistAccess()`、`GrantAccess` 合并回读、`awaitA11yReady()` 与 30s 等待常量、两处 `PermissionCenter` 桩，合计 **−304 行**。删除后 `autoConnectLocal` 不再等待、冷启动立即发起连接；`/api/grant` 的 `nl/overlay/secure` 路径不受影响。
+- **构建**：底座与 Dvr 均重新 `clean assembleDebug`；`dexdump` 核对两包已无 `C11AssistService`/`PermissionCenter`/`GrantAccess`/`enabled_accessibility_services` 符号，`Sh$Result.shouldFallback` 字节码调用 `ChannelFallback.shouldFallback`，pump 预算调用保持 `PumpBudget.budgetMs`。
+- **测试**：离线 JVM **12 组全过**（新增 `ChannelFallbackTest` 9/0；`PumpBudgetTest` 29/0）。
+- **构建与验证**：`025ad73` 后底座 dev APK 2,613,130 B / `1AD16388…ECC22`；`c6a0ced` 后底座 **2,609,068 B**，SHA-256 `979ECCFC6FCDCBAEC19ECAB9DB75956A0A5C7E2BB44F771AFD10BAB69B6BA0E9`，Dvr **732,802 B**，SHA-256 `B4DCD1F671E7D18FAE3FDC2C84875A879EBEE638EDA11E8A32CFF46B88E70307`（v7/0.1.6，未发布、未上机）。**未发布、未 bump、未动 exp.8 tag/资产；未装车，车机上仍是补丁前构建。**

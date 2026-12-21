@@ -30,7 +30,7 @@ C11Dvr 是从 C11CarTool 的录像/环视能力中拆出的独立应用，目标
 - **取帧/编码/落盘**：AIS/QCarCam 取帧（1280×960 等，相机 HAL 由车机提供），MediaCodec H265 优先/HEVC 硬编，MP4 安全写入（临时文件→moov→原子改名，断电保护）。
 - **多路录像与配额**：多路同时录制（已做过 4 路实车实验）、分段、重要片段标记、水位清理、配额/存储策略、录前空间判断。
 - **低开销**：D1 优化后无 Java 每帧分配/大幅减少拷贝，CPU 与发热明显下降；`H264ByteRingBuffer`、`MotionDetector` 为事件回看/哨兵检测准备。
-- **播放/辅助界面**：录像/回放 Activity、转向弹窗、权限/自启辅助（`assist/PermissionCenter`、`BootGuard`/`BootReceiver` 等）。
+- **播放/辅助界面**：录像/回放 Activity、转向弹窗、权限/自启辅助（`BootGuard`/`BootReceiver` 等；原 `assist/PermissionCenter` 桩已于 2026-12-21 N-13 删除，无功能依赖）。
 - **环视原型**：`avm/` 的 `BevStitcher`/`FisheyeModel`/`Homography`/`BevActivity`；第三人称视角仍属后续目标。
 
 ### 3.2 当前重要边界/待办
