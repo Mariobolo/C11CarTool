@@ -1,0 +1,44 @@
+C11Suite — NOTICE
+
+Copyright (c) 2026 C11Suite contributors.
+
+1. Original source code and documentation
+   Original source code and documentation authored by the C11Suite contributors
+   are licensed under the MITNC License (see LICENSE): a modified MIT license
+   with an additional Non-Claude-AI restriction. This is a custom license, not
+   the standard OSI-approved MIT License and not OSI-approved open source.
+   SPDX: LicenseRef-MITNC.
+
+2. Precompiled binaries remain closed-source / excluded from the MITNC grant
+   The MITNC License does NOT apply to the following precompiled binaries or
+   other binary artifacts in this repository (all rights reserved by their
+   respective rights holders; no license or sublicense is granted to copy,
+   modify, or redistribute them except as expressly permitted by the rights
+   holder):
+   - apps/C11Privilege/app/src/main/assets/dfx
+   - apps/C11Privilege/app/src/main/assets/pubinit
+   - apps/C11Privilege/app/src/main/assets/someip/c11sub
+   - apps/C11Privilege/app/src/main/assets/someip/leap_link
+   - apps/C11Privilege/app/src/main/assets/someip/vsomeip_sub
+   - apps/C11Dvr/app/src/main/jniLibs/arm64-v8a/*.so
+     (including libais_client.so, libbase.so, libc++.so, libcutils.so,
+      libmmosal_proprietary.so, libqccamjni.so, libuhab.so, libutils.so,
+      libvndksupport.so)
+   - Historical build outputs and any debug/release APK produced from this
+     repository; GhostLock/UAR binaries and other research artifacts are kept
+     outside the public repository and are not licensed here.
+   - Gradle wrapper JAR files (Gradle wrapper artifacts) are third-party
+     build-tool components subject to the Gradle project's licenses.
+
+3. Third-party components
+   Third-party libraries, tools, and components (including Android/NDK build
+   tooling, Gradle, and vendor-supplied libraries) remain subject to their own
+   licenses and notices. Nothing in this repository grants rights to
+   third-party material beyond those licenses. This NOTICE is not a complete
+   third-party license bundle; verify upstream notices before redistribution.
+
+4. Personal / sensitive data
+   ADB keys, tokens, certificates, private addresses, VIN/serial numbers,
+   local filesystem paths, vehicle logs/screenshots and authorization
+   credentials are not part of the licensed Software and must not be
+   redistributed.
