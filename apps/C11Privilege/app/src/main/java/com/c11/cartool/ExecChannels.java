@@ -122,16 +122,14 @@ public final class ExecChannels {
             }
         }
 
-        /**
-         * [2026-12-21 N-14] 单次 pump 的预算上限：一次完整泵约 15~25s，否则锁会被级联超时拖到 ~225s。
-         * 调用方 timeout 低于下限时按 PUMP_MIN_BUDGET_MS 计（否则默认 10s 会让每次 pump 必超时）；
-         * 高于上限时按 PUMP_MAX_BUDGET_MS 截断，并严格按预算放弃等待。
+        /*
+         * [2026-12-21 N-14 + 补丁] 单次 pump 的预算：一次完整泵约 15~25s，否则锁会被级联超时拖到 ~225s。
+         * 调用方 timeout 低于下限时按 PumpBudget.MIN_MS 计（否则默认 15s 会让每次 pump 必超时）；
+         * 高于上限时按 PumpBudget.MAX_MS 截断，并严格按预算放弃等待。
+         * 计算集中在 PumpBudget.budgetMs()（纯 JVM 可单测）：正值夹到 [30s, 60s]，<=0 取 60s。
          */
-        private static final long PUMP_MIN_BUDGET_MS = 30000;
-        private static final long PUMP_MAX_BUDGET_MS = 60000;
-
         private Sh.Result execLocked(String cmd, long start, long timeout) {
-            final long budget = timeout <= 0 ? PUMP_MAX_BUDGET_MS : timeout;
+            final long budget = PumpBudget.budgetMs(timeout);
             final long deadlineAll = start + budget;
             // ★ 每次调用生成唯一文件名，彻底避免与其他 App 冲突
             String id = Long.toHexString(start) + "_" + SEQ.incrementAndGet();
@@ -198,7 +196,7 @@ public final class ExecChannels {
 
                 // 5. 轮询输出：从触发完成起至少等 20 秒。
                 long triggerDone = System.currentTimeMillis();
-                // [2026-12-21 N-14] 触发后给 20s 读结果，但绝不超过调用方 timeout（不再硬编码出 225s 持锁）。
+                // [2026-12-21 N-14 + 补丁] 触发后给 20s 读结果，但绝不超过本次预算（不再硬编码出 225s 持锁）。
                 long deadline = Math.max(triggerDone, Math.min(triggerDone + 20000, deadlineAll));
                 String out = null;
                 boolean markerFound = false;

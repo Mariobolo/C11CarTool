@@ -8,9 +8,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\offline\run.ps1
 
 Requires JDK 17 (`javac`/`java` on PATH or `JAVA_HOME` set). The script compiles the production classes listed below against the small stubs in `stubs/`, then runs the test mains in `tests/`. It exits non-zero on any failure. No Gradle/Android SDK/network/car is required.
 
-Production sources compiled: `ActiveLinkManager`, `MiniJson`, `VehicleSignalNormalizer`, `VehicleState`, `shared/ActiveLinkClient`, `BootAdbManager`.
+Production sources compiled: `ActiveLinkManager`, `MiniJson`, `VehicleSignalNormalizer`, `VehicleState`, `shared/ActiveLinkClient`, `BootAdbManager`, `PumpBudget`.
 Stubs are minimal test doubles only; they are not production implementations.
 
 `AuditRegressionTest` covers: old SSE handler must not steal the new connection hello on re-attach; failed renew must not mutate subscriptions.
 `BootAdbManagerTest` covers the BootAdb state machine (exit=2/empty-stdout car behavior, force diagnostics, bounds, finish consistency).
+`PumpBudgetTest` covers the pump single-run budget clamp (positive timeout clamped to [30s, 60s]; default 15s raised to 30s floor; >60s truncated; <=0 uses 60s) — added 2026-12-21 because the first N-14 cut declared the 30s floor without applying it.
 Note: WebServer/Wheel/DVR security fixes are not covered by these pure-JVM tests; they need Android/instrumentation or on-car validation.
