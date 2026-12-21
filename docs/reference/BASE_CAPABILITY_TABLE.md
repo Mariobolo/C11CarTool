@@ -1,6 +1,6 @@
 # C11Privilege 底座能力清单（车友分享版）
 
-> **⚠️ 2026-12-21 状态说明（阅读本文前必看）**：本文是 **2026-12-18 的能力快照**，保留历史口径。此后 2026-12-20 负责人审计整改已**下线/收敛**其中部分条目：`/api/someip` 全部 legacy 路由（含通用发送/采样/native，现返回 code 1610）、`/api/state?light=`（1120）、`/api/vehicle?set=/op=`（1507）、`/api/leap-bridge` 任意 svc/desc/code/args（1520，仅保留内部固定 `sync=system_log_service`）、`/api/wheel` 任意 shell/publish 动作（1713/1712，仅白名单）；`a11y` 无障碍自授权已删除（2026-12-21 N-13）。
+> **⚠️ 2026-12-21 状态说明（阅读本文前必看）**：本文是 **2026-12-18 的能力快照**，保留历史口径。2026-12-20 审计整改曾临时**下线/收敛**部分通用写入口；**2026-12-21 负责人决定已恢复通用底层写通道**：`/api/someip`（发布/采样/常驻/native）、`/api/state?light=`、`/api/vehicle?set=/op=`、`/api/leap-bridge` 任意 `svc/desc/code/args`、`/api/wheel` 通用动作（含 `publish:`/`exec:`）；均强制 token + ACL + 审计，Host/Origin 回环校验保留；`a11y` 无障碍自授权仍不存在（N-13 已删除）。通用通道使用方式以 [SIGNALS_AND_CAR_CONTROL_USAGE.md](SIGNALS_AND_CAR_CONTROL_USAGE.md) 与共享清单为准。
 > **现行能力清单**以 [`shared/capabilities/c11_capabilities.json`](../../shared/capabilities/c11_capabilities.json) 为单一事实来源（底座前端 `MainActivity` 读取同一文件渲染）；信号/车控使用总览见 [SIGNALS_AND_CAR_CONTROL_USAGE.md](SIGNALS_AND_CAR_CONTROL_USAGE.md)，协议细节见 [PROTOCOL.md](PROTOCOL.md)。本文与现行清单冲突处，**以清单/PROTOCOL 为准**。
 
 > 日期：2026-12-18　｜　版本口径：C11Privilege `v0.1.5-exp.6` 实验版（固定车控受控原语 + ACL v0/token 收口 + `/api/grant` 真实 ADB 通道 + 遥测派生量）

@@ -217,9 +217,9 @@ public final class PrivilegeWebServer {
             } else if (path.startsWith("/api/vehicle")) {
                 body = handleVehicle(path);
             } else if (path.startsWith("/api/someip")) {
-                // [2026-12-20 负责人决定 A-07/N-04] 遗留 SOME/IP 发布/采样/daemon custom args 全部下线；
-                // 仅保留 /api/state?source=someip 的只读缓存读取（SdCache）与固定 ActiveLink 事件面。
-                body = "{\"success\":false,\"error\":\"legacy /api/someip endpoint disabled by owner policy (2026-12-20); use /api/state?source=someip (read-only) or /api/link\",\"code\":1610}";
+                // [2026-12-21 负责人决定] 恢复通用底层 SOME/IP 发布/采样通道（仍强制 token + ACL + 审计）；
+                // 底座只做底层通道，具体功能/信号由 App 按字典自行组装。
+                body = handleSomeIp(path);
             } else if (path.startsWith("/api/state")) {
                 body = handleState(path);
             } else if (path.startsWith("/api/wheel")) {
@@ -820,22 +820,27 @@ public final class PrivilegeWebServer {
         boolean ok = true;
         try {
             String sync = param(path, "sync");
+            if (sync != null && !sync.isEmpty()) {
+                sb.append(",\"sync\":\"").append(esc(LeapmotorBridge.callSyncLog(sync))).append("\"");
+            }
             String svc = param(path, "svc");
             String desc = param(path, "desc");
             String codeS = param(path, "code");
-            String argsS = param(path, "args");
-            // [2026-12-20 A-07] 遗留任意 Binder transact(svc/desc/code/args) 下线；
-            // 只保留内部通用 pump 使用的固定 sync=system_log_service 触发，其他服务名拒绝。
-            if (svc != null || desc != null || codeS != null || argsS != null) {
-                return "{\"success\":false,\"error\":\"legacy arbitrary leap-bridge transact disabled by owner policy (2026-12-20)\",\"code\":1520}";
-            }
-            if (sync != null && !sync.isEmpty()) {
-                if (!"system_log_service".equals(sync)) {
-                    return "{\"success\":false,\"error\":\"leap-bridge sync only allows system_log_service\",\"code\":1521}";
+            if (svc != null && desc != null) {
+                int code = 1;
+                try { if (codeS != null) code = Integer.parseInt(codeS); } catch (Throwable ignored) { }
+                int[] args = null;
+                String argsS = param(path, "args");
+                if (argsS != null && !argsS.isEmpty()) {
+                    String[] ps = argsS.split(",");
+                    args = new int[ps.length];
+                    for (int k = 0; k < ps.length; k++) {
+                        try { args[k] = Integer.parseInt(ps[k].trim()); } catch (Throwable ignored) { }
+                    }
                 }
-                String syncRes = LeapmotorBridge.callSyncLog(sync);
-                if (syncRes == null || !syncRes.startsWith("transact ok=true")) ok = false;
-                sb.append(",\"sync\":\"").append(esc(syncRes)).append("\"");
+                sb.append(",\"tx\":\"")
+                  .append(esc(LeapmotorBridge.callTransact(svc, desc, code, args)))
+                  .append("\"");
             }
             String[] rel = LeapmotorBridge.listRelatedServices();
             sb.append(",\"services\":[");
@@ -1235,8 +1240,19 @@ public final class PrivilegeWebServer {
              */
             String lightStr = param(path, "light");
             if (lightStr != null && !lightStr.isEmpty()) {
-                // [2026-12-20 A-07] 遗留氛围灯写入口下线（不属于固定车控 6 键目录）。
-                return "{\"success\":false,\"error\":\"legacy light write disabled by owner policy (2026-12-20)\",\"code\":1120}";
+                // [2026-12-21 负责人决定] 恢复通用底层动作通道（氛围灯）；token 校验由 tokenRequired 保证。
+                try {
+                    String[] p = lightStr.split(",");
+                    int r = Integer.parseInt(p[0].trim());
+                    int g = p.length > 1 ? Integer.parseInt(p[1].trim()) : 0;
+                    int b = p.length > 2 ? Integer.parseInt(p[2].trim()) : 0;
+                    int a = p.length > 3 ? Integer.parseInt(p[3].trim()) : 0;
+                    String res = com.c11.cartool.LeapmotorBridge.setAmbientLight(r, g, b, a);
+                    Logger.info(TAG, "氛围灯 setRgb(" + r + "," + g + "," + b + "," + a + ") = " + res);
+                    return res;
+                } catch (Throwable t) {
+                    return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t)) + "\"}";
+                }
             }
 
             String src = param(path, "source");
@@ -1411,9 +1427,7 @@ public final class PrivilegeWebServer {
                 catch (Throwable t) {
                     return "{\"success\":false,\"error\":\"key 必须是整数\",\"code\":1711}";
                 }
-                if (!com.c11.cartool.vehicle.WheelService.setKeyAction(evt, action)) {
-                    return "{\"success\":false,\"error\":\"action 不在白名单（2026-12-20 策略）\",\"code\":1713}";
-                }
+                com.c11.cartool.vehicle.WheelService.setKeyAction(evt, action);
                 return "{\"success\":true,\"action\":\"set_key\"," +
                         "\"detail\":" + com.c11.cartool.vehicle.WheelService.toJson() + "}";
             }
@@ -1533,18 +1547,13 @@ public final class PrivilegeWebServer {
         String op  = param(path, "op");
         String val = paramDecoded(path, "value");
 
-        // [2026-12-20 A-07] 遗留 vehicle set/op 写入口下线；get 只读保留。
-        if (set != null || op != null) {
-            return "{\"success\":false,\"error\":\"legacy /api/vehicle set/op disabled by owner policy (2026-12-20)\",\"code\":1507}";
-        }
-
         if (get == null && set == null && op == null) {
             sb.append(",\"methods\":[")
               .append("\"vin\",\"model\",\"location\",\"address\",")
               .append("\"audio\",\"hwaudio\",\"vmoslist\",")
               .append("\"logenable\",\"ktvplaying\"]")
-              .append(",\"setters\":[]")
-              .append(",\"ops\":[]")
+              .append(",\"setters\":[\"location\",\"address\"]")
+              .append(",\"ops\":[\"logopen\",\"logclose\",\"ktvopen\",\"ktvclose\"]")
               .append(",\"service\":\"system_sdk_service\"");
             return sb.append(",\"hint\":\"用 ?get=<方法名> 或 ?set=<名>&value=<值>\"}").toString();
         }

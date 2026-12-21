@@ -554,7 +554,9 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 
 ---
 
-## 2026-12-20 负责人审计整改：接口变更摘要
+## 2026-12-20 负责人审计整改：接口变更摘要（**2026-12-21 已按负责人决定恢复通用写通道**）
+
+> **2026-12-21 恢复说明**：为支持“全车信号/全车控、底座只对接底层不逐功能适配”，负责人决定恢复以下通用写入口；实现上仍强制 token + ACL + 审计、保留 Host/Origin 回环校验。恢复范围：`/api/someip` 全部路由（native/publish/collect/wheel/daemon/deploy）、`/api/state?light=`、`/api/vehicle?set=&op=`、`/api/leap-bridge` 任意 `sync/svc/desc/code/args`、`/api/wheel` 通用动作（`launch:`、`media:`、`publish:`、`exec:`）。使用方式见 [SIGNALS_AND_CAR_CONTROL_USAGE.md](SIGNALS_AND_CAR_CONTROL_USAGE.md)；以下 2026-12-20 原文仅作历史记录。
 - **已下线/收敛（A-07/N-04）**：`/api/someip`（含 `native=1`、publish、collect、daemon custom args 等）整体下线（返回 code 1610）；`/api/state?light=` 线下（code 1120）；`/api/vehicle?set=&op=` 下线（code 1507，`get` 保留）；`/api/leap-bridge` 仅保留内部固定 `sync=system_log_service`，任意 `svc/desc/code/args` 返回 code 1520；`/api/wheel` 保留 Media 所需 mode/forward/target 与白名单动作（`launch:包名`、`media:标准键`、`exec:input keyevent 3|4|223|224`），任意 shell/`publish` 动作拒绝 code 1713/1712。
 - **安全加固（非鉴权改造）**：HTTP 仅绑定 `127.0.0.1`；Host 仅允许回环主机名，Origin/Referer 存在时仅允许回环来源（N-05）；`/api/exec`、`/api/logserver`、`/api/df-run`、`/api/fuse`、`/api/leap-bridge`、`/api/df-probe` 等 handler 失败/异常返回 `success:false` 并记录日志（N-06/N-07）；DVR `grantAssistAccess` 的读取/覆盖写问题曾随第四批处理，**后于 2026-12-21 N-13 整段删除**（组件不存在，无任何实现）。
 - **搁置（负责人决定）**：高熵 token/本机客户端鉴权改造、`/api/exec` 仅管理员/默认禁用——保持现开放低门槛模型；A-02 作为已知接受风险记录。

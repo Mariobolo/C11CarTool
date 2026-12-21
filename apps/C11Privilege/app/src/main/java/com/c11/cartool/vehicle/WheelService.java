@@ -116,33 +116,9 @@ public final class WheelService {
             return true;
         }
         String a = action.trim();
-        if (!isAllowedAction(a)) {
-            Log.w(TAG, "拒绝按键动作（不在白名单）: " + a);
-            return false;
-        }
         keyActions.put(evt, a);
         Log.i(TAG, "按键 " + keyName(evt) + " -> " + a);
         return true;
-    }
-
-    /**
-     * [2026-12-20 A-07] 方控自定义动作白名单：
-     * launch:仅包名；media:仅标准媒体键名；
-     * exec:仅允许 input keyevent 3/4/223/224（桌面/返回/息屏/亮屏，Media 预设）；
-     * publish（SOME/IP 任意发布）已随 /api/someip 下线，拒绝。
-     */
-    public static boolean isAllowedAction(String action) {
-        if (action == null || action.trim().isEmpty()) return true;
-        String a = action.trim();
-        int c = a.indexOf(':');
-        String cmd = c > 0 ? a.substring(0, c) : a;
-        String arg = c > 0 ? a.substring(c + 1).trim() : "";
-        switch (cmd) {
-            case "launch": return arg.matches("[A-Za-z0-9_.]+");
-            case "media": return arg.matches("play|pause|playpause|next|prev|stop");
-            case "exec": return arg.matches("input keyevent (3|4|223|224)");
-            default: return false;
-        }
     }
 
     /** 清除所有映射。 */
@@ -184,7 +160,6 @@ public final class WheelService {
     /** 执行动作字符串。 */
     private static String executeAction(String action) {
         try {
-            if (!isAllowedAction(action)) return "动作被策略拒绝（2026-12-20 白名单）";
             int c = action.indexOf(':');
             String cmd = c > 0 ? action.substring(0, c) : action;
             String arg = c > 0 ? action.substring(c + 1) : "";
@@ -195,7 +170,16 @@ public final class WheelService {
                 case "media":
                     return mediaKey(arg);
                 case "publish":
-                    return "publish 动作已随 /api/someip 下线";
+                    // publish:service,event,value（通用 SOME/IP，随 /api/someip 恢复）
+                    String[] p = arg.split(",");
+                    if (p.length >= 3) {
+                        String r = com.c11.cartool.someip.SomeIpPublisher.publish(
+                                Integer.parseInt(p[0].trim()),
+                                Integer.parseInt(p[1].trim()),
+                                p[2].trim(), 3) > 0 ? "已发" : "未发";
+                        return "SOME/IP " + r;
+                    }
+                    return "publish 参数错误";
                 case "exec":
                     return com.c11.cartool.Sh.run(arg, 20000).out;
                 default:

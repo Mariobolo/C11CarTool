@@ -27,16 +27,16 @@
         {
           "path": "/api/state",
           "name": "车辆动态状态 / Settings 22 项 / live 诊断",
-          "access": "开放只读（无 light 参数）",
-          "desc": "默认优先读 leap_link → ActiveLink 快照（turn/speed/gear/locked/steeringAngle 等，缺字段不编造）；?source=settings 返回 22 项 Settings.Global；?source=live 只读诊断，不触发采样。?light= 已下线（code 1120）。",
-          "examples": ["curl '.../api/state'", "curl '.../api/state?source=settings'", "curl '.../api/state?source=live'"]
+          "access": "开放只读；带 ?light= 写动作强制 token",
+          "desc": "默认优先读 leap_link → ActiveLink 快照（turn/speed/gear/locked/steeringAngle 等，缺字段不编造）；?source=settings 返回 22 项 Settings.Global；?source=live 只读诊断，不触发采样。?light=r,g,b[,a] 为通用氛围灯动作通道（需 token，经 leapmotor Binder setAmbientLight）。",
+          "examples": ["curl '.../api/state'", "curl '.../api/state?source=settings'", "curl '.../api/state?source=live'", "curl '.../api/state?t=<token>&light=255,0,0'"]
         },
         {
           "path": "/api/vehicle",
-          "name": "车辆静态信息（仅 get）",
-          "access": "开放只读",
-          "desc": "仅只读 get。实际返回 methods 共 9 项（vin/model/location/address/audio/hwaudio/vmoslist/logenable/ktvplaying），setters/ops 为空；不带参数调用会自描述。?set=/op= 已下线（code 1507）。",
-          "examples": ["curl '.../api/vehicle'", "curl '.../api/vehicle?get=vin'"]
+          "name": "车辆静态信息 + SDK 配置/系统操作",
+          "access": "get 只读开放；set/op 需 token",
+          "desc": "get 实际 methods 共 9 项（vin/model/location/address/audio/hwaudio/vmoslist/logenable/ktvplaying）；setters=location/address；ops=logopen/logclose/ktvopen/ktvclose（经 system_sdk_service，需 token）。不带参数调用会自描述。",
+          "examples": ["curl '.../api/vehicle'", "curl '.../api/vehicle?get=vin'", "curl '.../api/vehicle?t=<token>&set=location&value=...'", "curl '.../api/vehicle?t=<token>&op=logopen'"]
         },
         {
           "path": "/api/record",
@@ -47,10 +47,10 @@
         },
         {
           "path": "/api/wheel",
-          "name": "方控按键 / 白名单动作",
+          "name": "方控按键 / 通用动作映射",
           "access": "只读开放；动作参数需 token",
-          "desc": "保留 Media 所需 mode/forward/target 与白名单动作（launch:包名、media:标准键、exec:input keyevent 3|4|223|224）；任意 shell/publish 动作拒绝（1713/1712）。无真实事件源订阅回调。",
-          "examples": ["curl '.../api/wheel'"]
+          "desc": "mode/forward/target 与动作映射恢复通用：launch:包名、media:键名、publish:service,event,value（SOME/IP）、exec:任意命令；动作参数需 token。真实 WHEEL/CAN 按键语义与去重仍待标定。",
+          "examples": ["curl '.../api/wheel'", "curl '.../api/wheel?t=<token>&mode=custom'", "curl '.../api/wheel?t=<token>&key=4112&action=launch:com.example.app'"]
         },
         {
           "path": "/api/fuse",
@@ -86,11 +86,18 @@
           "examples": ["curl '.../api/logserver?t=<token>&op=open'"]
         },
         {
-          "path": "/api/leap-bridge",
-          "name": "跨域 Binder（仅内部固定 sync）",
+          "path": "/api/someip",
+          "name": "通用 SOME/IP 发布 / 采样 / 常驻（恢复）",
           "access": "强制 token",
-          "desc": "仅保留固定 sync=system_log_service（触发日志存盘）。任意 svc/desc/code/args 已下线（code 1520）。",
-          "examples": ["curl '.../api/leap-bridge?t=<token>&sync=system_log_service'"]
+          "desc": "通用底层总线通道：?native=1&service=&event=&instance=&group=&app=&value= 原生发布；?service=&event=&value=[&count=&targets=] 发布；collect/wheel/raw/deploy 采样与部署；daemon=start|stop|status|snapshot|tail 常驻事件输出。发什么由调用方决定，底座不逐功能适配；需 token + ACL + 审计，勿在行车中执行写操作。",
+          "examples": ["curl '.../api/someip?t=<token>'", "curl '.../api/someip?t=<token>&service=36913&event=1005&value=1'"]
+        },
+        {
+          "path": "/api/leap-bridge",
+          "name": "跨域 Binder 通用调用（恢复）",
+          "access": "强制 token",
+          "desc": "通用 leapmotor 域 Binder：?sync=<service> 触发 syncLog；?svc=&desc=&code=&args= 调 transact（逗号分隔整数）；不传参数可列相关服务。需 token + ACL + 审计。",
+          "examples": ["curl '.../api/leap-bridge?t=<token>&sync=system_log_service'", "curl '.../api/leap-bridge?t=<token>&svc=...&desc=...&code=...&args=1,2'"]
         },
         {
           "path": "/api/df-probe",
@@ -175,21 +182,16 @@
     {"name": "local", "desc": "App 自身 shell u0_aXXX · 毫秒级 · 兜底，能力弱"}
   ],
   "disabled": [
-    {"path": "/api/someip（全部 legacy 路由）", "desc": "2026-12-20 负责人整改下线，返回 code 1610；读取请用 /api/state（只读快照/诊断）或 ActiveLink，不要再用通用 SOME/IP 发布。任意 SOME/IP/广播/壳指令均不在当前能力范围内。"},
-    {"path": "/api/state?light=", "desc": "已下线（code 1120）；氛围灯写不再开放。"},
-    {"path": "/api/vehicle?set= / ?op=", "desc": "已下线（code 1507）；/api/vehicle 仅保留只读 get。"},
-    {"path": "/api/leap-bridge 任意 svc/desc/code/args", "desc": "已下线（code 1520）；仅固定 sync=system_log_service。"},
-    {"path": "/api/wheel 任意 shell/publish 动作", "desc": "拒绝（code 1713/1712）；仅白名单动作（launch/media 标准键/keyevent 3/4/223/224）。"},
     {"path": "无障碍自授权（a11y）", "desc": "两个 App 均无 AccessibilityService 实现，2026-12-21 N-13 已删除 grantAssistAccess/awaitA11yReady/PermissionCenter 桩。首连 ADB 授权由用户在车机点一次「一律允许」。"},
     {"path": "旧 token c11debug", "desc": "不再接受；请从 /api/info 的 auth.token 取当前每日 token。"}
   ],
   "redlines": [
     "本底座仅用于个人/授权车辆研究；请勿在行车过程中调试或执行写操作。",
     "纯内存/不落盘原则：不写系统分区，不改 verity，不改 SELinux，不加载 ko，不碰 QNX。",
-    "不碰车锁、车门、后备箱、哨兵、车控指令；车控仅限 /api/car/control 的 6 条固定 Settings.Global 单键（4 开 2 限），无其它任意 Settings/广播/SOME-IP/壳/ADB 回退。",
+    "通用底层通道（SOME/IP 发布/采样、Binder 通用调用、氛围灯、车辆 SDK set/op、方控动作、命令泵、固定车控）会真实改变车辆状态或执行命令，风险显著高于只读；仅在驻车/授权车辆上由可信 App 调用，勿在行车中执行写操作。",
     "测试阶段不做开机自启自动 DF / panic 循环；实验能力失败即停。",
     "token 是共享入口凭证，不是强隔离；不要把 8092 暴露到外网，不要把 token 写入公开日志。",
-    "信号字典（351 条）是释义参考，不等于全部可写/可订阅；实际仅以 /api/state、ActiveLink 等现行只读能力与 6 条固定车控为准。"
+    "信号字典（351 条）是释义参考；通用 SOME/IP/ActiveLink 可直接对接底层，具体参数/编码/语义由调用方按字典与实车标定确认，不编造。"
   ],
   "docs": [
     "docs/reference/SIGNALS_AND_CAR_CONTROL_USAGE.md（信号/翻译/车控使用总览）",
