@@ -396,17 +396,8 @@ public final class Sh {
                 } catch (Exception e) {
                     Logger.warn(TAG, "授权固化异常: " + e.getMessage());
                 }
-                try {
-                    Logger.info(TAG, "无障碍自授权: " + grantAssistAccess());
-                } catch (Exception e) {
-                    Logger.warn(TAG, "无障碍自授权异常: " + e.getMessage());
-                }
-                try {
-                    int n = com.c11.cartool.assist.PermissionCenter.autoGrant(appContext);
-                    Logger.info(TAG, "静默权限授予: " + n + " 项");
-                } catch (Throwable e) {
-                    Logger.warn(TAG, "静默权限授予异常: " + e.getMessage());
-                }
+                // [2026-12-21 N-13 处置] 无障碍自授权与 PermissionCenter 桩均已删除：
+                // 两 App 都没有 AccessibilityService 实现，原调用只会 pm enable 一个不存在的组件并必失败。
                 notifyStateChanged();
             });
         } else {
@@ -426,114 +417,15 @@ public final class Sh {
     }
 
 
-    /**
-     * [v0.3.26] 用 ADB（shell uid=2000）为自己授权无障碍服务：
-     * pm enable 组件 + 追加写入 enabled_accessibility_services + accessibility_enabled=1。
-     * 追加而非覆盖，避免清掉用户已启用的其它无障碍服务。
-     */
-    public static String grantAssistAccess() {
-        /*
-         * [2026-12-21 N-12] 4 次 shell 全部移出 adbLock（旧实现整段持锁且不检查 exit）。
-         * 语义收紧：只做「合并追加 + 回读验证」；读失败/返回 "null"（Settings 的“无值”）都按空处理，
-         * 不把字面量 null 写进系统设置；写后回读确认本组件确已在列表中，才报成功。
-         */
-        AdbClient c;
-        synchronized (adbLock) { c = adbClient; }
-        if (c == null || !c.isConnected()) return "未连接，跳过";
-        if (appContext == null) return "上下文为空，跳过";
-        String comp = appContext.getPackageName()
-                + "/com.c11.cartool.assist.C11AssistService";
-        return GrantAccess.mergeAssist(c, comp);
-    }
-
-    /** [2026-12-21 N-12] 无障碍授权核心（锁外执行，可被 /api/grant?what=a11y 复用做回读/撤销）。 */
-    static final class GrantAccess {
-        static String shellSafe(String s) {
-            return s == null ? "" : s.replace("'", "'\\''");
-        }
-
-        static String readServices(AdbClient c) {
-            Result cur = c.shell("settings get secure enabled_accessibility_services", 6000);
-            if (!cur.ok()) return null;
-            String v = cur.out == null ? "" : cur.out.trim();
-            if (v.equals("null") || v.equalsIgnoreCase("__NO_ACCESS__")) return "";
-            return v;
-        }
-
-        static String mergeAssist(AdbClient c, String comp) {
-            StringBuilder sb = new StringBuilder();
-            Result en = c.shell("pm enable " + comp, 6000);
-            sb.append("pm enable exit=").append(en.exit);
-            if (!en.ok()) {
-                sb.append("（启用组件失败，放弃写入）");
-                return sb.toString();
-            }
-            String existing = readServices(c);
-            if (existing == null) {
-                sb.append(" | 读取 enabled_accessibility_services 失败，放弃写入");
-                return sb.toString();
-            }
-            sb.append(" | 现有=").append(existing.isEmpty() ? "(空)" : existing);
-            java.util.List<String> list = splitServices(existing);
-            if (list.contains(comp)) {
-                sb.append(" | 已在列表，无需追加");
-            } else {
-                list.add(comp);
-                String merged = joinServices(list);
-                Result put = c.shell(
-                        "settings put secure enabled_accessibility_services '" + shellSafe(merged) + "'", 6000);
-                sb.append(" | 追加 exit=").append(put.exit);
-                if (!put.ok()) {
-                    sb.append("（写入失败）");
-                    return sb.toString();
-                }
-                Result ae = c.shell("settings put secure accessibility_enabled 1", 5000);
-                sb.append(" | accessibility_enabled exit=").append(ae.exit);
-            }
-            // 回读验证：只有读回列表里确实含本组件才算成功。
-            String after = readServices(c);
-            boolean verified = after != null && splitServices(after).contains(comp);
-            sb.append(" | verified=").append(verified);
-            if (after != null) sb.append(" | 回读=").append(after.isEmpty() ? "(空)" : after);
-            return sb.toString();
-        }
-
-        static java.util.List<String> splitServices(String v) {
-            java.util.List<String> out = new java.util.ArrayList<>();
-            if (v == null || v.isEmpty()) return out;
-            for (String s : v.split(":")) {
-                String t = s.trim();
-                if (!t.isEmpty() && !out.contains(t)) out.add(t);
-            }
-            return out;
-        }
-
-        static String joinServices(java.util.List<String> list) {
-            StringBuilder b = new StringBuilder();
-            for (String s : list) {
-                if (b.length() > 0) b.append(':');
-                b.append(s);
-            }
-            return b.toString();
-        }
-    }
-
     /** 便捷方法：连接本地 adbd */
     public static boolean connectLocalAdb() {
         return connectAdb("127.0.0.1", 5555, 15000);
     }
 
     // ═══ 启动自动连接（打开 App 即后台重试）═══
-    // [v0.3.26] 开机策略：间隔 10s、上限 90s（9 次尝试）
-    // [v0.3.41] 减少重复授权弹窗优化（2026-12-09）：
-    //   问题：每次 connectAdb 未授权都会弹一次"允许调试"框；实测无障碍服务冷启动
-    //         需约 25s 才生效，而原策略 10s 间隔猛冲 9 次 → 前 2~3 次弹窗无人点 → 堆积卡死。
-    //   方案：① 首次连接前先等无障碍就绪（最多 30s）；② 指数退避替代固定间隔；
-    //         ③ 同一时刻只连一个地址（去掉 127.0.0.1/wlan0 双线并进）。
-    /** 首次连接前等待无障碍就绪的上限（毫秒）。实测冷启动约需 25s。 */
-    private static final long A11Y_READY_WAIT_MS = 30000;
-    /** 无障碍就绪检查间隔（毫秒） */
-    private static final long A11Y_READY_POLL_MS = 2000;
+    // [v0.3.41] 减少重复授权弹窗优化（2026-12-09）：原策略 10s 间隔猛冲 9 次 → 前 2~3 次弹窗无人点 → 堆积卡死。
+    // [2026-12-21 N-13 处置] 无障碍组件不存在，原「首次连接前先等无障碍就绪（最多 30s）」已整体删除：
+    //         自动连接立即发起；未授权只尝试一次即停（见下）。同一时刻只连一个地址。
 
     /**
      * 启动时自动连接 ADB。
@@ -548,7 +440,6 @@ public final class Sh {
      */
     public static void autoConnect(String host, int port, int timeoutMs) {
         submitAsync(() -> {
-            awaitA11yReady();
             Logger.info(TAG, "自动连接 ADB（单次尝试，失败即停以避免重复弹窗）...");
             boolean ok = connectAdb(host, port, timeoutMs) && isAdbConnected();
             if (ok) {
@@ -601,37 +492,6 @@ public final class Sh {
 
     /** 供 UI/诊断查询：最近是否处于未授权状态 */
     public static boolean isAuthPending() { return lastAuthFailed; }
-
-    /**
-     * 等待无障碍服务就绪（最多 {@link #A11Y_READY_WAIT_MS}）。
-     *
-     * <p>为什么需要：无障碍就绪前，ADB 授权弹窗没人自动点，会导致弹窗堆积。
-     * 先等它就绪，能显著减少"白弹"的授权框。</p>
-     *
-     * <p>注意：本方法不依赖 ADB（用本地 settings 读），无障碍未启用时最多等到超时。</p>
-     */
-    private static void awaitA11yReady() {
-        long deadline = System.currentTimeMillis() + A11Y_READY_WAIT_MS;
-        while (System.currentTimeMillis() < deadline) {
-            try {
-                // 本地读取（不依赖 ADB）：enabled_accessibility_services 含本包即视为就绪
-                String pkg = appContext == null ? null : appContext.getPackageName();
-                if (pkg != null) {
-                    String v = android.provider.Settings.Secure.getString(
-                            appContext.getContentResolver(),
-                            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-                    if (v != null && v.contains(pkg)) {
-                        Logger.info(TAG, "无障碍服务已就绪，开始自动连接 ADB");
-                        return;
-                    }
-                }
-            } catch (Throwable ignored) { }
-            try { Thread.sleep(A11Y_READY_POLL_MS); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
-        }
-        Logger.warn(TAG, "等待无障碍就绪超时（" + A11Y_READY_WAIT_MS
-                + "ms），继续尝试连接（授权框可能无人自动点）");
-    }
 
     /** 取 wlan0 的 IPv4 地址（用于自动连接候选；失败返 null，不影响 127.0.0.1 尝试） */
     private static String getWlanIp() {
@@ -689,7 +549,7 @@ public final class Sh {
         public final boolean incomplete;
         /**
          * [2026-12-21 N-14] 通道层失败（如 pump 通道忙、通道内部错误），不是命令本身的退出码。
-         * {@link Sh#run} 据此做通用降级到下一通道，而不是把 exit=1 当成命令失败。
+         * {@link Sh#run} 据此仅对<b>非 pump</b> 通道做通用降级；pump 的失败结果直接返回，不再降级重跑。
          */
         public final boolean channelFailed;
         /** [2026-12-21 N-14] 机器可读的失败原因枚举；成功为 null。 */
@@ -728,8 +588,12 @@ public final class Sh {
         public String trim() { return out == null ? "" : out.trim(); }
         public boolean contains(String s) { return out != null && out.contains(s); }
 
-        /** [2026-12-21 N-14] 该结果是否允许降级到下一通道重试（仅通道层失败，命令未真正执行）。 */
-        public boolean shouldFallback() { return channelFailed; }
+        /**
+         * [2026-12-21 N-14 补丁] 该结果是否允许降级到下一通道重试。
+         * 仅<b>非 pump</b> 通道的通道层失败才降级；pump 的忙/预算耗尽/内部异常一律直接返回，
+         * 避免命令可能仍在后台执行时落到更弱通道（local）重跑造成重复执行或权限降级。
+         */
+        public boolean shouldFallback() { return ChannelFallback.shouldFallback(channel, channelFailed); }
 
         /** 获取完整的诊断信息（用于日志显示，含通道与执行结果）；输出原文已按日志脱敏。 */
         public String toDiagnosticString() {
@@ -804,8 +668,9 @@ public final class Sh {
                 Result r = ch.exec(cmd, timeoutMs);
                 // bridge 通道失败时继续尝试下一个（可能通道3刚挂）
                 if (r == null) continue;
-                // [2026-12-21 N-14] 通用降级：任何通道只要报告「通道层失败」，就尝试下一个通道；
-                // 命令本身执行失败（exit!=0）不降级，避免重复执行有副作用的命令。
+                // [2026-12-21 N-14 + 补丁] 通用降级：仅非 pump 通道的「通道层失败」才尝试下一个通道；
+                // 命令本身执行失败（exit!=0）不降级；pump 忙/预算耗尽/异常也不降级（见 ChannelFallback：
+                // 超时或异常时命令可能已在后台执行，落到 local 重跑会重复执行或把命令降权到应用 uid）。
                 if (r.shouldFallback() || (!r.ok() && "bridge".equals(ch.name()) && r.exit < 0)) {
                     Logger.warn(TAG, "[" + ch.name() + "] 通道异常，降级: " + r.err
                             + (r.failReason != null ? " reason=" + r.failReason : ""));

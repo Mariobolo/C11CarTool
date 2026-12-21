@@ -356,22 +356,8 @@ public final class Sh {
                             } catch (Exception e) {
                                 Logger.warn(TAG, "授权固化异常: " + e.getMessage());
                             }
-                            // [v0.3.26] ADB 连接成功即用 ADB 给自己授权无障碍服务
-                            // （免去手动去系统设置开启，开机自动化/ADB弹窗自动点即可用）
-                            try {
-                                Logger.info(TAG, "无障碍自授权: " + grantAssistAccess());
-                            } catch (Exception e) {
-                                Logger.warn(TAG, "无障碍自授权异常: " + e.getMessage());
-                            }
-                            // [v0.3.31] 连接成功即静默授予其余系统权限
-                            // （WRITE_SECURE_SETTINGS / READ_LOGS / 悬浮窗），用户零打扰
-                            try {
-                                int n = com.c11.dvr.assist.PermissionCenter
-                                        .autoGrant(appContext);
-                                Logger.info(TAG, "静默权限授予: " + n + " 项");
-                            } catch (Throwable e) {
-                                Logger.warn(TAG, "静默权限授予异常: " + e.getMessage());
-                            }
+                            // [2026-12-21 N-13 处置] 无障碍自授权与 PermissionCenter 桩均已删除：
+                            // 两 App 都没有 AccessibilityService 实现，原调用只会 pm enable 一个不存在的组件并必失败。
                             notifyStateChanged();
                         }
                     }
@@ -392,77 +378,15 @@ public final class Sh {
         }
     }
 
-    /**
-     * [v0.3.26] 用 ADB（shell uid=2000）为自己授权无障碍服务：
-     * pm enable 组件 + 追加写入 enabled_accessibility_services + accessibility_enabled=1。
-     * 追加而非覆盖，避免清掉用户已启用的其它无障碍服务。
-     */
-    public static String grantAssistAccess() {
-        synchronized (adbLock) {
-            if (adbClient == null || !adbClient.isConnected()) return "未连接，跳过";
-            String comp = appContext.getPackageName()
-                    + "/com.c11.dvr.assist.C11AssistService";
-            StringBuilder sb = new StringBuilder();
-            Result en = adbClient.shell("pm enable " + comp, 6000);
-            sb.append("pm enable exit=").append(en.exit);
-            if (en.exit != 0) {
-                sb.append(" | pm enable 失败，未修改无障碍设置");
-                return sb.toString();
-            }
-            Result cur = adbClient.shell(
-                    "settings get secure enabled_accessibility_services", 6000);
-            if (cur.exit != 0) {
-                // [2026-12-20 N-13] 读取失败时绝不能用单组件覆盖写，否则会清掉用户其它无障碍服务。
-                sb.append(" | 读取现有列表失败(exit=").append(cur.exit).append(")，不写入以避免覆盖");
-                return sb.toString();
-            }
-            String existing = cur.out != null ? cur.out.trim() : "";
-            if ("null".equals(existing)) existing = "";
-            if (!existing.isEmpty() && !existing.matches("[A-Za-z0-9_.:/,+-]+")) {
-                sb.append(" | 现有列表含非法字符，拒绝写入以避免注入/破坏");
-                return sb.toString();
-            }
-            java.util.LinkedHashSet<String> parts = new java.util.LinkedHashSet<>();
-            for (String p : existing.split(":")) {
-                String t = p.trim();
-                if (!t.isEmpty() && !"null".equals(t)) parts.add(t);
-            }
-            sb.append(" | 现有=").append(parts.isEmpty() ? "(空)" : existing);
-            if (parts.contains(comp)) {
-                sb.append(" | 已在列表，无需追加");
-            } else {
-                parts.add(comp);
-                String merged = String.join(":", parts);
-                Result put = adbClient.shell(
-                        "settings put secure enabled_accessibility_services '" + merged + "'", 6000);
-                sb.append(" | 追加 exit=").append(put.exit);
-                if (put.exit != 0) {
-                    sb.append(" | 写入失败，未改 accessibility_enabled");
-                    return sb.toString();
-                }
-                adbClient.shell("settings put secure accessibility_enabled 1", 5000);
-                sb.append(" | accessibility_enabled=1");
-            }
-            return sb.toString();
-        }
-    }
-
     /** 便捷方法：连接本地 adbd */
     public static boolean connectLocalAdb() {
         return connectAdb("127.0.0.1", 5555, 15000);
     }
 
     // ═══ 启动自动连接（打开 App 即后台重试）═══
-    // [v0.3.26] 开机策略：间隔 10s、上限 90s（9 次尝试）
-    // [v0.3.41] 减少重复授权弹窗优化（2026-12-09）：
-    //   问题：每次 connectAdb 未授权都会弹一次"允许调试"框；实测无障碍服务冷启动
-    //         需约 25s 才生效，而原策略 10s 间隔猛冲 9 次 → 前 2~3 次弹窗无人点 → 堆积卡死。
-    //   方案：① 首次连接前先等无障碍就绪（最多 30s）；② 指数退避替代固定间隔；
-    //         ③ 同一时刻只连一个地址（去掉 127.0.0.1/wlan0 双线并进）。
-    /** 首次连接前等待无障碍就绪的上限（毫秒）。实测冷启动约需 25s。 */
-    private static final long A11Y_READY_WAIT_MS = 30000;
-    /** 无障碍就绪检查间隔（毫秒） */
-    private static final long A11Y_READY_POLL_MS = 2000;
+    // [v0.3.41] 减少重复授权弹窗优化（2026-12-09）：原策略 10s 间隔猛冲 9 次 → 前 2~3 次弹窗无人点 → 堆积卡死。
+    // [2026-12-21 N-13 处置] 无障碍组件不存在，原「首次连接前先等无障碍就绪（最多 30s）」已整体删除：
+    //         自动连接立即发起；未授权只尝试一次即停（见下）。同一时刻只连一个地址。
 
     /**
      * 启动时自动连接 ADB。
@@ -477,7 +401,6 @@ public final class Sh {
      */
     public static void autoConnect(String host, int port, int timeoutMs) {
         submitAsync(() -> {
-            awaitA11yReady();
             Logger.info(TAG, "自动连接 ADB（单次尝试，失败即停以避免重复弹窗）...");
             boolean ok = connectAdb(host, port, timeoutMs) && isAdbConnected();
             if (ok) {
@@ -530,37 +453,6 @@ public final class Sh {
 
     /** 供 UI/诊断查询：最近是否处于未授权状态 */
     public static boolean isAuthPending() { return lastAuthFailed; }
-
-    /**
-     * 等待无障碍服务就绪（最多 {@link #A11Y_READY_WAIT_MS}）。
-     *
-     * <p>为什么需要：无障碍就绪前，ADB 授权弹窗没人自动点，会导致弹窗堆积。
-     * 先等它就绪，能显著减少"白弹"的授权框。</p>
-     *
-     * <p>注意：本方法不依赖 ADB（用本地 settings 读），无障碍未启用时最多等到超时。</p>
-     */
-    private static void awaitA11yReady() {
-        long deadline = System.currentTimeMillis() + A11Y_READY_WAIT_MS;
-        while (System.currentTimeMillis() < deadline) {
-            try {
-                // 本地读取（不依赖 ADB）：enabled_accessibility_services 含本包即视为就绪
-                String pkg = appContext == null ? null : appContext.getPackageName();
-                if (pkg != null) {
-                    String v = android.provider.Settings.Secure.getString(
-                            appContext.getContentResolver(),
-                            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-                    if (v != null && v.contains(pkg)) {
-                        Logger.info(TAG, "无障碍服务已就绪，开始自动连接 ADB");
-                        return;
-                    }
-                }
-            } catch (Throwable ignored) { }
-            try { Thread.sleep(A11Y_READY_POLL_MS); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
-        }
-        Logger.warn(TAG, "等待无障碍就绪超时（" + A11Y_READY_WAIT_MS
-                + "ms），继续尝试连接（授权框可能无人自动点）");
-    }
 
     /** 取 wlan0 的 IPv4 地址（用于自动连接候选；失败返 null，不影响 127.0.0.1 尝试） */
     private static String getWlanIp() {
