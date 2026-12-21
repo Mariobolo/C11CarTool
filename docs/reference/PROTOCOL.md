@@ -252,7 +252,7 @@ GET /api/exec?t=<token>&cmd=<urlencoded>&timeout=10000[&adb=1]
 - `failReason`：机器可读原因枚举，成功为 `null`：`timeout` / `channel_busy` / `output_incomplete` / `channel_unavailable` / `exec_error` / `exit_code_unknown`。
 - `timeout` 查询参数：毫秒，缺省 15000；`<=0` 或 `>300000` 回退 **30000**（`handleExec` 现状）。`local` 通道 `timeout<=0` 不超时。
 - `channel` 取值含 `pump` / `local` / `adb`；N-01 修复后 pump 注入脚本以子 shell 隔离 `exit N`（`( cmd ) > out 2>&1; rc=$?; echo MARK$rc >> out`），命令内提前 `exit` 不再吞掉退出标记；尚未在车机复验。
-- **pump 预算（现状，待修）**：`PumpChannel` 预算为 `timeout <= 0 ? 60000 : timeout`，即默认 15000ms 时预算只有 15 秒，短于一次正常泵的 15–25 秒，易落入 `incomplete`/`channelFailed` 并降级；常量 `PUMP_MIN_BUDGET_MS=30000` 已声明但**未参与计算**，`PUMP_MAX_BUDGET_MS=60000` 仅在 `timeout<=0` 分支生效。第四批前旧实现为「触发后固定给 20 秒读结果、不受调用方 timeout 约束」。
+- **pump 预算（2026-12-21 补丁 `025ad73` 已修）**：`PumpBudget.budgetMs(timeout)` 把正 `timeout` 夹到 **[30000, 60000]ms**，`timeout<=0` 取 60000ms 上限。故默认 `/api/exec`（15000ms）实际预算为 **30 秒**，`timeout=120000` 实际截为 60 秒。第四批初版 `fbb634f` 写成 `timeout<=0 ? 60000 : timeout`，30s 下限 `PUMP_MIN_BUDGET_MS` 仅声明未参与计算，默认只给 15s（短于一次正常泵的 15–25s，易落入 `incomplete`/`channelFailed` 并降级）；该偏差已由 `PumpBudget` + `PumpBudgetTest`（29 项）修复覆盖。第四批前旧实现为「触发后固定给 20 秒读结果、不受调用方 timeout 约束」。
 
 **并发（未发布修复）**：`PumpChannel` 进程内互斥；已有 pump 正在执行时，其它线程的调用**立即**返回
 `exit:1`、`err:"pump: 忙（另一条 pump 正在执行）"`、`ok:false`、`channel:"pump"`，不再并发覆盖 `/sdcard/.c/run`。
@@ -550,6 +550,7 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 | 2026-12-19 | v1.5（随 v0.1.6-exp.8 发布） | §3.16 ActiveLink 多应用分发：订阅计划预编译、事件共享帧、遥测模板缓存、`lastSeq`/`Last-Event-ID` 128 条事件短窗重放、`epoch`/`hello.signals`/`overflow`/`replay_gap`、SSE `id:`、默认 64 会话/256 队列；§3.8 `/api/state` 回退采样单飞合并。旧 `c11-link/1` 客户端不传游标时行为不变；exp.7 及更早不含本次增强 |
 | 2026-12-19 | v1.6（随 v0.1.6-exp.8 发布；部分实车验证） | 新增 §3.18 `/api/boot-adb`（status/enable/disable/run[&force=1]，强制 token；`force=1` 为诊断模式）；`BootAdbReceiver` 每次 `BOOT_COMPLETED` 拉起前台底座并执行 `BootAdbManager` 快速路径，取代一次性 `BootOnceReceiver`；实测内置 dfx 成功为 exit=2 且 stdout 空；手动 force 路径实车成功 8.803s；真实重启 receiver/worker 实跑但 0→1 自动冷启未隔离验证；`BootAdbManagerTest` exp.8 发布版 52/0，main 追加未发布 `finish()` 修复后 55/0；详见 [BOOT_ADB.md](BOOT_ADB.md)。exp.7 及更早不含此功能 |
 | 2026-12-21 | 第四批（源码已提交 `fbb634f`，**未发布、未上机**） | §3.7 `/api/exec` 响应新增 `incomplete`/`channelFailed`/`failReason`，`ok` 严格化；§3.14 `/api/adb-tn` `exec` 新增 `timeout`（1000–15000ms）；授权侧 `throwOnUnauthorised=false` 等修复见 [GRANT.md](GRANT.md) 与 `C11Privilege.md`；CI run `50716818885` 通过；离线 JVM 10 组全过 |
+| 2026-12-21 | 第四批补丁（源码已提交 `025ad73`，**未发布、未上机**） | pump 预算下限未生效修复：新增纯 Java `PumpBudget`（`MIN_MS=30000`、`MAX_MS=60000`、`budgetMs()`），`PumpChannel.execLocked` 改用它；默认 `/api/exec` 15000ms 实际预算 30s，`>60000` 截到 60s；离线 JVM 新增 `PumpBudgetTest` 29/0、共 11 组全过；dev APK 2,613,130 B / `1AD16388…ECC22`；CI run `50720957011` 通过 |
 
 ---
 
@@ -567,3 +568,13 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 - **`/api/adb-tn`**：`op=exec` 支持 `timeout`（1000–15000ms，默认 15000）；`connect` 改 `throwOnUnauthorised=false`，未授权时先发公钥、等系统弹框。
 - **内部行为（不改对外字段）**：`Sh.Result` 增 `incomplete/channelFailed/failReason/ok()/shouldFallback()`；`Sh` 心跳/连接/`detectUid`/授权全部移出 `adbLock`；`ExecChannels` 本地通道 `timeout<=0` 不超时、pump 注入脚本子 shell 隔离 `exit`；`AdbClient` `parseExitProbe` 缺标记返回 `-1`、`readFully` 遇 `n<0` 抛 `EOFException`；`VehicleState` 以 `publishSeq` 取代毫秒时间戳防同毫秒误复用。
 - **验收**：离线 JVM 10 组全过（`run.ps1` 退出码 0），GitHub Actions `offline-jvm-tests` success；车机侧 N-01/N-02 等复验待逐项点名后执行。
+
+---
+
+## 2026-12-21 第四批补丁：pump 预算修复（源码 `025ad73`，未发布、未上机）
+
+- **问题**：第四批 `fbb634f` 在 `ExecChannels.PumpChannel` 声明了 `PUMP_MIN_BUDGET_MS=30000` / `PUMP_MAX_BUDGET_MS=60000`，但 `execLocked` 实际写成 `final long budget = timeout <= 0 ? PUMP_MAX_BUDGET_MS : timeout;`——正的 `timeout` 既未抬到 30s 下限、也未截到 60s 上限。默认 `/api/exec` 的 `timeout=15000` 只给 pump 15 秒，短于一次正常泵的 15–25 秒；预算耗尽时返回 `timeout=true, incomplete=true, channelFailed=true, failReason="timeout"`，`Sh.run` 因 `channelFailed` 继续尝试下一通道（可能落到 local）。**这是相对第四批前旧行为（触发后固定给 20s 读结果）的回归。**
+- **修复**：新增纯 Java `PumpBudget`（`apps/C11Privilege/.../PumpBudget.java`）：`budgetMs(timeout)` 对正值夹到 `[30000, 60000]`，`timeout<=0` 取 `60000`；`ExecChannels.execLocked` 改为 `final long budget = PumpBudget.budgetMs(timeout);`，删除未使用的两个旧常量；`deadlineAll` 与触发后 20s 读窗仍取 `min(triggerDone+20000, deadlineAll)`，不改其他逻辑。
+- **效果**：`/api/exec` 不带 `timeout`（15000ms）→ 实际预算 30s；`timeout=45000` → 45s；`timeout=120000` → 60s。只改 pump 通道预算，不动 `/api/adb-tn`、`local` 通道、`BootAdb`/`runDirect`。
+- **测试**：新增 `tests/offline/tests/PumpBudgetTest.java`（29 项：默认 15s→30s、下限/上限边界、`<=0`/负值取 60s、区间不变式），接入 `run.ps1`；离线 JVM **11 组全过**（退出码 0）。
+- **构建与验证**：补丁后 `clean assembleDebug` 得 dev APK **2,613,130 B**，SHA-256 `1AD163883F82EF0ACEF14CD92BB96AD6AA74294F9BEB27E24CFB770C906ECC22`（versionCode 7 / versionName 0.1.6）；`dexdump` 核对 `classes9.dex` 含 `PumpBudget`（`MIN_MS=30000`、`MAX_MS=60000`）且 `PumpChannel.execLocked` 调用 `PumpBudget.budgetMs(J)J`。CI run `50720957011` `offline-jvm-tests` success。**未发布、未 bump、未动 exp.8 tag/资产；未装车、未上机复验**（补丁仅离线验证；车机上仍是补丁前构建）。
