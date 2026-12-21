@@ -1,5 +1,8 @@
 # C11Privilege 底座能力清单（车友分享版）
 
+> **⚠️ 2026-12-21 状态说明（阅读本文前必看）**：本文是 **2026-12-18 的能力快照**，保留历史口径。此后 2026-12-20 负责人审计整改已**下线/收敛**其中部分条目：`/api/someip` 全部 legacy 路由（含通用发送/采样/native，现返回 code 1610）、`/api/state?light=`（1120）、`/api/vehicle?set=/op=`（1507）、`/api/leap-bridge` 任意 svc/desc/code/args（1520，仅保留内部固定 `sync=system_log_service`）、`/api/wheel` 任意 shell/publish 动作（1713/1712，仅白名单）；`a11y` 无障碍自授权已删除（2026-12-21 N-13）。
+> **现行能力清单**以 [`shared/capabilities/c11_capabilities.json`](../../shared/capabilities/c11_capabilities.json) 为单一事实来源（底座前端 `MainActivity` 读取同一文件渲染）；信号/车控使用总览见 [SIGNALS_AND_CAR_CONTROL_USAGE.md](SIGNALS_AND_CAR_CONTROL_USAGE.md)，协议细节见 [PROTOCOL.md](PROTOCOL.md)。本文与现行清单冲突处，**以清单/PROTOCOL 为准**。
+
 > 日期：2026-12-18　｜　版本口径：C11Privilege `v0.1.5-exp.6` 实验版（固定车控受控原语 + ACL v0/token 收口 + `/api/grant` 真实 ADB 通道 + 遥测派生量）
 > 基础信息：`com.c11.privilege`，HTTP `http://127.0.0.1:8092`（仅本机回环）。  
 > 鉴权现状（2026-12-18 已随 exp.6 发布并上机验证）：**敏感/写入/执行接口统一强制当前每日 token**（`/api/exec`、`/api/someip`、`/api/adb-tn`、`/api/grant`、`/api/df-*`、`/api/leap-bridge`、`/api/logserver`、`/api/link/*`、**整个 `/api/car/*` 前缀含只读 catalog（见 [CAR_CONTROL.md](CAR_CONTROL.md)）**、带写入/动作参数的 `/api/wheel`、`/api/state?light`、`/api/vehicle?set|op`、`/api/record` 写操作、`/api/fuse?reset`）；只读接口与 `/api/info`（token 引导入口）暂开放（`/api/car/*` 除外）；白名单/调用方校验后续。不要把 8092 暴露到外部网络。
