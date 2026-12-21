@@ -104,9 +104,11 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 # 3) 构建底座（已验证离线可构建；原生资产随仓库提交，无需本机编 NDK）
 cd apps/C11Privilege
-NO_NATIVE=1 gradle assembleDebug --offline
+NO_NATIVE=1 gradle clean assembleDebug --offline
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
+
+> **构建提示（2026-12-21 实测）**：改动 Java 源码后若只跑增量 `assembleDebug`，Gradle 可能报告 `packageDebug` 已执行但产物仍是旧 APK（dex 中查不到新符号）。请使用 **`clean assembleDebug`** 取得真实新包，并以文件大小/SHA-256 与 dex 符号核对产物。
 
 其它应用：
 ```bash

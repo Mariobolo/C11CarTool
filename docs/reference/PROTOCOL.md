@@ -241,6 +241,18 @@ GET /api/exec?t=<token>&cmd=<urlencoded>&timeout=10000[&adb=1]
 **⚠️ 注意**：约 15–25 秒/次（命令泵流程：df-run → close/open → syncLog；触发后最多轮询 20 秒），**不能当实时短接口用**；
 调用方需按 30s 以上超时设计，失败可重试一次。曾出现一次失败（"pump: 无输出"），**通但不稳**。
 
+**响应字段（2026-12-21 第四批，源码已提交 `fbb634f`，未发布、未上机）**：
+```json
+{"success":true,"dangerous":false,"exit":0,"out":"…","err":"","durationMs":…,"timeout":false,
+ "channel":"local","ok":true,"incomplete":false,"channelFailed":false,"failReason":null}
+```
+- `ok` 仅在 `exit==0 && !timeout && !incomplete && !channelFailed` 时为 `true`；否则顶层 `success:false`。
+- `incomplete`：结果不完整（如 pump 未收到退出标记），即使 `exit` 恰为 0 也不可当作命令已执行。
+- `channelFailed`：通道层失败（如 pump 忙、通道内部错误），不是命令本身的退出码；仅此类允许降级到下一通道重试。
+- `failReason`：机器可读原因枚举，成功为 `null`：`timeout` / `channel_busy` / `output_incomplete` / `channel_unavailable` / `exec_error` / `exit_code_unknown`。
+- `timeout` 查询参数：秒级毫秒值，`<=0` 或 `>300000` 回退默认 15000（上限 5 分钟）；`local` 通道 `timeout<=0` 不超时。
+- `channel` 取值含 `pump` / `local` / `adb`；N-01 修复后 pump 注入脚本以子 shell 隔离 `exit N`（`( cmd ) > out 2>&1; rc=$?; echo MARK$rc >> out`），命令内提前 `exit` 不再吞掉退出标记；尚未在车机复验。
+
 **并发（未发布修复）**：`PumpChannel` 进程内互斥；已有 pump 正在执行时，其它线程的调用**立即**返回
 `exit:1`、`err:"pump: 忙（另一条 pump 正在执行）"`、`ok:false`、`channel:"pump"`，不再并发覆盖 `/sdcard/.c/run`。
 同一线程内的自调用（pump 内部经 HTTP 调 `/api/df-run` 等）可重入。该锁只覆盖本进程，**不解决** `leap_link` 常驻与 pump 的底层冲突（待上机验证）。
@@ -325,9 +337,11 @@ GET /api/grant?pkg=<pkg>&what=nl,overlay,secure&t=<当前每日 token>
 ### 3.14 `/api/adb-tn` — 内置 ADB 通道（实验）
 
 ```
-GET /api/adb-tn?op=connect|disconnect|exec&...
+GET /api/adb-tn?op=connect|disconnect|exec&...   # 2026-12-21 起 exec 支持 &timeout=<ms>（1000–15000，默认 15000）
 ```
 非主力通道；2026-12-16 `/api/info` 显示 `adb available=false`。
+
+> **2026-12-21 第四批（源码已提交 `fbb634f`，未发布、未上机）**：`op=exec` 新增 `timeout` 参数（`parseTimeout`，夹到 1000–15000ms，非法值回退 15000），不再硬编码 15000。连接侧根因修复：`AdbClientTananaev.connect()` 第三参改 `throwOnUnauthorised=false`，使未授权时能先发签名与公钥、由系统弹授权框（旧 `true` 令首个 `AUTH_TOKEN` 到达即抛异常、公钥从未发出）；`AdbConnection` 新增 `isAuthRequested()`/`getFailureReason()`，`AdbClientTananaev` 新增 `getLastFailure()`/`isLastAuthRequested()`。修复后的连接与弹框行为待车机复验。
 
 > **2026-12-18 纠正**：`adb-tn` 是标准 ADB 协议客户端通道；连接 `127.0.0.1:5555` 后以 shell uid=2000 执行命令（`pm grant/appops set/settings/am/input` 等）。静默开启与开机自启接入见 BACKLOG T-11；`/api/grant` 已改为优先消费本通道并回读校验（§3.13、[GRANT.md](GRANT.md)；离线单测 156 项通过并随 exp.6 发布，`/api/grant` 尚未在车机上实测授权）。不要再把 pump 直接执行的 Binder 限制误称“无 ADB 权限”。副屏 `Presentation`/固定副屏应用为系统原生能力，`am start --display` 走 ADB shell 可用。
 
@@ -534,6 +548,7 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 | 2026-12-18 | v1.4（源码加固，未发新版） | §3.13 补 `/api/grant` 回读完整性：逐项 `readbackComplete`，仅完整回读才可 `verified:true`（超时/读流异常/shell null 或异常均不判成功）；`handleGrant` 审计改白名单摘要并脱敏。ACL 与日志脱敏见 [ACL.md](ACL.md)、[GRANT.md](GRANT.md) 与 `docs/C11Privilege.md` §3.2。**上述修复未发布，`exp.6` 不含** |
 | 2026-12-19 | v1.5（随 v0.1.6-exp.8 发布） | §3.16 ActiveLink 多应用分发：订阅计划预编译、事件共享帧、遥测模板缓存、`lastSeq`/`Last-Event-ID` 128 条事件短窗重放、`epoch`/`hello.signals`/`overflow`/`replay_gap`、SSE `id:`、默认 64 会话/256 队列；§3.8 `/api/state` 回退采样单飞合并。旧 `c11-link/1` 客户端不传游标时行为不变；exp.7 及更早不含本次增强 |
 | 2026-12-19 | v1.6（随 v0.1.6-exp.8 发布；部分实车验证） | 新增 §3.18 `/api/boot-adb`（status/enable/disable/run[&force=1]，强制 token；`force=1` 为诊断模式）；`BootAdbReceiver` 每次 `BOOT_COMPLETED` 拉起前台底座并执行 `BootAdbManager` 快速路径，取代一次性 `BootOnceReceiver`；实测内置 dfx 成功为 exit=2 且 stdout 空；手动 force 路径实车成功 8.803s；真实重启 receiver/worker 实跑但 0→1 自动冷启未隔离验证；`BootAdbManagerTest` exp.8 发布版 52/0，main 追加未发布 `finish()` 修复后 55/0；详见 [BOOT_ADB.md](BOOT_ADB.md)。exp.7 及更早不含此功能 |
+| 2026-12-21 | 第四批（源码已提交 `fbb634f`，**未发布、未上机**） | §3.7 `/api/exec` 响应新增 `incomplete`/`channelFailed`/`failReason`，`ok` 严格化；§3.14 `/api/adb-tn` `exec` 新增 `timeout`（1000–15000ms）；授权侧 `throwOnUnauthorised=false` 等修复见 [GRANT.md](GRANT.md) 与 `C11Privilege.md`；CI run `50716818885` 通过；离线 JVM 10 组全过 |
 
 ---
 
@@ -542,3 +557,12 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 - **安全加固（非鉴权改造）**：HTTP 仅绑定 `127.0.0.1`；Host 仅允许回环主机名，Origin/Referer 存在时仅允许回环来源（N-05）；`/api/exec`、`/api/logserver`、`/api/df-run`、`/api/fuse`、`/api/leap-bridge`、`/api/df-probe` 等 handler 失败/异常返回 `success:false` 并记录日志（N-06/N-07）；DVR `grantAssistAccess` 修复读取失败/`null`/覆盖写无障碍列表问题（N-13）。
 - **搁置（负责人决定）**：高熵 token/本机客户端鉴权改造、`/api/exec` 仅管理员/默认禁用——保持现开放低门槛模型；A-02 作为已知接受风险记录。
 - **BootAdb**：负责人接收开机 DF 快速路径，红线文档已修订（仍保留默认开关/`op=disable`/有界重试/不碰车锁哨兵车控等）。**DVR 直连取帧**：负责人认可，`ARCHITECTURE.md` 口径已修订。仓库公开为本意。
+
+---
+
+## 2026-12-21 第四批整改：接口变更摘要（源码 `fbb634f`，未发布、未上机）
+
+- **`/api/exec`**：新增 `incomplete`、`channelFailed`、`failReason` 三字段；`ok` 改为 `exit==0 && !timeout && !incomplete && !channelFailed`。`channelFailed` 仅表示通道层失败（pump 忙等），调用方仅对此类做降级重试；`incomplete`（未收到退出标记）与命令本身非零退出均不得当成功。
+- **`/api/adb-tn`**：`op=exec` 支持 `timeout`（1000–15000ms，默认 15000）；`connect` 改 `throwOnUnauthorised=false`，未授权时先发公钥、等系统弹框。
+- **内部行为（不改对外字段）**：`Sh.Result` 增 `incomplete/channelFailed/failReason/ok()/shouldFallback()`；`Sh` 心跳/连接/`detectUid`/授权全部移出 `adbLock`；`ExecChannels` 本地通道 `timeout<=0` 不超时、pump 注入脚本子 shell 隔离 `exit`；`AdbClient` `parseExitProbe` 缺标记返回 `-1`、`readFully` 遇 `n<0` 抛 `EOFException`；`VehicleState` 以 `publishSeq` 取代毫秒时间戳防同毫秒误复用。
+- **验收**：离线 JVM 10 组全过（`run.ps1` 退出码 0），GitHub Actions `offline-jvm-tests` success；车机侧 N-01/N-02 等复验待逐项点名后执行。
