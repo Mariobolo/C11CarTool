@@ -250,8 +250,9 @@ GET /api/exec?t=<token>&cmd=<urlencoded>&timeout=10000[&adb=1]
 - `incomplete`：结果不完整（如 pump 未收到退出标记），即使 `exit` 恰为 0 也不可当作命令已执行。
 - `channelFailed`：通道层失败（如 pump 忙、通道内部错误），不是命令本身的退出码；仅此类允许降级到下一通道重试。
 - `failReason`：机器可读原因枚举，成功为 `null`：`timeout` / `channel_busy` / `output_incomplete` / `channel_unavailable` / `exec_error` / `exit_code_unknown`。
-- `timeout` 查询参数：秒级毫秒值，`<=0` 或 `>300000` 回退默认 15000（上限 5 分钟）；`local` 通道 `timeout<=0` 不超时。
+- `timeout` 查询参数：毫秒，缺省 15000；`<=0` 或 `>300000` 回退 **30000**（`handleExec` 现状）。`local` 通道 `timeout<=0` 不超时。
 - `channel` 取值含 `pump` / `local` / `adb`；N-01 修复后 pump 注入脚本以子 shell 隔离 `exit N`（`( cmd ) > out 2>&1; rc=$?; echo MARK$rc >> out`），命令内提前 `exit` 不再吞掉退出标记；尚未在车机复验。
+- **pump 预算（现状，待修）**：`PumpChannel` 预算为 `timeout <= 0 ? 60000 : timeout`，即默认 15000ms 时预算只有 15 秒，短于一次正常泵的 15–25 秒，易落入 `incomplete`/`channelFailed` 并降级；常量 `PUMP_MIN_BUDGET_MS=30000` 已声明但**未参与计算**，`PUMP_MAX_BUDGET_MS=60000` 仅在 `timeout<=0` 分支生效。第四批前旧实现为「触发后固定给 20 秒读结果、不受调用方 timeout 约束」。
 
 **并发（未发布修复）**：`PumpChannel` 进程内互斥；已有 pump 正在执行时，其它线程的调用**立即**返回
 `exit:1`、`err:"pump: 忙（另一条 pump 正在执行）"`、`ok:false`、`channel:"pump"`，不再并发覆盖 `/sdcard/.c/run`。

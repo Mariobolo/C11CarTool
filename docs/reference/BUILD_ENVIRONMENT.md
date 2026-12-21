@@ -31,6 +31,8 @@
 | `someip/leap_link` | 65,048 B | `7C5D0B564BE16875D2B8139F5B14549DD35BB092B8E2D3E2C003F6DCD9A15D87` | vsomeip CAN(36931/36932/17424) + WHEEL(4353/20737/18176，12 键) 常驻只读订阅 + 本地回环事件推送 daemon（`LinkDaemonManager` 启停；自动启停已上机验证 2026-12-18；WHEEL 订阅成功，真实按键事件待标定） |
 | `someip/events351.txt` | 2,027 B | `3B30444F56B7EEB24A57F7D4DF5F83C530E642CB9073487CD1F4316073C6F443` | leap_link 订阅事件列表（351 个事件 ID，逗号分隔） |
 
+> **资产来源核对（2026-12-21，维护者离线实测）**：`assets/someip/c11sub` 与维护者归档产物 `c11sub_v6_fix`（2,390,640 B）**SHA-256 逐字节一致**（`81F0BB7D…26D95`）；相对同版本 `c11sub_v6_raw` 仅偏移 `0x188` 一字节不同（`08→40`，即 `PT_TLS` 的 `p_align` 对齐修复，与上条说明吻合）。`assets/someip/vsomeip_sub` 与归档 `leap_f9`（57,296 B）逐字节一致（`2FCCF209…4CB56`）。`assets/someip/leap_link` 与归档 `leap_link`（65,048 B）逐字节一致（`7C5D0B56…A15D87`）。**未核实部分**：归档未保留编译命令行/工具链记录，无法离线重编复现哈希；归档内 `c11sub.c`（23,666 B）的修改时间晚于内置产物对应版本（与 `c11sub_v7_*` 2,390,824 B 同批），即现存源码可能已先行迭代而内置资产仍为 v6 修复版；`leap_f10`（57,464 B）亦为 `vsomeip_sub` 之后的新迭代。
+
 校验（PowerShell）：
 
 ```powershell
@@ -76,6 +78,8 @@ cd C11Suite/apps/C11Privilege
 ```
 
 首次在无缓存环境构建可去掉 `--offline`，让 Gradle 拉取 AGP 7.4.2 等依赖。
+
+> **改动 Java 源码后请用 `clean assembleDebug`**：2026-12-21 实测增量 `assembleDebug` 可能报告 `packageDebug` 已执行却保留旧 APK（dex 无新符号）；以 `clean` 后的文件大小、SHA-256 与 dex 符号核对为准。
 
 ### 产物
 

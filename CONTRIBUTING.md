@@ -77,6 +77,8 @@
 > 含有上述内容的 PR 会被直接关闭；issue 可能会被编辑或删除。
 > 如不确定，请先问。
 
+**例外：车内 SOME/IP 协议常量**。`192.168.1.x`、`224.224.244.245`、`30490`/`30509`/`30515`/`30516` 等 SOME/IP 组播与 DDS 单播地址/端口是协议栈功能必需的默认值（见 `apps/C11Privilege/app/src/main/java/com/c11/cartool/someip/SdSubscriber.java`、`SomeIpPublisher.java` 与 `docs/reference/SOMEIP_SIGNALS.md`），不是私有服务器地址，也不构成凭据，且已随公开文档发布，**不在「内部地址」禁令范围内**。除此之外的内网 IP、私有域名、私有服务器与端口仍须脱敏。
+
 ---
 
 ## 5. 代码规范

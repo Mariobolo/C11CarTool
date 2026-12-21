@@ -178,6 +178,8 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 ### 隐私与脱敏（重要）
 提交内容不要包含：真实姓名/邮箱/车牌/VIN/设备序列号/GPS 位置；账号、token、密钥、私有服务器/内网地址；未脱敏的原始车机日志或第三方应用私有数据。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+> **例外（2026-12-21 说明）**：SOME/IP 协议栈所必需的车内组播/DDS 常量（`192.168.1.x`、`224.224.244.245` 等，见 `apps/C11Privilege/.../someip/SdSubscriber.java`、`SomeIpPublisher.java` 与 `docs/reference/SOMEIP_SIGNALS.md`）属于**协议默认值、非凭据亦非私有服务器地址**，已随公开文档发布，不在此隐私禁令范围内；除此之外的内网 IP、私有域名、账号与凭据仍禁止提交。
+
 ---
 
 ## 许可与声明
