@@ -35,7 +35,7 @@
           "path": "/api/vehicle",
           "name": "车辆静态信息（仅 get）",
           "access": "开放只读",
-          "desc": "已封装 15 方法（vin/model/location/address/audio/hwaudio/vmoslist 等，不带参数调用会自描述）。?set=/op= 已下线（code 1507）。",
+          "desc": "仅只读 get。实际返回 methods 共 9 项（vin/model/location/address/audio/hwaudio/vmoslist/logenable/ktvplaying），setters/ops 为空；不带参数调用会自描述。?set=/op= 已下线（code 1507）。",
           "examples": ["curl '.../api/vehicle'", "curl '.../api/vehicle?get=vin'"]
         },
         {
