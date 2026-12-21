@@ -30,6 +30,14 @@ android {
 
     useLibrary 'android.test.base'
     useLibrary 'android.test.mock'
+
+    // [2026-12-21] 前端能力清单与文档共用 shared/capabilities/c11_capabilities.json：
+    // 把它并入 APK assets（打包为 assets/c11_capabilities.json），MainActivity 运行时读取渲染。
+    sourceSets {
+        main {
+            assets.srcDirs += ['../../../shared/capabilities']
+        }
+    }
 }
 
 dependencies {

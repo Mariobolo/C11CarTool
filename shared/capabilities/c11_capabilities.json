@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "updated": "2026-12-21",
+  "title": "C11Privilege 能力清单",
+  "subtitle": "权限与整车总线接口底座 · 端口 8092",
+  "service": {
+    "baseUrl": "http://127.0.0.1:8092",
+    "authNote": "敏感/写入/执行/车控接口必须带当前每日 token（?t=<token> 或 X-C11-Token 头）；/api/info 开放返回今日 token。token 按日期派生、非随机，仅供本机调用引导，不是强访问控制；不要把 8092 暴露到外网，不要把 token 写入公开日志。旧 c11debug 不再接受。"
+  },
+  "quickStart": [
+    "底座地址: http://127.0.0.1:8092 （仅本机回环）",
+    "统一格式: GET http://127.0.0.1:8092/api/<端点>?t=<token>&参数",
+    "先调 /api/info 读取 auth.token 与 channels[].available，再按可用通道调用",
+    "本页能力清单与 docs/reference/SIGNALS_AND_CAR_CONTROL_USAGE.md 共用 shared/capabilities/c11_capabilities.json"
+  ],
+  "groups": [
+    {
+      "title": "状态与只读查询",
+      "items": [
+        {
+          "path": "/api/info",
+          "name": "底座状态 + 通道列表 + 鉴权信息",
+          "access": "开放只读",
+          "desc": "返回 pid、端口、今日 token（auth.token）、channels 可用性、endpoints 清单。客户端应先读它。",
+          "examples": ["curl 'http://127.0.0.1:8092/api/info'"]
+        },
+        {
+          "path": "/api/state",
+          "name": "车辆动态状态 / Settings 22 项 / live 诊断",
+          "access": "开放只读（无 light 参数）",
+          "desc": "默认优先读 leap_link → ActiveLink 快照（turn/speed/gear/locked/steeringAngle 等，缺字段不编造）；?source=settings 返回 22 项 Settings.Global；?source=live 只读诊断，不触发采样。?light= 已下线（code 1120）。",
+          "examples": ["curl '.../api/state'", "curl '.../api/state?source=settings'", "curl '.../api/state?source=live'"]
+        },
+        {
+          "path": "/api/vehicle",
+          "name": "车辆静态信息（仅 get）",
+          "access": "开放只读",
+          "desc": "已封装 15 方法（vin/model/location/address/audio/hwaudio/vmoslist 等，不带参数调用会自描述）。?set=/op= 已下线（code 1507）。",
+          "examples": ["curl '.../api/vehicle'", "curl '.../api/vehicle?get=vin'"]
+        },
+        {
+          "path": "/api/record",
+          "name": "录像生命周期只读查询",
+          "access": "只读开放；写/动作参数需 token",
+          "desc": "与 C11Dvr 配合查询水位等。带 dir/high/low/clean/canrecord/mark/del/force 等写/动作参数时强制当前 token，具体契约见 PROTOCOL §3.11；本页不提供写入口。",
+          "examples": ["curl '.../api/record'"]
+        },
+        {
+          "path": "/api/wheel",
+          "name": "方控按键 / 白名单动作",
+          "access": "只读开放；动作参数需 token",
+          "desc": "保留 Media 所需 mode/forward/target 与白名单动作（launch:包名、media:标准键、exec:input keyevent 3|4|223|224）；任意 shell/publish 动作拒绝（1713/1712）。无真实事件源订阅回调。",
+          "examples": ["curl '.../api/wheel'"]
+        },
+        {
+          "path": "/api/fuse",
+          "name": "熔断保护状态",
+          "access": "只读开放；reset 需 token",
+          "desc": "返回 fused/canRun/reason 等；?reset= 为重置动作（需 token，本页不提供操作入口）。",
+          "examples": ["curl '.../api/fuse'"]
+        },
+        {
+          "path": "/api/update",
+          "name": "检查更新",
+          "access": "只读（会访问外部发布源）",
+          "desc": "检查 GitHub / Gitee 上各模块最新 Release；完整交互在「更新中心」页面（UpdateActivity）。",
+          "examples": ["curl '.../api/update'"]
+        }
+      ]
+    },
+    {
+      "title": "执行与实验通道（强制 token）",
+      "items": [
+        {
+          "path": "/api/exec",
+          "name": "通用命令执行（核心，主通道 pump）",
+          "access": "强制 token",
+          "desc": "GET cmd=<命令>&timeout=<毫秒，可选>&adb=1(可选强制)。默认走 pump（leapmotor uid=0），约 15–25 秒/次；pump 预算夹到 30–60 秒。响应字段：success/dangerous/exit/out/err/durationMs/timeout/channel/ok/incomplete/channelFailed/failReason。ok 仅在 exit==0 且未超时、未不完整、非通道失败时为 true。仅标记危险命令不拦截。⚠ 勿在 UI 线程调用。",
+          "examples": ["curl '.../api/exec?t=<token>&cmd=id'", "curl '.../api/exec?t=<token>&cmd=echo%20ok&timeout=30000'"]
+        },
+        {
+          "path": "/api/logserver",
+          "name": "启停 leap_logcat（uid=0 进程）",
+          "access": "强制 token",
+          "desc": "op=open 启动 / op=close 停止 / 状态回读；是命令泵触发链路的一部分。",
+          "examples": ["curl '.../api/logserver?t=<token>&op=open'"]
+        },
+        {
+          "path": "/api/leap-bridge",
+          "name": "跨域 Binder（仅内部固定 sync）",
+          "access": "强制 token",
+          "desc": "仅保留固定 sync=system_log_service（触发日志存盘）。任意 svc/desc/code/args 已下线（code 1520）。",
+          "examples": ["curl '.../api/leap-bridge?t=<token>&sync=system_log_service'"]
+        },
+        {
+          "path": "/api/df-probe",
+          "name": "DF 前提探测（实验）",
+          "access": "强制 token · 实验",
+          "desc": "DF 注入前提只读探测；不写盘。实验能力，可能超时或失败。",
+          "examples": []
+        },
+        {
+          "path": "/api/df-run",
+          "name": "DF 页缓存写（实验）",
+          "access": "强制 token · 实验",
+          "desc": "页缓存写原语，由 pump/开机快速 ADB 内部调用；纯内存态、重启即清。实验能力，失败即停。",
+          "examples": []
+        },
+        {
+          "path": "/api/adb-tn",
+          "name": "内置 ADB 客户端通道（实验，非主力）",
+          "access": "强制 token · 实验",
+          "desc": "op=connect / op=disconnect / op=status；exec=<命令>&timeout=<1000–15000ms> 执行一次。连接 127.0.0.1:5555（shell uid=2000）。未授权时需用户在车机点「一律允许」；不再做无障碍自动点击。",
+          "examples": ["curl '.../api/adb-tn?t=<token>&op=status'", "curl '.../api/adb-tn?t=<token>&exec=id&timeout=5000'"]
+        }
+      ]
+    },
+    {
+      "title": "能力授权 / 链接 / ACL（强制 token）",
+      "items": [
+        {
+          "path": "/api/grant",
+          "name": "给上层应用授权（nl / overlay / secure）",
+          "access": "强制 token",
+          "desc": "只使用已连接的真实 ADB（优先 adb-tn 会话），未连接返回 code 1104，绝不回退应用自身 shell。支持 what=nl,overlay,secure；执行后回读校验，ok=verified，并返回 readbackComplete。不自行开 wifiadb/不自动连接/不弹框；无障碍 a11y 自授权不存在（组件无实现，2026-12-21 已删除）。",
+          "examples": ["curl '.../api/grant?t=<token>&pkg=com.c11.media&what=nl,overlay,secure'"]
+        },
+        {
+          "path": "/api/link/register | stream | unregister | reply | status",
+          "name": "C11 ActiveLink v1 主动接口",
+          "access": "强制 token",
+          "desc": "注册/续租/更新订阅（POST register）、SSE 持久流（GET stream，事件/遥测/反向 invoke/租约）、注销、回执、状态查询；默认租约 60s，8–32 等限额见 ACTIVELINK_V1.md。只读推送，不提供任意车控写入。",
+          "examples": ["POST .../api/link/register", "GET .../api/link/stream?t=<token>&..."]
+        },
+        {
+          "path": "/api/link/feed",
+          "name": "ActiveLink 事件源（leap_link）启停/状态",
+          "access": "强制 token",
+          "desc": "控制/查看 leap_link 常驻订阅进程；详情见 PROTOCOL §3.16 与 ACTIVELINK_V1.md。",
+          "examples": []
+        },
+        {
+          "path": "/api/acl/status | list | set | remove | mode | clear",
+          "name": "ACL 调用方能力观察 / 允许列表",
+          "access": "强制 token",
+          "desc": "observe/enforce 模式、允许列表增删查与清空；ACL 判定先于 token（显式 deny 返回 HTTP 403）。详见 ACL.md。",
+          "examples": ["curl '.../api/acl/status?t=<token>'"]
+        }
+      ]
+    },
+    {
+      "title": "固定车控（强制 token · 仅 6 条固定命令）",
+      "items": [
+        {
+          "path": "/api/car/catalog",
+          "name": "固定车控目录（只读，需 token）",
+          "access": "强制 token · 只读",
+          "desc": "返回 6 条固定命令、风险级别、参数契约与编码说明；catalog 也强制 token。",
+          "examples": ["curl '.../api/car/catalog?t=<token>'"]
+        },
+        {
+          "path": "/api/car/control",
+          "name": "固定车控执行（仅 GET，需 token）",
+          "access": "强制 token · 受控写",
+          "desc": "仅 6 条固定命令、仅固定 Settings.Global 单键、一次写入+严格回读。4 条 comfort 可用（ac.power/ac.fan/ac.temperature/ac.circulation）；2 条 restricted 仅登记永不执行（ac.defrost/mirror.heat，返回 1203）。无广播/SOME-IP/shell/ADB/多通道回退/自动连锁。仍 legacy-source 未实车标定；verified 仅表示回读一致，不代表执行器动作。",
+          "examples": ["GET .../api/car/control?t=<token>&cmd=ac.fan&speed=3", "GET .../api/car/control?t=<token>&cmd=ac.power&state=on"]
+        }
+      ]
+    }
+  ],
+  "channels": [
+    {"name": "pump", "desc": "命令泵 · leapmotor 域 uid=0 · 约 15–25 秒/次 · 主力（需内置 dfx，实验版）"},
+    {"name": "bridge", "desc": "leapmotor Binder 桥 · 当前 available=false，非主力/待打通"},
+    {"name": "adb", "desc": "内置 ADB 客户端 · shell uid=2000 · 需授权，非主力"},
+    {"name": "local", "desc": "App 自身 shell u0_aXXX · 毫秒级 · 兜底，能力弱"}
+  ],
+  "disabled": [
+    {"path": "/api/someip（全部 legacy 路由）", "desc": "2026-12-20 负责人整改下线，返回 code 1610；读取请用 /api/state（只读快照/诊断）或 ActiveLink，不要再用通用 SOME/IP 发布。任意 SOME/IP/广播/壳指令均不在当前能力范围内。"},
+    {"path": "/api/state?light=", "desc": "已下线（code 1120）；氛围灯写不再开放。"},
+    {"path": "/api/vehicle?set= / ?op=", "desc": "已下线（code 1507）；/api/vehicle 仅保留只读 get。"},
+    {"path": "/api/leap-bridge 任意 svc/desc/code/args", "desc": "已下线（code 1520）；仅固定 sync=system_log_service。"},
+    {"path": "/api/wheel 任意 shell/publish 动作", "desc": "拒绝（code 1713/1712）；仅白名单动作（launch/media 标准键/keyevent 3/4/223/224）。"},
+    {"path": "无障碍自授权（a11y）", "desc": "两个 App 均无 AccessibilityService 实现，2026-12-21 N-13 已删除 grantAssistAccess/awaitA11yReady/PermissionCenter 桩。首连 ADB 授权由用户在车机点一次「一律允许」。"},
+    {"path": "旧 token c11debug", "desc": "不再接受；请从 /api/info 的 auth.token 取当前每日 token。"}
+  ],
+  "redlines": [
+    "本底座仅用于个人/授权车辆研究；请勿在行车过程中调试或执行写操作。",
+    "纯内存/不落盘原则：不写系统分区，不改 verity，不改 SELinux，不加载 ko，不碰 QNX。",
+    "不碰车锁、车门、后备箱、哨兵、车控指令；车控仅限 /api/car/control 的 6 条固定 Settings.Global 单键（4 开 2 限），无其它任意 Settings/广播/SOME-IP/壳/ADB 回退。",
+    "测试阶段不做开机自启自动 DF / panic 循环；实验能力失败即停。",
+    "token 是共享入口凭证，不是强隔离；不要把 8092 暴露到外网，不要把 token 写入公开日志。",
+    "信号字典（351 条）是释义参考，不等于全部可写/可订阅；实际仅以 /api/state、ActiveLink 等现行只读能力与 6 条固定车控为准。"
+  ],
+  "docs": [
+    "docs/reference/SIGNALS_AND_CAR_CONTROL_USAGE.md（信号/翻译/车控使用总览）",
+    "docs/reference/CAR_CONTROL.md（6 条固定车控契约）",
+    "docs/reference/SOMEIP_SIGNALS.md、SOMEIP_SIGNALS_351.json/.csv（351 条信号字典）",
+    "docs/reference/PROTOCOL.md（各端点完整协议）",
+    "shared/capabilities/c11_capabilities.json（本清单单一事实来源）"
+  ]
+}

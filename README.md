@@ -151,6 +151,7 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 
 ### 深入参考（`docs/reference/`）
 - [PROTOCOL.md](docs/reference/PROTOCOL.md) —— HTTP API 协议总表（`/api/*`、错误码、示例）
+- [SIGNALS_AND_CAR_CONTROL_USAGE.md](docs/reference/SIGNALS_AND_CAR_CONTROL_USAGE.md) —— 351 条信号/翻译字典怎么查、当前实际可读路径、6 条固定车控使用与红线（2026-12-21）；接口能力清单单一事实来源为 [`shared/capabilities/c11_capabilities.json`](shared/capabilities/c11_capabilities.json)，底座前端 `MainActivity` 读取同一文件渲染
 - [ACTIVELINK_V1.md](docs/reference/ACTIVELINK_V1.md) —— ActiveLink v1 主动接口规范（注册/租约/SSE/遥测/invoke）
 - [BASE_CAPABILITY_TABLE.md](docs/reference/BASE_CAPABILITY_TABLE.md) —— 底座能力清单（车友分享版：全部只读信息/控制/实验接口与当前边界，2026-12-18）
 - [ACL.md](docs/reference/ACL.md) —— 调用方能力观察与可配置允许列表（ACL v0：默认 observe 全放行仅记录；enforce 仅拦显式 deny；弹窗授权留正式版）
