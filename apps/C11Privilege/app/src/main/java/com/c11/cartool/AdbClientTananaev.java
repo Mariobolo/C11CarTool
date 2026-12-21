@@ -49,6 +49,10 @@ public final class AdbClientTananaev {
     private AdbCrypto crypto;
     private volatile boolean connected = false;
     private long connectedAt = 0;
+    /** [2026-12-21 N-02] 最近一次 connect 失败的结构化原因；成功后清空。 */
+    private volatile String lastFailure = null;
+    /** [2026-12-21 N-02] 最近一次 connect 是否收到过对端 AUTH_TOKEN（即等待/需要授权）。 */
+    private volatile boolean lastAuthRequested = false;
 
     public AdbClientTananaev(String host, int port) {
         this.host = host;
@@ -113,6 +117,12 @@ public final class AdbClientTananaev {
         }
     }
 
+    /** [2026-12-21 N-02] 最近一次 connect 失败原因：timeout / connect_exception / auth_rejected / io / 其他；成功为 null。 */
+    public String getLastFailure() { return lastFailure; }
+
+    /** [2026-12-21 N-02] 最近一次 connect 是否收到过 AUTH_TOKEN。 */
+    public boolean isLastAuthRequested() { return lastAuthRequested; }
+
     /**
      * 建立连接（含认证）。
      *
@@ -120,6 +130,8 @@ public final class AdbClientTananaev {
      */
     public boolean connect(int timeoutMs) {
         close();
+        lastFailure = null;
+        lastAuthRequested = false;
         try {
             socket = new Socket();
             socket.connect(new java.net.InetSocketAddress(host, port), timeoutMs);
@@ -127,12 +139,19 @@ public final class AdbClientTananaev {
             socket.setTcpNoDelay(true);
 
             connection = AdbConnection.create(socket, crypto);
-            // ★ 用带超时和未授权检测的版本（比无参 connect 更明确）
-            //    throwOnUnauthorised=true：未授权时抛 AdbAuthenticationFailedException
-            boolean ok = connection.connect(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS, true);
+            /*
+             * [2026-12-21 N-02 ★根因修复] 第三参必须为 false（不因首次 AUTH 被拒而中止）。
+             * tananaev 原意：throwOnUnauthorised=true 只适用于「已确认设备不再信任本端」的场景；
+             * 首次配对时 adbd 必然先用 AUTH_TOKEN 挑战，本端必须先回 SIGNATURE、再回 RSA_PUBLIC
+             * 公钥，车机才会弹授权框。旧代码传 true → 第二次 AUTH_TOKEN 立即抛
+             * AdbAuthenticationFailedException 并关流，公钥从未发出，授权框永不出现。
+             */
+            boolean ok = connection.connect(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS, false);
+            lastAuthRequested = connection.isAuthRequested();
             if (!ok) {
                 // [2026-12-20 N-08] 超时返回 false 时不得置 connected=true。
-                Log.w(TAG, "连接超时（tananaev connect=false）");
+                lastFailure = lastAuthRequested ? "auth_timeout" : "timeout";
+                Log.w(TAG, "连接超时（tananaev connect=false, authRequested=" + lastAuthRequested + "）");
                 close();
                 return false;
             }
@@ -142,10 +161,19 @@ public final class AdbClientTananaev {
             Log.i(TAG, "★ ADB 连接成功（tananaev）");
             return true;
         } catch (com.c11.cartool.adblib.AdbAuthenticationFailedException e) {
+            lastFailure = "auth_rejected";
+            lastAuthRequested = true;
             Log.w(TAG, "★ 认证失败（未授权或签名被拒）: " + e.getMessage());
             close();
             return false;
+        } catch (java.io.IOException e) {
+            lastFailure = "io: " + e;
+            if (connection != null) lastAuthRequested = connection.isAuthRequested();
+            Log.w(TAG, "连接 IO 失败: " + e);
+            close();
+            return false;
         } catch (Throwable t) {
+            lastFailure = "connect_exception: " + t;
             Log.w(TAG, "连接失败: " + t);
             close();
             return false;

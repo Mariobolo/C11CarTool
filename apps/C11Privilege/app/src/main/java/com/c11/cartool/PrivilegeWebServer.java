@@ -988,8 +988,12 @@ public final class PrivilegeWebServer {
             sb.append(",\"timeout\":").append(r.timeout);
             sb.append(",\"channel\":\"").append(esc(r.channel)).append("\"");
             sb.append(",\"ok\":").append(r.ok());
-            // [2026-12-20 N-06] success 反映真实结果（exit==0 且未超时），不再恒 true。
-            ok = r.exit == 0 && !r.timeout;
+            // [2026-12-21 N-14] 显式暴露完整性/通道失败/原因，调用方与日志不再只能靠 exit 猜。
+            sb.append(",\"incomplete\":").append(r.incomplete);
+            sb.append(",\"channelFailed\":").append(r.channelFailed);
+            sb.append(",\"failReason\":").append(r.failReason == null ? "null" : "\"" + esc(r.failReason) + "\"");
+            // [2026-12-20 N-06] success 反映真实结果（exit==0、未超时且结果完整），不再恒 true。
+            ok = r.ok();
 
             // 审计日志
             Logger.info("Audit", "exec[" + r.channel + "] " + r.exit + " "
@@ -1055,8 +1059,10 @@ public final class PrivilegeWebServer {
             String exec = paramDecoded(path, "exec");
 
             if (exec != null && !exec.isEmpty()) {
+                // [2026-12-21 N-02] exec 超时可指定，默认/上限 15000ms。
+                long tnTimeout = parseTimeout(path, 15000, 1000, 15000);
                 sb.append(",\"result\":\"").append(esc(
-                        AdbTananaevChannel.execOnce(appCtx, exec, 15000))).append("\"");
+                        AdbTananaevChannel.execOnce(appCtx, exec, tnTimeout))).append("\"");
             } else if ("connect".equals(op)) {
                 sb.append(",\"result\":\"").append(esc(
                         AdbTananaevChannel.connect(appCtx, "127.0.0.1", 5555, 20000))).append("\"");
@@ -1069,6 +1075,20 @@ public final class PrivilegeWebServer {
             sb.append(",\"error\":\"").append(esc(String.valueOf(t))).append("\"");
         }
         return sb.append("}").toString();
+    }
+
+    /** [2026-12-21 N-02] 解析 timeout（毫秒），非法值回退默认值并夹到 [min,max]。 */
+    private static long parseTimeout(String path, long def, long min, long max) {
+        String ts = param(path, "timeout");
+        if (ts == null || ts.trim().isEmpty()) return def;
+        try {
+            long v = Long.parseLong(ts.trim());
+            if (v < min) return min;
+            if (v > max) return max;
+            return v;
+        } catch (Throwable ignored) {
+            return def;
+        }
     }
 
     /**

@@ -62,6 +62,21 @@ public class AdbConnection implements Closeable {
     private volatile boolean authorisationFailed;
 
     /**
+     * [2026-12-21 N-02] 对端是否已发过 AUTH_TOKEN（要求认证）。
+     */
+    private volatile boolean authRequested;
+
+    /**
+     * [2026-12-21 N-02] 连接阶段读线程退出的原因（供上层结构化诊断）；主动关闭不记。
+     */
+    private volatile String failureReason;
+
+    /**
+     * [2026-12-21 N-02] 本端已主动 close()：读线程随之退出不算连接失败。
+     */
+    private volatile boolean closing;
+
+    /**
      * Specifies whether a CNXN packet has been received from the peer.
      */
     private volatile boolean connected;
@@ -184,12 +199,14 @@ public class AdbConnection implements Closeable {
                                 byte[] packet;
 
                                 if (msg.arg0 == AdbProtocol.AUTH_TYPE_TOKEN) {
+                                    // [2026-12-21 N-02] 对端要求认证：记录，供上层区分「等待用户授权」与「纯超时」。
+                                    conn.authRequested = true;
                                     /* This is an authentication challenge */
                                     if (conn.sentSignature) {
                                         if (abortOnUnauthorised) {
                                             authorisationFailed = true;
-                                            /* Throwing an exception to break out of the loop */
-                                            throw new RuntimeException();
+                                            /* [2026-12-21 N-02] 用专用异常打断循环，交由下方 catch 记录失败语义 */
+                                            throw new AdbAuthenticationFailedException();
                                         }
 
                                         /* We've already tried our signature, so send our public key */
@@ -225,7 +242,20 @@ public class AdbConnection implements Closeable {
                                 /* Unrecognized packet, just drop it */
                                 break;
                         }
+                    } catch (AdbAuthenticationFailedException e) {
+                        // [2026-12-21 N-02] 认证被拒：authorisationFailed 已置位，补记原因后退出读线程。
+                        synchronized (conn) {
+                            if (conn.failureReason == null) conn.failureReason = "auth_rejected";
+                        }
+                        break;
                     } catch (Exception e) {
+                        // [2026-12-21 N-02] 不再静默吞掉读线程异常：连接阶段记下原因，供 waitForConnection 透传。
+                        synchronized (conn) {
+                            if (!conn.connected && !conn.closing && conn.failureReason == null) {
+                                conn.failureReason = e.getClass().getSimpleName()
+                                        + (e.getMessage() != null ? ": " + e.getMessage() : "");
+                            }
+                        }
                         /* The cleanup is taken care of by a combination of this thread
                          * and close() */
                         break;
@@ -372,6 +402,21 @@ public class AdbConnection implements Closeable {
         return connected && connectAttempted;
     }
 
+    /** [2026-12-21 N-02] 对端是否发过 AUTH_TOKEN（要求认证）。 */
+    public boolean isAuthRequested() {
+        return authRequested;
+    }
+
+    /** [2026-12-21 N-02] 首次认证是否被拒（仅 throwOnUnauthorised=true 时可能为真）。 */
+    public boolean isAuthorisationFailed() {
+        return authorisationFailed;
+    }
+
+    /** [2026-12-21 N-02] 连接阶段读线程退出的原因；无则 null。 */
+    public String getFailureReason() {
+        return failureReason;
+    }
+
     private boolean waitForConnection(long timeout, TimeUnit unit) throws InterruptedException, IOException {
         synchronized (this) {
             /* Block if a connection is pending, but not yet complete */
@@ -381,12 +426,12 @@ public class AdbConnection implements Closeable {
             }
 
             if (!connected) {
+                // [2026-12-21 N-02] 先判认证被拒，再判读线程是否仍存活（超时），最后才是其他 IO 失败。
+                if (authorisationFailed)
+                    throw new AdbAuthenticationFailedException();
                 if (connectAttempted)
                     return false;
-                else if (authorisationFailed)
-                    throw new AdbAuthenticationFailedException();
-                else
-                    throw new IOException("Connection failed");
+                throw new IOException(failureReason != null ? failureReason : "Connection failed");
             }
         }
 
@@ -422,6 +467,8 @@ public class AdbConnection implements Closeable {
         if (connectionThread == null)
             return;
 
+        // [2026-12-21 N-02] 主动关闭不算连接失败。
+        closing = true;
         /* Closing the socket will kick the connection thread */
         socket.close();
 

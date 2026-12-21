@@ -95,13 +95,21 @@ public final class Sh {
 
     /** 通知所有监听器（在状态变化时调用） */
     private static void notifyStateChanged() {
+        // [2026-12-21 N-12] 锁序修正：先在 adbLock 下取快照，再在 listenerLock 下拷监听器，
+        // 最后在【两把锁之外】回调；不再 listenerLock→adbLock 嵌套，也不让回调阻塞 adbLock。
+        boolean conn;
+        int uid;
+        synchronized (adbLock) {
+            conn = adbClient != null && adbClient.isConnected();
+            uid = adbUid;
+        }
+        java.util.List<StateListener> snapshot;
         synchronized (listenerLock) {
             if (stateListeners.isEmpty()) return;
-            final boolean conn = isAdbConnected();
-            final int uid = adbUid;
-            for (StateListener l : stateListeners) {
-                try { l.onAdbStateChanged(conn, uid); } catch (Exception ignored) {}
-            }
+            snapshot = new java.util.ArrayList<>(stateListeners);
+        }
+        for (StateListener l : snapshot) {
+            try { l.onAdbStateChanged(conn, uid); } catch (Exception ignored) {}
         }
     }
 
@@ -150,88 +158,85 @@ public final class Sh {
             int failStreak = 0;
             while (keepAliveRunning) {
                 try { Thread.sleep(KEEPALIVE_INTERVAL_MS); } catch (InterruptedException e) { break; }
+                /*
+                 * [2026-12-21 N-12] 心跳不再整段持 adbLock：旧的 synchronized(adbLock) 包住 connect(15s)、
+                 * initKeys、shell 与 detectUidAfterConnect，导致 /api/info、/api/exec 等所有读 adbClient
+                 * 的路径被一起阻塞最长 ~20s+。现在锁只保护引用/状态读写，慢操作在锁外进行。
+                 */
+                AdbClient c;
                 synchronized (adbLock) {
                     if (adbClient == null) {
                         // [2026-12-20 N-15] 初始连接失败曾把 adbClient 置 null 导致心跳直接 continue、无自动重连；
                         // 非未授权失败时重建对象进入下面的重连逻辑；未授权仍暂停避免弹窗风暴。
-                        if (lastAuthFailed) { failStreak = 0; adbUid = -1; notifyStateChanged(); continue; }
-                        adbClient = new AdbClient(adbHost, adbPort);
-                        if (appContext != null && adbClient.initKeys(appContext)) {
-                            lastKeyFingerprint = adbClient.keyFingerprint();
-                        }
-                    }
-                    if (!adbClient.isConnected()) {
-                        /*
-                         * [v0.3.44 ★弹窗风暴根治] 未授权时【绝不】自动重连！
-                         *
-                         * 根因（2026-12-10 上机实测）：
-                         *   公钥未写入 adb_keys（system_server 未持久化），
-                         *   每次 connect() 都会触发 adbd send_auth_request → 弹授权框。
-                         *   原心跳每 20s 重连一次 ⇒ 每 20s 弹一次窗，永不停止。
-                         *
-                         * 新策略：
-                         *   · 上次连接因"未授权"失败 → 停止自动重连，等用户手动点连接
-                         *   · 只有"已授权但断线"（如网络抖动）才自动重连
-                         */
-                        if (adbClient.lastAuthRequested()) {
-                            if (!authPausedLogged) {
-                                Logger.warn(TAG, "ADB 未授权 —— 心跳已暂停自动重连"
-                                        + "（继续重连只会反复弹授权框）。"
-                                        + "请在车机点'一律允许'后手动连接。");
-                                authPausedLogged = true;
-                            }
-                            failStreak = 0;
-                            adbUid = -1;
+                        if (lastAuthFailed) {
+                            failStreak = 0; adbUid = -1;
                             notifyStateChanged();
                             continue;
                         }
-                        authPausedLogged = false;
-                        // 断线：尝试自动重连（带次数上限，避免无意义风暴）
-                        if (failStreak >= MAX_RECONNECT_ATTEMPTS) {
-                            // [v0.3.32] 不再永久放弃：进入深度退避慢速重试
-                            // 保留 adbClient，避免状态彻底丢失；每 60s 试一次
-                            deepBackoffCounter++;
-                            if (deepBackoffCounter < DEEP_BACKOFF_CYCLES) {
-                                continue;
-                            }
-                            deepBackoffCounter = 0;
-                            Logger.warn(TAG, "自动重连连续失败 "
-                                    + MAX_RECONNECT_ATTEMPTS
-                                    + " 次，转入慢速重试（每 60s 一次）");
-                            failStreak = 0;
-                            adbUid = -1;
-                            notifyStateChanged();
-                            // 不置 adbClient=null，继续走下面重连逻辑
-                        }
-                        failStreak++;
-                        Logger.warn(TAG, "心跳检测到断线，自动重连(" + failStreak + "/" + MAX_RECONNECT_ATTEMPTS + ")...");
-                        try { adbClient.close(); } catch (Exception ignored) {}
                         adbClient = new AdbClient(adbHost, adbPort);
-                        if (appContext != null && adbClient.initKeys(appContext)) {
-                            lastKeyFingerprint = adbClient.keyFingerprint();
+                    }
+                    c = adbClient;
+                }
+                if (!c.isConnected()) {
+                    /*
+                     * [v0.3.44 ★弹窗风暴根治] 未授权时【绝不】自动重连！
+                     * 上次连接因"未授权"失败 → 停止自动重连，等用户手动点连接；
+                     * 只有"已授权但断线"（如网络抖动）才自动重连。
+                     */
+                    if (c.lastAuthRequested() || lastAuthFailed) {
+                        if (!authPausedLogged) {
+                            Logger.warn(TAG, "ADB 未授权 —— 心跳已暂停自动重连"
+                                    + "（继续重连只会反复弹授权框）。"
+                                    + "请在车机点'一律允许'后手动连接。");
+                            authPausedLogged = true;
                         }
-                        if (adbClient.connect(15000)) {
-                            failStreak = 0;
-                            deepBackoffCounter = 0;   // [v0.3.32] 成功后重置退避
-                            lastConnectTime = System.currentTimeMillis();
-                            Logger.ok(TAG, "自动重连成功");
-                            detectUidAfterConnect();
-                            notifyStateChanged();
-                        } else {
-                            Logger.error(TAG, "自动重连失败");
-                        }
+                        failStreak = 0;
+                        synchronized (adbLock) { adbUid = -1; }
+                        notifyStateChanged();
                         continue;
                     }
-                    // 已连接：周期刷新 uid，保持 shell 状态准确
-                    int oldUid = adbUid;
-                    Result r = adbClient.shell("id -u", 5000);
-                    if (r.exit == 0) {
-                        try { adbUid = Integer.parseInt(r.out.trim().replaceAll("[^0-9]", "")); } catch (Exception ignored) {}
-                    }
-                    if (adbUid != oldUid) {
-                        Logger.info(TAG, "uid 更新: " + oldUid + " → " + adbUid);
+                    authPausedLogged = false;
+                    // 断线：尝试自动重连（带次数上限，避免无意义风暴）
+                    if (failStreak >= MAX_RECONNECT_ATTEMPTS) {
+                        // [v0.3.32] 不再永久放弃：进入深度退避慢速重试（每 60s 一次）
+                        deepBackoffCounter++;
+                        if (deepBackoffCounter < DEEP_BACKOFF_CYCLES) continue;
+                        deepBackoffCounter = 0;
+                        Logger.warn(TAG, "自动重连连续失败 " + MAX_RECONNECT_ATTEMPTS
+                                + " 次，转入慢速重试（每 60s 一次）");
+                        failStreak = 0;
+                        synchronized (adbLock) { adbUid = -1; }
                         notifyStateChanged();
                     }
+                    failStreak++;
+                    Logger.warn(TAG, "心跳检测到断线，自动重连(" + failStreak + "/" + MAX_RECONNECT_ATTEMPTS + ")...");
+                    try { c.close(); } catch (Exception ignored) { }
+                    boolean success = connectAndPublish(c, 15000);
+                    if (success) {
+                        failStreak = 0;
+                        deepBackoffCounter = 0;   // [v0.3.32] 成功后重置退避
+                        Logger.ok(TAG, "自动重连成功");
+                        notifyStateChanged();
+                    } else {
+                        Logger.error(TAG, "自动重连失败");
+                    }
+                    continue;
+                }
+                // 已连接：周期刷新 uid（锁外执行 shell），保持 shell 状态准确。
+                int oldUid = getAdbUid();
+                Result r = c.shell("id -u", 5000);
+                int newUid = oldUid;
+                if (r.exit == 0 && r.out != null) {
+                    try { newUid = Integer.parseInt(r.out.trim().replaceAll("[^0-9]", "")); } catch (Exception ignored) { }
+                }
+                boolean changed;
+                synchronized (adbLock) {
+                    changed = newUid != adbUid && c == adbClient;
+                    if (c == adbClient && r.exit == 0) adbUid = newUid;
+                }
+                if (changed) {
+                    Logger.info(TAG, "uid 更新: " + oldUid + " → " + newUid);
+                    notifyStateChanged();
                 }
             }
         }, "AdbKeepAlive");
@@ -276,20 +281,25 @@ public final class Sh {
 
     /** 连接后检测 uid（带重试，预热后执行） */
     private static void detectUidAfterConnect() {
+        // [2026-12-21 N-12] 只在 adbLock 下取引用，3 次 shell 均在锁外执行；结果按引用一致性回写。
+        AdbClient c;
+        synchronized (adbLock) { c = adbClient; }
+        if (c == null) return;
         for (int i = 0; i < 3; i++) {
             try { Thread.sleep(i == 0 ? 400 : 300); } catch (Exception ignored) {}
-            Result r = adbClient.shell("id -u", 5000);
+            Result r = c.shell("id -u", 5000);
             String s = r.out != null ? r.out.trim() : "";
-            if (r.exit == 0 && !s.isEmpty()) {
+            if (r.ok() && !s.isEmpty()) {
                 try {
-                    adbUid = Integer.parseInt(s.replaceAll("[^0-9]", ""));
-                    Logger.ok(TAG, "UID 检测成功: " + adbUid);
+                    int uid = Integer.parseInt(s.replaceAll("[^0-9]", ""));
+                    synchronized (adbLock) { if (adbClient == c) adbUid = uid; }
+                    Logger.ok(TAG, "UID 检测成功: " + uid);
                     return;
                 } catch (Exception ignored) {}
             }
             Logger.warn(TAG, "UID 检测尝试" + (i+1) + "失败: '" + s + "'");
         }
-        adbUid = -1;
+        synchronized (adbLock) { if (adbClient == c) adbUid = -1; }
         Logger.warn(TAG, "UID 检测3次均失败");
     }
 
@@ -309,17 +319,19 @@ public final class Sh {
      * <p>本方法仅做只读诊断，供日志确认状态。</p>
      */
     public static String persistKeyToDevice() {
-        synchronized (adbLock) {
-            if (adbClient == null || !adbClient.isConnected()) return "未连接";
-            // 只读检查：adb_keys 是否包含我们的公钥行
-            Result cat = adbClient.shell(
+        AdbClient c;
+        synchronized (adbLock) { c = adbClient; }
+        if (c == null || !c.isConnected()) return "未连接";
+        {
+            // 只读检查：adb_keys 是否包含我们的公钥行（shell 在锁外执行）
+            Result cat = c.shell(
                     "cat /data/misc/adb/adb_keys 2>/dev/null || echo __NO_ACCESS__", 6000);
             String out = cat.out != null ? cat.out : "";
             if (out.contains("__NO_ACCESS__") || out.trim().isEmpty()) {
                 return "adb_keys 不可读（shell 无 search 权限，属正常）；"
                         + "授权由 system_server 在用户点'允许'时写入，App 不干预";
             }
-            String pub = adbClient.getPublicKeyLine();
+            String pub = c.getPublicKeyLine();
             boolean has = pub != null && !pub.isEmpty() && out.contains(pub);
             return has ? "adb_keys 已含本端公钥（授权已记忆）"
                        : "adb_keys 可读但未含本端公钥（需在车机点'一律允许'，"
@@ -332,77 +344,87 @@ public final class Sh {
      * 连接成功后，所有命令将通过 adb shell 执行，获得 shell uid(2000) 权限
      */
     public static boolean connectAdb(String host, int port, int timeoutMs) {
-        synchronized (adbLock) {
-            if (adbClient != null && adbClient.isConnected()) {
-                Logger.info(TAG, "ADB 已连接，无需重复连接");
-                return true;
-            }
-            // [2026-12-20 N-11] 覆盖旧连接前先关闭旧 socket/流，避免重复 connect 泄漏 FD/流。
-            if (adbClient != null) {
-                try { adbClient.close(); } catch (Exception ignored) { }
-            }
-            adbClient = new AdbClient(host, port);
-            if (appContext == null || !adbClient.initKeys(appContext)) {
-                Logger.error(TAG, "ADB 密钥初始化失败，终止连接（避免使用临时密钥导致反复弹授权框）");
-                adbClient = null;
-                adbUid = -1;
-                notifyStateChanged();
-                return false;
-            }
-            lastKeyFingerprint = adbClient.keyFingerprint();
-            adbHost = host;
-            adbPort = port;
-            boolean ok = adbClient.connect(timeoutMs);
-            if (ok) {
-                lastConnectTime = System.currentTimeMillis();
-                Logger.ok(TAG, "ADB 连接成功，预热中...");
-                // 在后台检测 uid（不阻塞连接返回）
-                // [PERF] 使用统一线程池
-                submitAsync(() -> {
-                    synchronized (adbLock) {
-                        if (adbClient != null && adbClient.isConnected()) {
-                            detectUidAfterConnect();
-                            try {
-                                Logger.info(TAG, "授权固化: "
-                                        + persistKeyToDevice().replace("\n", " | "));
-                            } catch (Exception e) {
-                                Logger.warn(TAG, "授权固化异常: " + e.getMessage());
-                            }
-                            // [v0.3.26] ADB 连接成功即用 ADB 给自己授权无障碍服务
-                            // （免去手动去系统设置开启，开机自动化/ADB弹窗自动点即可用）
-                            try {
-                                Logger.info(TAG, "无障碍自授权: " + grantAssistAccess());
-                            } catch (Exception e) {
-                                Logger.warn(TAG, "无障碍自授权异常: " + e.getMessage());
-                            }
-                            // [v0.3.31] 连接成功即静默授予其余系统权限
-                            // （WRITE_SECURE_SETTINGS / READ_LOGS / 悬浮窗），用户零打扰
-                            try {
-                                int n = com.c11.cartool.assist.PermissionCenter
-                                        .autoGrant(appContext);
-                                Logger.info(TAG, "静默权限授予: " + n + " 项");
-                            } catch (Throwable e) {
-                                Logger.warn(TAG, "静默权限授予异常: " + e.getMessage());
-                            }
-                            notifyStateChanged();
-                        }
-                    }
-                });
-                lastAuthFailed = false;
-            } else {
-                // [v0.3.43] 未连上：若 adbd 要求认证说明是"未授权"，
-                // 标记后 autoConnect 不再重试（重试只会再弹授权框）
-                lastAuthFailed = adbClient != null && adbClient.lastAuthRequested();
-                if (lastAuthFailed) {
-                    Logger.warn(TAG, "adbd 要求认证但未获授权 → 停止重试以避免弹窗风暴");
-                }
-                adbClient = null;
-                adbUid = -1;
+        // [2026-12-21 N-12] 连接/initKeys 不再持 adbLock：只保护引用与状态发布，慢操作锁外执行。
+        AdbClient existing;
+        synchronized (adbLock) { existing = adbClient; }
+        if (existing != null && existing.isConnected()) {
+            Logger.info(TAG, "ADB 已连接，无需重复连接");
+            return true;
+        }
+        // [2026-12-20 N-11] 覆盖旧连接前先关闭旧 socket/流，避免重复 connect 泄漏 FD/流。
+        if (existing != null) {
+            try { existing.close(); } catch (Exception ignored) { }
+        }
+        AdbClient c = new AdbClient(host, port);
+        if (appContext == null || !c.initKeys(appContext)) {
+            Logger.error(TAG, "ADB 密钥初始化失败，终止连接（避免使用临时密钥导致反复弹授权框）");
+            synchronized (adbLock) {
+                if (adbClient == existing) { adbClient = null; adbUid = -1; }
             }
             notifyStateChanged();
-            return ok;
+            return false;
         }
+        synchronized (adbLock) {
+            adbClient = c;
+            adbHost = host;
+            adbPort = port;
+            lastKeyFingerprint = c.keyFingerprint();
+        }
+        return connectAndPublish(c, timeoutMs);
     }
+
+    /**
+     * [2026-12-21 N-12] 对一个已发布的客户端执行 connect + 状态发布 + 成功后置（uid 检测/自授权）。
+     * 必须在 adbLock 之外调用；仅读写共享状态时短暂加锁。
+     */
+    private static boolean connectAndPublish(AdbClient c, int timeoutMs) {
+        if (c == null) return false;
+        boolean ok = c.connect(timeoutMs);
+        if (ok) {
+            synchronized (adbLock) {
+                if (adbClient == c) lastConnectTime = System.currentTimeMillis();
+            }
+            lastAuthFailed = false;
+            Logger.ok(TAG, "ADB 连接成功，预热中...");
+            // 在后台检测 uid（不阻塞连接返回）
+            // [PERF] 使用统一线程池；[N-12] 后台任务内同样不持 adbLock 做 shell。
+            submitAsync(() -> {
+                if (!c.isConnected()) return;
+                detectUidAfterConnect();
+                try {
+                    Logger.info(TAG, "授权固化: " + persistKeyToDevice().replace("\n", " | "));
+                } catch (Exception e) {
+                    Logger.warn(TAG, "授权固化异常: " + e.getMessage());
+                }
+                try {
+                    Logger.info(TAG, "无障碍自授权: " + grantAssistAccess());
+                } catch (Exception e) {
+                    Logger.warn(TAG, "无障碍自授权异常: " + e.getMessage());
+                }
+                try {
+                    int n = com.c11.cartool.assist.PermissionCenter.autoGrant(appContext);
+                    Logger.info(TAG, "静默权限授予: " + n + " 项");
+                } catch (Throwable e) {
+                    Logger.warn(TAG, "静默权限授予异常: " + e.getMessage());
+                }
+                notifyStateChanged();
+            });
+        } else {
+            // [v0.3.43] 未连上：若 adbd 要求认证说明是"未授权"，
+            // 标记后 autoConnect 不再重试（重试只会再弹授权框）
+            boolean authReq = c.lastAuthRequested();
+            lastAuthFailed = authReq;
+            if (authReq) {
+                Logger.warn(TAG, "adbd 要求认证但未获授权 → 停止重试以避免弹窗风暴");
+            }
+            synchronized (adbLock) {
+                if (adbClient == c) { adbClient = null; adbUid = -1; }
+            }
+        }
+        notifyStateChanged();
+        return ok;
+    }
+
 
     /**
      * [v0.3.26] 用 ADB（shell uid=2000）为自己授权无障碍服务：
@@ -410,28 +432,89 @@ public final class Sh {
      * 追加而非覆盖，避免清掉用户已启用的其它无障碍服务。
      */
     public static String grantAssistAccess() {
-        synchronized (adbLock) {
-            if (adbClient == null || !adbClient.isConnected()) return "未连接，跳过";
-            String comp = appContext.getPackageName()
-                    + "/com.c11.cartool.assist.C11AssistService";
+        /*
+         * [2026-12-21 N-12] 4 次 shell 全部移出 adbLock（旧实现整段持锁且不检查 exit）。
+         * 语义收紧：只做「合并追加 + 回读验证」；读失败/返回 "null"（Settings 的“无值”）都按空处理，
+         * 不把字面量 null 写进系统设置；写后回读确认本组件确已在列表中，才报成功。
+         */
+        AdbClient c;
+        synchronized (adbLock) { c = adbClient; }
+        if (c == null || !c.isConnected()) return "未连接，跳过";
+        if (appContext == null) return "上下文为空，跳过";
+        String comp = appContext.getPackageName()
+                + "/com.c11.cartool.assist.C11AssistService";
+        return GrantAccess.mergeAssist(c, comp);
+    }
+
+    /** [2026-12-21 N-12] 无障碍授权核心（锁外执行，可被 /api/grant?what=a11y 复用做回读/撤销）。 */
+    static final class GrantAccess {
+        static String shellSafe(String s) {
+            return s == null ? "" : s.replace("'", "'\\''");
+        }
+
+        static String readServices(AdbClient c) {
+            Result cur = c.shell("settings get secure enabled_accessibility_services", 6000);
+            if (!cur.ok()) return null;
+            String v = cur.out == null ? "" : cur.out.trim();
+            if (v.equals("null") || v.equalsIgnoreCase("__NO_ACCESS__")) return "";
+            return v;
+        }
+
+        static String mergeAssist(AdbClient c, String comp) {
             StringBuilder sb = new StringBuilder();
-            Result en = adbClient.shell("pm enable " + comp, 6000);
+            Result en = c.shell("pm enable " + comp, 6000);
             sb.append("pm enable exit=").append(en.exit);
-            Result cur = adbClient.shell(
-                    "settings get secure enabled_accessibility_services", 6000);
-            String existing = cur.out != null ? cur.out.trim() : "";
+            if (!en.ok()) {
+                sb.append("（启用组件失败，放弃写入）");
+                return sb.toString();
+            }
+            String existing = readServices(c);
+            if (existing == null) {
+                sb.append(" | 读取 enabled_accessibility_services 失败，放弃写入");
+                return sb.toString();
+            }
             sb.append(" | 现有=").append(existing.isEmpty() ? "(空)" : existing);
-            if (existing.contains(comp)) {
+            java.util.List<String> list = splitServices(existing);
+            if (list.contains(comp)) {
                 sb.append(" | 已在列表，无需追加");
             } else {
-                String merged = existing.isEmpty() ? comp : existing + ":" + comp;
-                Result put = adbClient.shell(
-                        "settings put secure enabled_accessibility_services '" + merged + "'", 6000);
+                list.add(comp);
+                String merged = joinServices(list);
+                Result put = c.shell(
+                        "settings put secure enabled_accessibility_services '" + shellSafe(merged) + "'", 6000);
                 sb.append(" | 追加 exit=").append(put.exit);
-                adbClient.shell("settings put secure accessibility_enabled 1", 5000);
-                sb.append(" | accessibility_enabled=1");
+                if (!put.ok()) {
+                    sb.append("（写入失败）");
+                    return sb.toString();
+                }
+                Result ae = c.shell("settings put secure accessibility_enabled 1", 5000);
+                sb.append(" | accessibility_enabled exit=").append(ae.exit);
             }
+            // 回读验证：只有读回列表里确实含本组件才算成功。
+            String after = readServices(c);
+            boolean verified = after != null && splitServices(after).contains(comp);
+            sb.append(" | verified=").append(verified);
+            if (after != null) sb.append(" | 回读=").append(after.isEmpty() ? "(空)" : after);
             return sb.toString();
+        }
+
+        static java.util.List<String> splitServices(String v) {
+            java.util.List<String> out = new java.util.ArrayList<>();
+            if (v == null || v.isEmpty()) return out;
+            for (String s : v.split(":")) {
+                String t = s.trim();
+                if (!t.isEmpty() && !out.contains(t)) out.add(t);
+            }
+            return out;
+        }
+
+        static String joinServices(java.util.List<String> list) {
+            StringBuilder b = new StringBuilder();
+            for (String s : list) {
+                if (b.length() > 0) b.append(':');
+                b.append(s);
+            }
+            return b.toString();
         }
     }
 
@@ -599,23 +682,54 @@ public final class Sh {
         public final long durationMs;
         public final boolean timeout;
         public final String channel;   // "adb"=通过 adb shell(uid2000) | "local"=应用本地 shell
+        /**
+         * [2026-12-21 N-14] 显式结果为未知/不完整（如 pump 未收到退出标记、pump 通道忙）。
+         * 此类结果不得当作命令已执行——即使 exit 恰好为 0，也应视作「未完成」。
+         */
+        public final boolean incomplete;
+        /**
+         * [2026-12-21 N-14] 通道层失败（如 pump 通道忙、通道内部错误），不是命令本身的退出码。
+         * {@link Sh#run} 据此做通用降级到下一通道，而不是把 exit=1 当成命令失败。
+         */
+        public final boolean channelFailed;
+        /** [2026-12-21 N-14] 机器可读的失败原因枚举；成功为 null。 */
+        public final String failReason;
+
+        /** 失败原因枚举值（N-14） */
+        public static final String FAIL_TIMEOUT = "timeout";
+        public static final String FAIL_CHANNEL_BUSY = "channel_busy";
+        public static final String FAIL_OUTPUT_INCOMPLETE = "output_incomplete";
+        public static final String FAIL_CHANNEL_UNAVAILABLE = "channel_unavailable";
+        public static final String FAIL_EXEC_ERROR = "exec_error";
+        public static final String FAIL_EXIT_CODE_UNKNOWN = "exit_code_unknown";
 
         public Result(int exit, String out, String err, long durationMs, boolean timeout) {
             this(exit, out, err, durationMs, timeout, null);
         }
 
         public Result(int exit, String out, String err, long durationMs, boolean timeout, String channel) {
+            this(exit, out, err, durationMs, timeout, channel, false, false, null);
+        }
+
+        public Result(int exit, String out, String err, long durationMs, boolean timeout, String channel,
+                      boolean incomplete, boolean channelFailed, String failReason) {
             this.exit = exit;
             this.out = out;
             this.err = err;
             this.durationMs = durationMs;
             this.timeout = timeout;
             this.channel = channel;
+            this.incomplete = incomplete || timeout;
+            this.channelFailed = channelFailed;
+            this.failReason = failReason;
         }
 
-        public boolean ok() { return exit == 0 && !timeout; }
+        public boolean ok() { return exit == 0 && !timeout && !incomplete && !channelFailed; }
         public String trim() { return out == null ? "" : out.trim(); }
         public boolean contains(String s) { return out != null && out.contains(s); }
+
+        /** [2026-12-21 N-14] 该结果是否允许降级到下一通道重试（仅通道层失败，命令未真正执行）。 */
+        public boolean shouldFallback() { return channelFailed; }
 
         /** 获取完整的诊断信息（用于日志显示，含通道与执行结果）；输出原文已按日志脱敏。 */
         public String toDiagnosticString() {
@@ -624,6 +738,9 @@ public final class Sh {
             sb.append(", exit=").append(exit);
             sb.append(", duration=").append(durationMs).append("ms");
             if (timeout) sb.append(" [TIMEOUT]");
+            if (incomplete) sb.append(" [INCOMPLETE]");
+            if (channelFailed) sb.append(" [CHANNEL_FAILED]");
+            if (failReason != null) sb.append(" reason=").append(failReason);
             if (out != null && !out.isEmpty()) {
                 sb.append("\n--- stdout ---\n").append(LogRedactor.text(out));
             }
@@ -687,9 +804,11 @@ public final class Sh {
                 Result r = ch.exec(cmd, timeoutMs);
                 // bridge 通道失败时继续尝试下一个（可能通道3刚挂）
                 if (r == null) continue;
-                if (!r.ok() && "bridge".equals(ch.name()) && r.exit < 0) {
-                    // bridge 通道本身异常（非命令失败），降级
-                    Logger.warn(TAG, "[bridge] 通道异常，降级: " + r.err);
+                // [2026-12-21 N-14] 通用降级：任何通道只要报告「通道层失败」，就尝试下一个通道；
+                // 命令本身执行失败（exit!=0）不降级，避免重复执行有副作用的命令。
+                if (r.shouldFallback() || (!r.ok() && "bridge".equals(ch.name()) && r.exit < 0)) {
+                    Logger.warn(TAG, "[" + ch.name() + "] 通道异常，降级: " + r.err
+                            + (r.failReason != null ? " reason=" + r.failReason : ""));
                     continue;
                 }
                 // 记录日志
@@ -732,7 +851,9 @@ public final class Sh {
                         Logger.debug(TAG, "[adb] 命令成功(" + r.durationMs + "ms): " + LogRedactor.command(cmd));
                     }
                     Logger.onPerf(cmd, r.durationMs);
-                    return new Result(r.exit, r.out, r.err, r.durationMs, r.timeout, "adb");
+                    // [2026-12-21 N-14] 透传 incomplete/channelFailed/failReason，不再只拷 6 个旧字段。
+                    return new Result(r.exit, r.out, r.err, r.durationMs, r.timeout, "adb",
+                            r.incomplete, r.channelFailed, r.failReason);
                 }
                 // 连接对象存在但已断开：交给心跳线程自动重连，本次按本地执行并明确标注
                 if (adbClient != null) {

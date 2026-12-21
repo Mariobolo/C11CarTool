@@ -80,6 +80,12 @@ public final class VehicleState {
     /** 缓存（避免每次调用都采样） */
     private static volatile Snapshot cache = null;
     private static volatile long cacheAt = 0;
+    /**
+     * 快照发布代次：每次写入 cache/cacheAt 后自增。等待者据此判断「进入本次请求后是否真有新发布」，
+     * 不依赖毫秒时间戳（同毫秒内的顺序请求会被 cacheAt >= requestAt 误判为等待者）。
+     */
+    private static final java.util.concurrent.atomic.AtomicLong publishSeq =
+            new java.util.concurrent.atomic.AtomicLong();
     /** 缓存有效期 */
     /** vsomeip 采样走一次 pump 约 20s，缓存放宽到 15s；?refresh=1 可强制重采 */
     private static final long CACHE_TTL_MS = 15000;
@@ -142,12 +148,15 @@ public final class VehicleState {
      */
     public static Snapshot read(boolean force) {
         long requestAt = System.currentTimeMillis();
+        // [2026-12-21] 发布代次须在请求入口读取：只有本请求之后确有新快照发布，等待者才复用。
+        long seenSeq = publishSeq.get();
         // [2026-12-18] 快路径：若常驻 leap_link → ActiveLinkFeedServer → SignalNormalizer 已给出
         // 完整且新鲜的实时快照，直接返回（毫秒级，无需 pump）。任一核心字段缺失/过旧则回退原采样。
         Snapshot live = liveSnapshot(requestAt);
         if (live != null) {
             cache = live;
             cacheAt = requestAt;
+            publishSeq.incrementAndGet();
             return live;
         }
         Snapshot c = cache;
@@ -158,7 +167,7 @@ public final class VehicleState {
         synchronized (SAMPLE_LOCK) {
             long now = System.currentTimeMillis();
             Snapshot c2 = cache;
-            if (c2 != null && cacheAt >= requestAt && (now - cacheAt) < CACHE_TTL_MS) {
+            if (c2 != null && publishSeq.get() != seenSeq && (now - cacheAt) < CACHE_TTL_MS) {
                 // 等锁期间另一个请求（含 ?refresh=1）刚完成采样：直接复用，不重复起泵。
                 return c2;
             }
@@ -167,6 +176,7 @@ public final class VehicleState {
             if (liveNow != null) {
                 cache = liveNow;
                 cacheAt = now;
+                publishSeq.incrementAndGet();
                 return liveNow;
             }
             Snapshot s = sample();
@@ -174,6 +184,7 @@ public final class VehicleState {
                 cache = s;
                 // 采样本身约 20s；缓存时间必须从采样【完成】后算，否则返回时已过期
                 cacheAt = System.currentTimeMillis();
+                publishSeq.incrementAndGet();
             }
             return s != null ? s : (c2 != null ? c2 : new Snapshot());
         }

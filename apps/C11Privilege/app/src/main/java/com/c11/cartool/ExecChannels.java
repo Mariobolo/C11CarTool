@@ -108,19 +108,31 @@ public final class ExecChannels {
             if (!locked) {
                 Log.w(TAG, "pump: 忙，另一条 pump 正在执行");
                 return new Sh.Result(1, "", "pump: 忙（另一条 pump 正在执行）",
-                        System.currentTimeMillis() - start, false, name());
+                        System.currentTimeMillis() - start, false, name(),
+                        false, true, Sh.Result.FAIL_CHANNEL_BUSY);
             }
             try {
-                return execLocked(cmd, start);
+                return execLocked(cmd, start, timeout);
             } catch (Throwable t) {
                 return new Sh.Result(1, "", "pump error: " + t,
-                        System.currentTimeMillis() - start, false, name());
+                        System.currentTimeMillis() - start, false, name(),
+                        false, true, Sh.Result.FAIL_EXEC_ERROR);
             } finally {
                 EXEC_LOCK.unlock();
             }
         }
 
-        private Sh.Result execLocked(String cmd, long start) {
+        /**
+         * [2026-12-21 N-14] 单次 pump 的预算上限：一次完整泵约 15~25s，否则锁会被级联超时拖到 ~225s。
+         * 调用方 timeout 低于下限时按 PUMP_MIN_BUDGET_MS 计（否则默认 10s 会让每次 pump 必超时）；
+         * 高于上限时按 PUMP_MAX_BUDGET_MS 截断，并严格按预算放弃等待。
+         */
+        private static final long PUMP_MIN_BUDGET_MS = 30000;
+        private static final long PUMP_MAX_BUDGET_MS = 60000;
+
+        private Sh.Result execLocked(String cmd, long start, long timeout) {
+            final long budget = timeout <= 0 ? PUMP_MAX_BUDGET_MS : timeout;
+            final long deadlineAll = start + budget;
             // ★ 每次调用生成唯一文件名，彻底避免与其他 App 冲突
             String id = Long.toHexString(start) + "_" + SEQ.incrementAndGet();
             final String cmdFile = CMD_PREFIX + id + ".sh";
@@ -135,8 +147,14 @@ public final class ExecChannels {
                 // [2026-12-20 N-01] 捕获命令退出码：输出后向同一结果文件附加唯一标记+$?，
                 // 由 execLocked 解析并剥离，禁止再以“有输出=exit 0”掩盖失败。
                 final String exitMarker = "__C11PEXIT_" + id + "__";
-                String script = "{ " + cmd + " ; } > " + outFile + " 2>&1; echo "
-                        + exitMarker + "$? >> " + outFile;
+                /*
+                 * [2026-12-21 N-01 ★追加修复] 原实现 `{ cmd ; } ...; echo MARKER$?` 在同一 shell 内执行：
+                 * cmd 中的 `exit N` 会直接结束该 shell，尾 echo 永不执行 → 标记丢失、耗时翻倍、exit 压成 1。
+                 * 改为：在子 shell 内执行命令，输出先落盘；命令无论 return 还是 exit 都只退出子 shell，
+                 * 父 shell 随后用 $? 追加真实退出码；`sh -c "exit 9"` 的退出码也由子 shell 原样带出。
+                 */
+                String script = "( " + cmd + " ) > " + outFile + " 2>&1; rc=$?; echo "
+                        + exitMarker + "$rc" + " >> " + outFile;
                 if (!Sh.writeTextFile(cmdFile, script)) {
                     return new Sh.Result(1, "", "pump: 写命令文件失败",
                             System.currentTimeMillis() - start, false, name());
@@ -149,7 +167,8 @@ public final class ExecChannels {
                 }
 
                 // 2. 打 hook（幂等）
-                String r1 = Sh.httpGetLocal(PORT, "/api/df-run?t=" + AuthToken.current(), 90000);
+                String r1 = Sh.httpGetLocal(PORT, "/api/df-run?t=" + AuthToken.current(),
+                        (int) Math.max(1000L, Math.min(90000L, deadlineAll - System.currentTimeMillis())));
                 Log.i(TAG, "pump[1] df-run -> " + trunc(r1));
 
                 /*
@@ -160,18 +179,27 @@ public final class ExecChannels {
                  */
                 Sh.httpGetLocal(PORT, "/api/logserver?op=close&t=" + AuthToken.current(), 15000);
                 Thread.sleep(1800);
-                String r3open = Sh.httpGetLocal(PORT, "/api/logserver?op=open&t=" + AuthToken.current(), 30000);
+                if (System.currentTimeMillis() >= deadlineAll) {
+                    return incompleteResult(outFile, start, null, false);
+                }
+                String r3open = Sh.httpGetLocal(PORT, "/api/logserver?op=open&t=" + AuthToken.current(),
+                        (int) Math.max(1000L, Math.min(30000L, deadlineAll - System.currentTimeMillis())));
                 Log.i(TAG, "pump[3] close+open -> " + trunc(r3open));
                 Thread.sleep(9000);   // 等进程真正启动并加载 hook 后的库
 
                 // 4. 触发
+                if (System.currentTimeMillis() >= deadlineAll) {
+                    return incompleteResult(outFile, start, null, false);
+                }
                 String r4 = Sh.httpGetLocal(PORT,
-                        "/api/leap-bridge?sync=system_log_service&t=" + AuthToken.current(), 60000);
+                        "/api/leap-bridge?sync=system_log_service&t=" + AuthToken.current(),
+                        (int) Math.max(1000L, Math.min(60000L, deadlineAll - System.currentTimeMillis())));
                 Log.i(TAG, "pump[4] trigger -> " + trunc(r4));
 
                 // 5. 轮询输出：从触发完成起至少等 20 秒。
                 long triggerDone = System.currentTimeMillis();
-                long deadline = triggerDone + 20000;   // 触发后再给 20 秒读结果
+                // [2026-12-21 N-14] 触发后给 20s 读结果，但绝不超过调用方 timeout（不再硬编码出 225s 持锁）。
+                long deadline = Math.max(triggerDone, Math.min(triggerDone + 20000, deadlineAll));
                 String out = null;
                 boolean markerFound = false;
                 int exitCode = 1;
@@ -200,9 +228,15 @@ public final class ExecChannels {
                 if (out == null) out = "";
                 if (!markerFound) {
                     boolean hasOut = out.length() > 0;
-                    return new Sh.Result(1, out,
-                            hasOut ? "pump: 未收到退出标记（命令可能未在20s内完成）" : "pump: 无输出（触发可能失败）",
-                            System.currentTimeMillis() - start, false, name());
+                    boolean budgetSpent = System.currentTimeMillis() >= deadlineAll - 50;
+                    if (budgetSpent) {
+                        return incompleteResult(outFile, start, out, true);
+                    }
+                    return new Sh.Result(-1, out,
+                            hasOut ? "pump: 未收到退出标记（命令可能尚未完成，退出码未知）"
+                                   : "pump: 无输出（触发可能失败或命令尚未执行，退出码未知）",
+                            System.currentTimeMillis() - start, false, name(), true, false,
+                            Sh.Result.FAIL_EXIT_CODE_UNKNOWN);
                 }
                 return new Sh.Result(exitCode,
                         out,
@@ -210,8 +244,24 @@ public final class ExecChannels {
                         System.currentTimeMillis() - start, false, name());
             } catch (Throwable t) {
                 return new Sh.Result(1, "", "pump error: " + t,
-                        System.currentTimeMillis() - start, false, name());
+                        System.currentTimeMillis() - start, false, name(),
+                        false, true, Sh.Result.FAIL_EXEC_ERROR);
             }
+        }
+
+        /**
+         * [2026-12-21 N-14] 预算耗尽：不伪装成命令失败；标记 incomplete + 原因，退出码未知。
+         * 属于「通道预算不足」，不是命令本身失败 → channelFailed=true，允许调用方换通道重试。
+         */
+        private Sh.Result incompleteResult(String outFile, long start, String partial, boolean timedOut) {
+            String out = partial;
+            if (out == null) {
+                try { out = Sh.readTextFile(outFile); } catch (Throwable ignored) { }
+            }
+            if (out == null) out = "";
+            return new Sh.Result(-1, out, "pump: 超出执行预算" + (out.isEmpty() ? "" : "，命令可能仍在后台执行")
+                            + "（退出码未知）",
+                    System.currentTimeMillis() - start, true, name(), true, true, Sh.Result.FAIL_TIMEOUT);
         }
 
         /** [v1.1.0] 检查 leap_logcat 进程是否在跑。
@@ -291,18 +341,27 @@ public final class ExecChannels {
 
         @Override public Sh.Result exec(String cmd, long timeout) {
             long start = System.currentTimeMillis();
+            // [2026-12-21 N-14] bridge 为同步 IPC，无独立取消手段；超时后如实标注 timeout/不完整，不谎报成功。
+            if (timeout > 0 && System.currentTimeMillis() - start > timeout) {
+                return new Sh.Result(-1, "", "bridge: timeout", 0, true, name(), true, false, Sh.Result.FAIL_TIMEOUT);
+            }
             try {
                 // BridgeServer 的 EXEC(cmd) → 返回 (exit, out)
                 LeapmotorBridge.BytesResult r =
                         LeapmotorBridge.callExec(SERVICE, RELATIVE_DESCRIPTOR, TX_EXEC, cmd);
                 long dur = System.currentTimeMillis() - start;
                 if (r == null) {
-                    return new Sh.Result(-1, "", "bridge 返回 null", dur, false, name());
+                    return new Sh.Result(-1, "", "bridge 返回 null", dur, false, name(),
+                            false, true, Sh.Result.FAIL_CHANNEL_UNAVAILABLE);
+                }
+                if (timeout > 0 && dur > timeout) {
+                    return new Sh.Result(r.exit, r.out, r.err + " (bridge 超出 timeout=" + timeout + "ms)", dur, true, name());
                 }
                 return new Sh.Result(r.exit, r.out, r.err, dur, false, name());
             } catch (Throwable t) {
                 long dur = System.currentTimeMillis() - start;
-                return new Sh.Result(-1, "", "bridge 异常: " + t, dur, false, name());
+                return new Sh.Result(-1, "", "bridge 异常: " + t, dur, false, name(),
+                        false, true, Sh.Result.FAIL_EXEC_ERROR);
             }
         }
 
@@ -340,13 +399,16 @@ public final class ExecChannels {
             try {
                 AdbClient c = Sh.getAdbClient();
                 if (c == null || !c.isConnected()) {
-                    return new Sh.Result(-1, "", "adb 未连接", 0, false, name());
+                    return new Sh.Result(-1, "", "adb 未连接", 0, false, name(),
+                            false, true, Sh.Result.FAIL_CHANNEL_UNAVAILABLE);
                 }
                 Sh.Result r = c.shell(cmd, timeout);
-                // 保留原 channel 标识（统一为 "adb"）
-                return new Sh.Result(r.exit, r.out, r.err, r.durationMs, r.timeout, name());
+                // 保留原 channel 标识（统一为 "adb"）；[2026-12-21 N-14] 透传 incomplete/channelFailed/failReason。
+                return new Sh.Result(r.exit, r.out, r.err, r.durationMs, r.timeout, name(),
+                        r.incomplete, r.channelFailed, r.failReason);
             } catch (Throwable t) {
-                return new Sh.Result(-1, "", "adb 异常: " + t, 0, false, name());
+                return new Sh.Result(-1, "", "adb 异常: " + t, 0, false, name(),
+                        false, true, Sh.Result.FAIL_EXEC_ERROR);
             }
         }
 
@@ -374,30 +436,38 @@ public final class ExecChannels {
         @Override public Sh.Result exec(String cmd, long timeout) {
             long start = System.currentTimeMillis();
             Process p = null;
+            final boolean[] timedOut = {false};
             try {
                 p = Runtime.getRuntime().exec(new String[]{"/system/bin/sh", "-c", cmd});
                 final Process fp = p;
-                // 超时守护
-                final boolean[] timedOut = {false};
-                Thread killer = new Thread(() -> {
-                    try {
-                        Thread.sleep(timeout);
-                        timedOut[0] = true;
-                        fp.destroy();
-                    } catch (InterruptedException ignored) { }
-                }, "local-timeout");
-                killer.setDaemon(true);
-                killer.start();
+                // [2026-12-21 N-14] timeout<=0 表示不超时（与 Sh.run 文档一致），不再误用 Thread.sleep(0)/负数。
+                Thread killer = null;
+                if (timeout > 0) {
+                    killer = new Thread(() -> {
+                        try {
+                            Thread.sleep(timeout);
+                            timedOut[0] = true;
+                            fp.destroy();
+                        } catch (InterruptedException ignored) { }
+                    }, "local-timeout");
+                    killer.setDaemon(true);
+                    killer.start();
+                }
 
                 String out = readAll(p.getInputStream());
                 String err = readAll(p.getErrorStream());
                 int exit = p.waitFor();
-                killer.interrupt();
+                if (killer != null) killer.interrupt();
                 long dur = System.currentTimeMillis() - start;
-                return new Sh.Result(exit, out, err, dur, timedOut[0], name());
+                if (timedOut[0]) {
+                    return new Sh.Result(-1, out, "local: timeout（输出可能不完整）", dur, true, name(),
+                            true, false, Sh.Result.FAIL_TIMEOUT);
+                }
+                return new Sh.Result(exit, out, err, dur, false, name());
             } catch (Throwable t) {
                 long dur = System.currentTimeMillis() - start;
-                return new Sh.Result(-1, "", "local 异常: " + t, dur, false, name());
+                return new Sh.Result(-1, "", "local 异常: " + t, dur, false, name(),
+                        false, true, Sh.Result.FAIL_EXEC_ERROR);
             } finally {
                 try { if (p != null) p.destroy(); } catch (Throwable ignored) { }
             }

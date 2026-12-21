@@ -503,7 +503,8 @@ public final class AdbClient {
 
     /**
      * 从 stdout 尾部剥离退出码探针，返回 [真实输出, 退出码]。
-     * 找不到标记时返回原样输出 + exit=0（兼容 adbd 不支持标记的情况）。
+     * [2026-12-21 N-10] 找不到/解析失败标记时不再伪装 exit=0：返回 exit="-1"（退出码未知），
+     * 由上层按不完整结果处理，绝不把缺标记当作成功。
      */
     private static String[] parseExitProbe(String raw, String token) {
         String mark = EXIT_MARK_PREFIX + token + EXIT_MARK_SUFFIX;
@@ -512,10 +513,8 @@ public final class AdbClient {
             if (idx >= 0) {
                 String tail = raw.substring(idx + mark.length());
                 // 标记后是退出码数字 + 可选换行
-                String num = tail.trim();
-                int nl = num.indexOf('\n');
-                if (nl >= 0) num = num.substring(0, nl);
-                num = num.trim();
+                int nl = tail.indexOf('\n');
+                String num = (nl >= 0 ? tail.substring(0, nl) : tail).trim();
                 if (num.matches("\\d+")) {
                     int code = Integer.parseInt(num);
                     String out = raw.substring(0, idx);
@@ -525,12 +524,13 @@ public final class AdbClient {
                 }
             }
         } catch (Throwable ignored) { }
-        return new String[]{raw, "0"};
+        return new String[]{raw, "-1"};
     }
 
     private Sh.Result shellInternal(String cmd, long timeoutMs) {
         if (!connected) {
-            return new Sh.Result(-1, "", "ADB 未连接", 0, false);
+            return new Sh.Result(-1, "", "ADB 未连接", 0, false, "adb",
+                    false, true, Sh.Result.FAIL_CHANNEL_UNAVAILABLE);
         }
 
         long now0 = System.currentTimeMillis();
@@ -541,8 +541,12 @@ public final class AdbClient {
         lastCommandTime = System.currentTimeMillis();
 
         long start = System.currentTimeMillis();
-        int localId = nextLocalId.getAndIncrement();
-        if (localId > 1000000) nextLocalId.set(1);
+        /*
+         * [2026-12-21 N-10] localId 必须是【未完成的流】之间唯一，而不是简单回绕复用。
+         * 旧实现到 1000000 后 set(1)，可能撞上仍未结束的旧流 → 消息错配到旧流。
+         * 改为：跳过当前已发出的 activeLocalIds；2^31 级溢出才回绕，回绕后也跳过在用 id。
+         */
+        int localId = allocLocalId();
 
         StringBuilder stdout = new StringBuilder();
         int remoteId = 0;
@@ -559,9 +563,15 @@ public final class AdbClient {
             long handshakeDeadline = System.currentTimeMillis() + 8000;
             try { socket.setSoTimeout(3000); } catch (Exception ignored) {} // 单条握手消息不应久等，避免持锁卡死
             while (System.currentTimeMillis() < handshakeDeadline) {
-                AdbMessage msg = readMessage();
+                AdbMessage msg;
+                try {
+                    msg = readMessage();
+                } catch (java.net.SocketTimeoutException te) {
+                    if (System.currentTimeMillis() >= handshakeDeadline) break;
+                    continue;   // [2026-12-21 N-10] 单条读超时不等于流失败：在握手窗口内继续等
+                }
                 if (msg == null) {
-                    return streamFail(start, stdout, "无响应(握手)");
+                    return streamFail(start, stdout, "握手阶段连接关闭/帧错误(Eof)");
                 }
                 if (msg.arg1 != localId) {
                     Logger.info(TAG, "忽略非本流消息 cmd=0x" + Integer.toHexString(msg.command)
@@ -591,10 +601,21 @@ public final class AdbClient {
             while (System.currentTimeMillis() < deadline) {
                 // 关键：read 阻塞上限对齐剩余时间（连接后 soTimeout 曾固定 30s，导致命令超时后仍持锁卡死）
                 long remain = deadline - System.currentTimeMillis();
+                if (remain <= 0) break;
                 try { socket.setSoTimeout((int) Math.max(200, Math.min(remain, 5000))); }
                 catch (Exception ignored) {}
-                AdbMessage msg = readMessage();
-                if (msg == null) break;
+                AdbMessage msg;
+                try {
+                    msg = readMessage();
+                } catch (java.net.SocketTimeoutException te) {
+                    // [2026-12-21 N-10] 读超时：窗口内继续等本流数据，不是 IO 断连，也不能直接判成功。
+                    if (System.currentTimeMillis() >= deadline) break;
+                    continue;
+                }
+                if (msg == null) {
+                    // [2026-12-21 N-10] EOF/帧校验失败：流被截断，按不完整失败返回，不当作正常 CLSE。
+                    return streamFail(start, stdout, "数据阶段连接关闭或帧错误(Eof)，输出可能被截断");
+                }
                 if (msg.arg1 != localId) {
                     continue; // 忽略其他流残留，不回 ACK，避免污染 adbd 流状态
                 }
@@ -617,32 +638,73 @@ public final class AdbClient {
                 Logger.warn(TAG, "命令未在 " + timeoutMs + "ms 内结束(按超时处理): " + cmd);
                 try { sendMessage(A_CLSE, localId, remoteId, null); } catch (Exception ignored) {}
                 // 超时：输出可能不完整，不解析退出码，按流级失败处理
-                return new Sh.Result(-1, stdout.toString(), "TIMEOUT", duration, true);
+                return new Sh.Result(-1, stdout.toString(), "TIMEOUT", duration, true, "adb",
+                        true, false, Sh.Result.FAIL_TIMEOUT);
             }
             // [v0.3.43] 解析真实退出码
             String[] parsed = parseExitProbe(stdout.toString(), exitToken);
-            int realExit;
-            try { realExit = Integer.parseInt(parsed[1]); }
-            catch (Throwable t) { realExit = 0; }
-            return new Sh.Result(realExit, parsed[0], "", duration, false);
+            int realExit = -1;
+            try { realExit = Integer.parseInt(parsed[1]); } catch (Throwable ignored) { }
+            if (realExit < 0) {
+                // [2026-12-21 N-10] 缺退出标记：结果不完整，退出码未知；不当成 0/成功。
+                return new Sh.Result(-1, parsed[0], "缺少退出码标记（结果不完整，退出码未知）", duration,
+                        false, "adb", true, false, Sh.Result.FAIL_EXIT_CODE_UNKNOWN);
+            }
+            return new Sh.Result(realExit, parsed[0], "", duration, false, "adb");
 
         } catch (java.io.IOException e) {
             long duration = System.currentTimeMillis() - start;
+            // [2026-12-21 N-10] 区分「读超时」与真正的 IO/EOF：前者只是本次命令失败，不断连。
+            if (e instanceof java.net.SocketTimeoutException) {
+                Logger.warn(TAG, "shell 读超时(不断连): " + cmd);
+                return new Sh.Result(-1, stdout.toString(), "读超时", duration, true, "adb",
+                        true, false, Sh.Result.FAIL_TIMEOUT);
+            }
             Logger.error(TAG, "shell IO异常(判定连接断开): " + cmd + " -> " + e, e);
             connected = false;
-            return new Sh.Result(-1, stdout.toString(), "IO:" + e.getMessage(), duration, false);
+            return new Sh.Result(-1, stdout.toString(), "IO:" + e.getMessage(), duration, false, "adb",
+                    true, true, Sh.Result.FAIL_EXEC_ERROR);
         } catch (Exception e) {
             long duration = System.currentTimeMillis() - start;
             Logger.error(TAG, "shell 命令异常(不判定断连): " + cmd + " -> " + e, e);
-            return new Sh.Result(-1, stdout.toString(), String.valueOf(e.getMessage()), duration, false);
+            return new Sh.Result(-1, stdout.toString(), String.valueOf(e.getMessage()), duration, false, "adb",
+                    true, false, Sh.Result.FAIL_EXEC_ERROR);
+        } finally {
+            // [2026-12-21 N-10] 流无论成功、失败、超时、断连，都要释放 localId，防泄漏并允许复用。
+            releaseLocalId(localId);
         }
+    }
+
+    /** [2026-12-21 N-10] 活跃流 id 集合：只用于分配时跳过在用 id，避免回绕后撞旧流。 */
+    private final java.util.Set<Integer> activeLocalIds =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<Integer>());
+
+    private int allocLocalId() {
+        synchronized (activeLocalIds) {
+            for (int i = 0; i < 1024; i++) {
+                int id = nextLocalId.getAndIncrement();
+                if (id <= 0) { nextLocalId.set(1); id = 1; }
+                if (activeLocalIds.add(id)) return id;
+            }
+            // 极端情况（并发 1024 条未完成流）：回绕到最小可用正整数并线性探测。
+            int id = 1;
+            while (!activeLocalIds.add(id)) id++;
+            nextLocalId.set(id + 1);
+            return id;
+        }
+    }
+
+    /** [2026-12-21 N-10] 释放流 id。 */
+    private void releaseLocalId(int id) {
+        activeLocalIds.remove(id);
     }
 
     /** 流级失败出口（不断连，交给重试） */
     private Sh.Result streamFail(long start, StringBuilder stdout, String reason) {
         long duration = System.currentTimeMillis() - start;
         Logger.warn(TAG, "shell 流失败: " + reason + " (" + duration + "ms)");
-        return new Sh.Result(-1, stdout.toString(), reason, duration, false);
+        return new Sh.Result(-1, stdout.toString(), reason, duration, false, "adb",
+                true, false, Sh.Result.FAIL_OUTPUT_INCOMPLETE);
     }
 
     public String shellOut(String cmd) {
@@ -673,6 +735,10 @@ public final class AdbClient {
 
     private void sendMessage(int command, int arg0, int arg1, byte[] data) throws Exception {
         int dataLen = (data == null) ? 0 : data.length;
+        // [2026-12-21 N-10] 协议边界：单条消息 dataLen 不得超过本端声明的 A_MAX_DATA(4096)。
+        if (dataLen > A_MAX_DATA) {
+            throw new IllegalArgumentException("ADB message too large: " + dataLen + " > " + A_MAX_DATA);
+        }
         int dataCheck = 0;
         if (data != null) {
             for (byte b : data) dataCheck += (b & 0xff);
@@ -711,15 +777,21 @@ public final class AdbClient {
             Logger.error(TAG, "magic 校验失败");
             return null;
         }
-        if (dataLen < 0 || dataLen > 1024 * 1024) {
-            Logger.error(TAG, "数据长度异常: " + dataLen);
+        // [2026-12-21 N-10] 与 A_MAX_DATA 对齐：对端消息长度超过 4096 视为协议错误，不预分配大缓冲。
+        if (dataLen < 0 || dataLen > A_MAX_DATA) {
+            Logger.error(TAG, "数据长度异常(>A_MAX_DATA): " + dataLen);
             return null;
         }
 
         byte[] data = null;
         if (dataLen > 0) {
             data = new byte[dataLen];
-            readFully(in, data);
+            // [2026-12-21 N-10] readFully 不足即失败：绝不能把半截帧当完整消息。
+            int got = readFully(in, data);
+            if (got != dataLen) {
+                Logger.error(TAG, "payload 截断: 期望 " + dataLen + " 实收 " + got);
+                return null;
+            }
         }
 
         AdbMessage msg = new AdbMessage();
@@ -734,7 +806,8 @@ public final class AdbClient {
         int total = 0;
         while (total < buffer.length) {
             int n = in.read(buffer, total, buffer.length - total);
-            if (n < 0) break;
+            if (n < 0) throw new java.io.EOFException("stream closed after " + total + "/" + buffer.length + " bytes");
+            if (n == 0) continue;
             total += n;
         }
         return total;
