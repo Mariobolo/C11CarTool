@@ -10,11 +10,14 @@ Copyright (c) 2026 C11Suite contributors.
    SPDX: LicenseRef-MITNC.
 
 2. Precompiled binaries remain closed-source / excluded from the MITNC grant
-   The MITNC License does NOT apply to the following precompiled binaries or
-   other binary artifacts in this repository (all rights reserved by their
-   respective rights holders; no license or sublicense is granted to copy,
-   modify, or redistribute them except as expressly permitted by the rights
-   holder):
+   Decision (2026-12-21): binary source code is confidential/closed-source, but
+   the precompiled binary files are intentionally kept in this public
+   repository so that users who sync the code can build a working product in
+   one pass. Keeping the files here is for build convenience only and does
+   NOT place them under the MITNC License, nor disclose or license their
+   source code. All rights reserved by their respective rights holders; no
+   license or sublicense is granted to copy, modify, or redistribute them
+   except as expressly permitted by the rights holder:
    - apps/C11Privilege/app/src/main/assets/dfx
    - apps/C11Privilege/app/src/main/assets/pubinit
    - apps/C11Privilege/app/src/main/assets/someip/c11sub

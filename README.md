@@ -186,7 +186,7 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 ## 许可与声明
 
 - 许可（2026-12-21）：自有源码与文档采用 **MITNC License（MIT + 反 Claude/Anthropic AI 限制）**，见 [LICENSE](LICENSE)。这是带附加限制的修改版 MIT，**不是标准 MIT、非 OSI 认可的开源许可**（SPDX：`LicenseRef-MITNC`）。
-- **闭源二进制不在 MITNC 授权范围内**：`assets/dfx`、`pubinit`、`assets/someip/c11sub|leap_link|vsomeip_sub`、`apps/C11Dvr/app/src/main/jniLibs/arm64-v8a/*.so`、历史构建产物/APK、GhostLock/UAR 二进制等保持闭源/各自权利人所有；详见 [NOTICE](NOTICE)。第三方组件适用其自身许可。
+- **闭源二进制不在 MITNC 授权范围内**（2026-12-21 决定：二进制源码保密，但二进制文件随公开仓库一并分发，保证车友同步代码后可一次性编译出成品；分发仅为构建便利，不构成开源授权或源码披露）：`assets/dfx`、`pubinit`、`assets/someip/c11sub|leap_link|vsomeip_sub`、`apps/C11Dvr/app/src/main/jniLibs/arm64-v8a/*.so`、历史构建产物/APK、GhostLock/UAR 二进制等保持闭源/各自权利人所有；详见 [NOTICE](NOTICE)。第三方组件适用其自身许可。
 - 本项目为第三方技术研究与个人车机测试工具，与车辆厂商无隶属关系；**车控指令可能因车型、年款、固件版本不同而存在差异**，使用风险由使用者自行承担。
 - 所有车辆相关测试请在驻车/台架/有人在场条件下进行；行车中请勿调试或依赖本工具替代原车仪表、告警与安全系统。
 - 第三方车友分享的修改版地图、仪表工具等仅私下研究，不随本项目发布或分发。
