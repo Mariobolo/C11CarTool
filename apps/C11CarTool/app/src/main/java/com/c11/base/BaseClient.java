@@ -44,6 +44,22 @@ public final class BaseClient {
     /** 当前每日 token（供 ActiveLinkClient 等需要显式 token 的组件使用）。 */
     public static String currentToken() { return token(); }
 
+    /** 通用 GET（自动附带当前每日 token；供全接口演示页直接调用任意底座 HTTP 路由）。 */
+    public static String getApi(String path, long timeoutMs) {
+        return get(path, timeoutMs);
+    }
+
+    /** 固定车控原语（/api/car/control：cmd + 声明参数；仅目录内命令）。 */
+    public static String carControl(String cmd, String... kv) {
+        StringBuilder p = new StringBuilder("/api/car/control?cmd=").append(enc(cmd));
+        if (kv != null) {
+            for (int i = 0; i + 1 < kv.length; i += 2) {
+                p.append("&").append(enc(kv[i])).append("=").append(enc(kv[i + 1]));
+            }
+        }
+        return get(p.toString(), 30_000L);
+    }
+
     /** 常用超时 */
     public static final long T_QUICK   = 1_500;    // 状态探测
     public static final long T_INFO    = 5_000;    // 信息查询

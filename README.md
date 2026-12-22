@@ -209,3 +209,7 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - **DVR 0.1.0 仍为开发预览，不在本次发布范围。**
 
 > RC 为发布候选（prerelease），仅用于驻车/已授权车辆研究；车控/提权/侧载风险自担。更新中心会自动识别上述 `c11privilege-v*` / `c11cartool-v*` tag 与资产。
+### 2026-12-22 15:55 更新：C11CarTool v0.6.0-rc.2（全接口可视化演示）
+- 最新 CarTool RC：<https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.6.0-rc.2>
+- 说明：[docs/releases/C11CarTool-v0.6.0-rc.2.md](docs/releases/C11CarTool-v0.6.0-rc.2.md)
+- 115,146 B / SHA-256 `0b3ee170dacf197c65a3330229f7752230cf6834f8471e16bec4ee82e3bfb318`；8 页导航 + 全接口用例 + 底部请求/响应控制台（Material 3 / shadcn-ui / Grafana / Postman 风格）。

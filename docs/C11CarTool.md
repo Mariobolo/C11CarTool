@@ -116,3 +116,9 @@ apps/C11CarTool/
 - `BaseClient` 新增 `vehicleInfo()`（`/api/vehicle` 自描述）、`carCatalog()`（`/api/car/catalog` 固定车控目录）、`wheelInfo()`（`/api/wheel` 方向盘状态）。
 - `MainActivity.refreshAll()` 新增原生卡片“车辆能力 / 固定车控目录 / 方向盘状态（只读）”，随刷新一起调用三个只读接口并展示（截断保护）。
 - 新 APK **48,183 B / SHA-256 `07D701043DC145F9873D791E040689B50E57DBBF104A12352DE352EDFA6522B2`**（versionCode 63 / 0.4.1-ref2），已用 `shellinstall.dex(installReason=0x40)` 安装成功；实车日志确认 `/api/vehicle`、`/api/car/catalog`(10ms)、`/api/wheel` 均 OK，卡片标题/内容渲染。保留既有只读工作台、ActiveLink 监视、H5 `/debug` WebView 入口。
+## 2026-12-22 15:55 全接口可视化演示重构（0.6.0-rc.2 / versionCode 65）
+- 重写 `MainActivity` + 新增 `UiKit`：左侧 8 页 Navigation Rail + 卡片仪表盘 + 底部常驻请求/响应控制台（GET 路径/耗时/JSON pretty/copy/clear）；设计参考 Material 3 / shadcn-ui+Tailwind / Grafana / Postman（零第三方依赖）。
+- 8 页覆盖：总览、车辆状态（只读）、动作/车控（固定 6 原语 + light + vehicle set/op + wheel）、通用通道（someip native/普通/采样/daemon + leap-bridge + exec）、ActiveLink（register/stream/unregister + 自定义订阅）、录像 DVR（record 全生命周期）、系统/诊断（grant/adb-tn/boot-adb/logserver/fuse/df/acl 管理）、更新/调试（update、H5 /debug、手机助手二维码、覆盖索引）。
+- 写/运维操作均 AlertDialog 二次确认；所有 API 响应在底部控制台展示并自动 pretty。
+- APK **115,146 B / SHA-256 `0b3ee170dacf197c65a3330229f7752230cf6834f8471e16bec4ee82e3bfb318`**；badging v65/0.6.0-rc.2；含 QR 资产与关键路径。**未在锁车后实车安装验证**（车已锁/哨兵 ON）；车解锁后请先点检各页/确认框/ActiveLink/二维码。
+- 发布：GitHub prerelease `c11cartool-v0.6.0-rc.2`；说明 `docs/releases/C11CarTool-v0.6.0-rc.2.md`。
