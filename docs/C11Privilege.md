@@ -159,3 +159,8 @@ link.start();
 - `InstallEngine`：来源先复制私有缓存 → 可选外部暂存 `/sdcard/.c`（失败不抛 EACCES，自动降级系统安装器）；读取权限错误/未知来源错误给出中文可读原因；`/api/install?op=preflight` 返回自检快照，`op=status` 附 selfCheck；`UpdateActivity` 未授权存储先申请，授权后自动继续安装。
 - 更新页推荐卡片/二维码改指助手 v4.6；CarAdb 助手 v4.6 已内置本底座 rc.4（核对哈希一致）。
 - APK **2,707,164 B / SHA-256 `e0aaea7c025fbeb7e27d3be2aa5239a4322b531742fa82018e74d8125a3eb60d`**；说明 `docs/releases/C11Privilege-v0.9.0-rc.4.md`。**未实车验证**（车锁/哨兵 ON）。
+## 2026-12-22 18:05 全量 SOME/IP raw 透传（0.9.0-rc.5 / v12）+ 助手 v4.7
+- 车友反馈：351 事件只有约 50 个进入 `signal.*/telemetry.vehicle`，其余丢弃无 raw。已新增 `ActiveLinkManager.publishRawSignal` 旁路：`VehicleSignalNormalizer.ingest` 对每个 `[MSG]`（351 CAN + WHEEL 12 键，含已映射/未映射）发布 `raw.someip.<evt>`（value=payload hex，extra={evt,len,data,bus,service,instance,group,u32/i32/double}）；只投递 `raw.*`/`raw.someip.*` 订阅者，不污染语义快照/遥测/replay/callback；`/api/state?source=raw` 最新值快照；`/api/link/status` counters.rawEvents；`ActiveLinkClient.subscribeRaw()`。
+- 离线测试新增 `RawPassthroughTest` 21 项；`run.ps1` 共 **15 组全过**。
+- 底座 APK **2,709,760 B / SHA-256 `3b116397d27cc00ad0fa885e278460be50bc28ead7c0811b7dd548a8699ec68c`**（v12/0.9.0-rc.5）；内置进助手 **v4.7（v10）** APK 21,912,111 B / `03d0a83a65fc9d21712cd75dd9e5f1c17875e34838be8242248044dcc90f75e5`（embedded base 哈希一致）。
+- 更新页二维码/URL 指 v4.7；说明 `docs/releases/C11Privilege-v0.9.0-rc.5.md`、`docs/releases/CarAdbAssistant-v4.7.md`、`ACTIVELINK_V1.md` §9、`SIGNALS...USAGE.md` §6.1。**未实车验证**（车锁/哨兵 ON）。

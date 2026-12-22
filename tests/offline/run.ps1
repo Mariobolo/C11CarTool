@@ -29,7 +29,7 @@ $sources += Get-ChildItem -LiteralPath (Join-Path $here 'tests') -Filter '*.java
 & $javac -nowarn -encoding UTF-8 -d $out @sources
 if ($LASTEXITCODE -ne 0) { throw "javac failed ($LASTEXITCODE)" }
 
-$tests = @('BootAdbManagerTest','ActiveLinkManagerTest','HighRateTest','NormalizerTest','LinkFanoutV2Test','ActiveLinkClientResumeTest','ClientMockTest','LinkStressTest','VehicleStateCoalesceTest','AuditRegressionTest','PumpBudgetTest','ChannelFallbackTest','CarControlQueueTest','C11dClientTest')
+$tests = @('BootAdbManagerTest','ActiveLinkManagerTest','HighRateTest','NormalizerTest','RawPassthroughTest','LinkFanoutV2Test','ActiveLinkClientResumeTest','ClientMockTest','LinkStressTest','VehicleStateCoalesceTest','AuditRegressionTest','PumpBudgetTest','ChannelFallbackTest','CarControlQueueTest','C11dClientTest')
 $failed = 0
 foreach ($t in $tests) {
     $log = Join-Path $here "build\$t.log"

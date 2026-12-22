@@ -1449,6 +1449,22 @@ public final class PrivilegeWebServer {
                 }
                 return com.c11.cartool.vehicle.SettingsVehicleSource.readAll(appCtx);
             }
+            if ("raw".equals(src)) {
+                // [2026-12-22] 全量 SOME/IP 原始事件最新值快照（raw.someip.<evt> → payload hex 等）
+                try {
+                    ActiveLinkManager am = ActiveLinkManager.getInstance();
+                    Map<String, Object> r = new java.util.LinkedHashMap<>();
+                    r.put("success", true);
+                    r.put("source", "raw-snapshot");
+                    r.put("ts", System.currentTimeMillis());
+                    r.put("count", am.rawEventCount());
+                    r.put("updatedAt", am.rawUpdatedAt());
+                    r.put("raw", am.snapshotRaw());
+                    return MiniJson.stringify(r);
+                } catch (Throwable t) {
+                    return "{\"success\":false,\"error\":\"" + esc(String.valueOf(t)) + "\"}";
+                }
+            }
             if ("live".equals(src)) {
                 // [2026-12-18] 只读调试：ActiveLink 常驻事件流的内存快照（不采样、不 pump）
                 try {

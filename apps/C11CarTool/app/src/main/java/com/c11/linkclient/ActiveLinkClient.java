@@ -78,6 +78,11 @@ public final class ActiveLinkClient {
         return this;
     }
 
+    /** [2026-12-22] 订阅全量 SOME/IP 原始透传 raw.someip.&lt;evt&gt;（等价 subscribeEdge("raw.*")）。 */
+    public ActiveLinkClient subscribeRaw() {
+        return subscribeEdge("raw.*");
+    }
+
     /** 订阅持续遥测；fields 为空表示全部可用字段。rateHz 会被服务端限制到 1..50（事件驱动出口；实际受源频率约束）。 */
     public ActiveLinkClient subscribeContinuous(String topic, int rateHz, String... fields) {
         StringBuilder b = new StringBuilder();

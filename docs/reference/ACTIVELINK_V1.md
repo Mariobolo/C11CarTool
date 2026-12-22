@@ -340,3 +340,33 @@ link.start();
   - 日志窗口共 94 条 [MSG]（主要是 CAN 周期量如 22100/22109/22107/9112/9113 等），**无 41xx 按键事件**（期间没有按物理方向盘键），符合预期；日志已存档 补充资料/证据_20261218_WHEEL订阅leap_link.log。
 - 归一化层新增（离线单测通过）：WHEEL 12 键 → signal.wheel.key（value=volume_wheel/music/speech/custom/auto_parking/mute/low_speed_warning/unlock/rear_mirror/mute_lite/screen_off/view_360；extra={source:"wheel",evt,raw}）；CAN 媒体键 45102/45103/45108 → signal.media.key（prev/next/pause；extra={source:"can_media",evt,raw}）；每次原始事件即发布，未区分按下/抬起，未做去重。
 - **待完成/边界**：/api/wheel 的模式/映射动作尚未消费这些真实事件（当前仍为状态/映射/?test=）；WHEEL 与 CAN 媒体键统一 canonical 动作与短窗口去重需实车按键抓取后标定（下次非远程/有人按键时）；未按任何按键，未做车控；测试 daemon 已停止并清理 /dev/leap_link_wheel_test*、sdcard 临时文件；底座 dev pid9268 保留；哨兵/锁车状态未变（lock1/acc0/gear2/strCarSentinelMode=0）。
+
+---
+
+## 9. 全量 SOME/IP 原始透传 raw.someip.&lt;evt&gt;（2026-12-22，v0.9.0-rc.5+）
+
+> 背景：车友反馈“订阅了 351 个事件，但只有约 50 个进入 signal.* / telemetry.vehicle，其余没有 raw 透传，客户端拿不到”。根因：`leap_link` 已订阅 351 CAN 事件（+WHEEL 12 键）并推入 `ActiveLinkFeedServer`，但 `VehicleSignalNormalizer.ingest()` 只把已定义语义分支调用 `publishSignal/updateTelemetry`，`default: break` 直接丢弃。
+
+### 9.1 行为
+- 每个 `[MSG] evt=<evt> len=<n> data=<hex>`（含已映射与未映射的全部 351 CAN + WHEEL 事件）在语义映射**之前**发布 raw 事件：
+  - `topic = "raw.someip." + <evt十进制>`（例如 `raw.someip.9901`、`raw.someip.1110`、`raw.someip.4105`）
+  - `value = payload 原始字节小写 hex`（如 `"01000000"`；完整保留，不截断）
+  - `raw = true`（帧字段，便于客户端区分）
+  - `extra`：
+    - `evt`（int）、`len`（payload 字节数）、`data`（=value hex）
+    - `bus`：WHEEL 12 键事件（4105/4112/4114/4115/4116/4118/4119/4120/4128/4129/4130/4131）→ `"WHEEL"`，其余 CAN → `"CAN"`
+    - `service/instance/group`：CAN 默认 `36931/36932/17424`（`leap_link` CAN 订阅）；WHEEL `4353/20737/18176`
+    - 解码提示（不是业务语义）：len≥4 时 `u32`（小端无符号）、len==4 时 `i32`（小端有符号）；len≥8 时 `double`（小端 float64，NaN/Inf 省略）
+- **订阅**：客户端用 edge 订阅 `raw.*`（全部）或 `raw.someip.*`（全部 SOME/IP）或精确 `raw.someip.1110`；`ActiveLinkClient` 新增 `subscribeRaw()`（等价 `subscribeEdge("raw.*")`）。无需改旧客户端；semantic 订阅（`signal.*`, `telemetry.vehicle`）只收原来语义帧。
+- **隔离**：
+  - raw 帧只按 edge 订阅匹配投递给客户端；**不触发 callbacks**、不写入 `signal.*` 快照/`latestSignals`、不更新 `telemetry.vehicle` 字段；
+  - raw **不进入语义 replayBuffer**（重连不重放 raw；需要对齐最新值时读 `/api/state?source=raw`）；
+  - `raw` 使用同一个全局 `seq` 递增序列但独立计数器；`/api/link/status` 的 `counters.rawEvents` 计数；`capabilities` 增加 `raw_passthrough`；
+  - raw 最新值另存 `latestRaw`（上限 1024 个 topic）供 `/api/state?source=raw` 快照：`{success:true,source:"raw-snapshot",ts,count,updatedAt,raw:{"raw.someip.9901":"01000000",...}}`。
+- 帧示例：
+```json
+{"type":"event","seq":123,"ts":1790000000000,"topic":"raw.someip.9901","value":"01000000","raw":true,
+ "extra":{"evt":9901,"len":4,"data":"01000000","bus":"CAN","service":36931,"instance":36932,"group":17424,"u32":1,"i32":1}}
+```
+- 客户端注意：351 原始事件频率可能远高于语义 `signal.*`，`raw.*` 订阅会增加队列/带宽；慢客户端仅丢自己的旧消息并收到 `overflow`（不会影响其他客户端）。只想要部分事件可订阅精确 `raw.someip.<evt>` 或前缀；需要业务含义请查 `CAN_SIGNALS_CN.json`/`SOMEIP_SIGNALS_351` 自行翻译（底座不猜未标定语义）。
+- 验证：`RawPassthroughTest` 21 项（离线 JVM）覆盖未映射 9901、已映射 1110 双发、WHEEL 4105 元数据、double 提示、semantic 隔离/快照/计数；`run.ps1` 共 15 组全过。

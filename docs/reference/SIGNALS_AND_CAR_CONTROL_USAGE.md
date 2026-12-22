@@ -190,3 +190,7 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
 - 底座 assets 内置 `c11d`（24,832 B / sha256 `6533C14C…`）；新增 `C11dBootstrap`：c11d 不可用时后台解压 `/sdcard/.c/c11d.bin`、生成/读取 token、一次 pump 部署 `/dev/c11d` 并 exec、轮询探活（有界重试）；`/api/exec` 在 c11d 不可用时触发异步 bootstrap（当前请求仍走 pump）。
 - 新底座 APK 2,646,557 B / `B737AF3C9CEFCB828578CC908749F9D997429ECEA6D4F353E712EBED53FDE533` 已装车（pid10122）。
 - 实测：kill c11d(7415) → init 重启 leap_logcat(10227)，channels 自动回退 c11d:False,pump:True；`/api/exec echo` 走 pump 20.0s 成功并触发 bootstrap；约 20s 后 `c11d:True`；再 `/api/exec id` 0.4s channel=c11d。恢复后 c11d 新 pid10661、leap_logcat 新 pid10625；`/api/logserver?op=close` 仍 1630 阻止。重启/丢失场景自动恢复闭环打通。
+
+### 6.1 未映射事件 raw 透传（2026-12-22）
+- 除语义 `signal.*`/`telemetry.vehicle`（约 50 项已知映射）外，**351 个 CAN 事件 + WHEEL 12 键全部通过 ActiveLink `raw.someip.<evt>` 透传**（订阅 `raw.*` / `raw.someip.*` / 精确 topic；`value`=payload hex，`extra` 带 evt/len/data/bus/service/instance/group/u32/i32/double 解码提示）；详见 `ACTIVELINK_V1.md` §9。
+- `/api/state?source=raw` 可拉取全部 raw 最新值快照；raw 不进语义快照/重放/callback。

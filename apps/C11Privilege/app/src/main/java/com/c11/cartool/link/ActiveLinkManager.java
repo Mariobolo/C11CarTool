@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -51,7 +52,7 @@ public final class ActiveLinkManager {
     public static final int EVENT_REPLAY_CAPACITY = 128;
     /** hello / register / status 通告的附加能力（旧客户端忽略未知字段即可）。 */
     public static final List<String> CAPABILITIES = Collections.unmodifiableList(
-            java.util.Arrays.asList("signals_snapshot", "event_replay", "overflow_notice"));
+            java.util.Arrays.asList("signals_snapshot", "event_replay", "overflow_notice", "raw_passthrough"));
     private static final char[] HEX_DIGITS = "0123456789abcdef".toCharArray();
     /** StreamHandle.poll 返回该哨兵表示必须关闭连接并退出流线程。 */
     public static final String CLOSE_SENTINEL = "\u0000C11LINK_CLOSE";
@@ -90,6 +91,12 @@ public final class ActiveLinkManager {
     private long telemetryVersion = 0L;
     private final Map<String, Object> latestSignals = new LinkedHashMap<>();
     private long signalsUpdatedAt = 0L;
+    /** 全量 SOME/IP 原始事件旁路最新值（raw.someip.<evt>）；与语义 signals/telemetry 隔离，不进 replay。 */
+    private final Map<String, Object> latestRaw = new LinkedHashMap<>();
+    private final Map<String, Long> rawAt = new LinkedHashMap<>();
+    private long rawUpdatedAt = 0L;
+    private long rawEventCount = 0L;
+    private static final int MAX_RAW_TOPICS = 1024;
     private final Map<String, Long> telemetryFieldAt = new LinkedHashMap<>();
     private final Map<String, Long> signalsAt = new LinkedHashMap<>();
     private volatile Sink sink;
@@ -513,6 +520,66 @@ public final class ActiveLinkManager {
         publishSignal(topic, value, null);
     }
 
+    /**
+     * [2026-12-22] 原始事件透传（raw.someip.&lt;evt&gt;）：
+     * 只按 edge 订阅匹配投递给客户端（含 raw、raw.*、raw.someip.*），不触发 callbacks，
+     * 不写入语义 latestSignals / telemetry / 语义 replayBuffer，避免 351 条高频原始事件污染语义客户端。
+     * 最新值另存 latestRaw 供 /api/state?source=raw 快照对齐；重连不重放 raw（客户端可按需读快照）。
+     */
+    public void publishRawSignal(String topic, Object value, Map<String, Object> extra) {
+        if (topic == null || !TOPIC_RE.matcher(topic).matches()) return;
+        synchronized (lock) {
+            long now = now();
+            rawEventCount++;
+            Object safeValue = value == null ? "" : value;
+            latestRaw.put(topic, safeValue);
+            if (latestRaw.size() > MAX_RAW_TOPICS) {
+                Iterator<String> it = latestRaw.keySet().iterator();
+                if (it.hasNext()) {
+                    String old = it.next();
+                    it.remove();
+                    rawAt.remove(old);
+                }
+            }
+            rawAt.put(topic, now);
+            rawUpdatedAt = now;
+            long seq = nextSeq();
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("type", "event");
+            m.put("seq", seq);
+            m.put("ts", now);
+            m.put("topic", topic);
+            m.put("value", safeValue);
+            m.put("raw", true);
+            if (extra != null && !extra.isEmpty()) m.put("extra", new LinkedHashMap<String, Object>(extra));
+            String eventJson = MiniJson.stringify(m);
+            for (ClientSession s : sessions.values()) {
+                if (s.closed || now >= s.expiresAt) continue;
+                if (s.plan != null && s.plan.matchesEdge(topic)) offerLocked(s, eventJson);
+            }
+        }
+    }
+
+    /** 原始旁路最新值快照（raw.someip.&lt;evt&gt; → payload hex）。 */
+    public Map<String, Object> snapshotRaw() {
+        synchronized (lock) { return new LinkedHashMap<>(latestRaw); }
+    }
+
+    public long rawEventCount() {
+        synchronized (lock) { return rawEventCount; }
+    }
+
+    public long rawUpdatedAt() {
+        synchronized (lock) { return rawUpdatedAt; }
+    }
+
+    public long rawTopicUpdatedAt(String topic) {
+        synchronized (lock) {
+            Long t = rawAt.get(topic);
+            return t == null ? 0L : t.longValue();
+        }
+    }
+
     /** 更新持续遥测量（如 speed/motorVoltage/regenPower/powerKw/...）；出口按订阅 rateHz 合并发送。 */
     public void updateTelemetry(Map<String, Object> values) {
         if (values == null || values.isEmpty()) return;
@@ -771,6 +838,7 @@ public final class ActiveLinkManager {
             counters.put("replayedEvents", replayedEvents);
             counters.put("replayGaps", replayGaps);
             counters.put("overflowNotices", overflowNotices);
+            counters.put("rawEvents", rawEventCount);
             root.put("counters", counters);
             List<Object> list = new ArrayList<>();
             for (ClientSession s : sessions.values()) {

@@ -236,3 +236,7 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - C11Privilege v0.9.0-rc.4（v11）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.4> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.4> — [说明](docs/releases/C11Privilege-v0.9.0-rc.4.md)
 - CarAdb 助手 v4.6（v9）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v4.6> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v4.6> — [说明](docs/releases/CarAdbAssistant-v4.6.md)
 - 修复新装 `/sdcard/.c/install_5.apk (Permission denied)`：主页权限 LED + 一键修复（运行时存储授权/探针/特权自修）；安装缓存优先+系统兜底；助手内置最新底座并修 share FileUri bug/非root安装/安装回退。
+### 2026-12-22 18:05 更新：底座 v0.9.0-rc.5（全量 SOME/IP raw 透传）+ CarAdb 助手 v4.7
+- C11Privilege v0.9.0-rc.5（v12）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.5> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.5> — [说明](docs/releases/C11Privilege-v0.9.0-rc.5.md)
+- CarAdb 助手 v4.7（v10，内置 rc.5）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v4.7> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v4.7> — [说明](docs/releases/CarAdbAssistant-v4.7.md)
+- 全部 351 CAN + WHEEL 12 键通过 ActiveLink `raw.someip.<evt>` 透传（订阅 raw.* / raw.someip.*；`/api/state?source=raw` 快照）；语义 `signal.*`/telemetry 不变；15 组离线测试全过。

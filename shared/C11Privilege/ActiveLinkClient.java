@@ -87,6 +87,14 @@ public final class ActiveLinkClient {
         return this;
     }
 
+    /**
+     * [2026-12-22] 订阅全量 SOME/IP 原始透传：raw.someip.&lt;evt&gt;（value=payload hex；extra 含 evt/len/data/bus/service/instance/group 与 u32/i32/double 解码提示）。
+     * 等价于 subscribeEdge("raw.*")；可再订阅语义 signal.* / telemetry 混合使用；raw 不进语义快照/重放。
+     */
+    public ActiveLinkClient subscribeRaw() {
+        return subscribeEdge("raw.*");
+    }
+
     /** 订阅持续遥测；fields 为空表示全部可用字段。rateHz 会被服务端限制到 1..50（事件驱动出口；实际受源频率约束）。 */
     public ActiveLinkClient subscribeContinuous(String topic, int rateHz, String... fields) {
         StringBuilder b = new StringBuilder();

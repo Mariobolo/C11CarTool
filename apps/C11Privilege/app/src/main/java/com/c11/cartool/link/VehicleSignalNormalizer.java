@@ -72,6 +72,9 @@ public final class VehicleSignalNormalizer {
     /** 原始事件入口（payload 为 vsomeip 回调给到的字节数组）。 */
     public synchronized void ingest(int evt, byte[] data) {
         if (data == null) return;
+        // [2026-12-22] 全量原始透传：先于语义分支为每个事件发布 raw.someip.<evt>，
+        // 未映射的其余 ~301 条也能被订阅 raw.* / raw.someip.* 的客户端拿到（不污染语义通道）。
+        publishRaw(evt, data);
         switch (evt) {
             case 9106: // BCM_TURNLEFTSWTSTS
                 left = u32(data) != 0;
@@ -241,6 +244,56 @@ public final class VehicleSignalNormalizer {
         StringBuilder sb = new StringBuilder(d.length * 2);
         for (byte b : d) sb.append(String.format("%02x", b & 0xFF));
         return sb.toString();
+    }
+
+    private static String hexOf(byte[] d) {
+        if (d == null) return "";
+        StringBuilder sb = new StringBuilder(d.length * 2);
+        for (byte b : d) sb.append(String.format("%02x", b & 0xFF));
+        return sb.toString();
+    }
+
+    private static boolean isWheelEvent(int evt) {
+        switch (evt) {
+            case 4105: case 4112: case 4114: case 4115: case 4116:
+            case 4118: case 4119: case 4120: case 4128: case 4129:
+            case 4130: case 4131:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * raw.someip.<evt> 透传帧：
+     *  value = payload 原始字节小写 hex；extra = {evt,len,data,bus,service,instance,group[,u32][,i32][,double]}。
+     *  非 WHEEL 默认按 leap_link 的 CAN 订阅元组（36931/36932/17424）；WHEEL 12 键为 4353/20737/18176。
+     *  extra 中的 u32/i32/double 仅是小端解码提示（原始 hex 始终完整保留），语义未确认的事件不要猜业务含义。
+     */
+    private void publishRaw(int evt, byte[] data) {
+        if (manager == null) return;
+        try {
+            String hex = hexOf(data);
+            Map<String, Object> extra = new LinkedHashMap<>();
+            extra.put("evt", evt);
+            extra.put("len", data.length);
+            extra.put("data", hex);
+            boolean wheel = isWheelEvent(evt);
+            extra.put("bus", wheel ? "WHEEL" : "CAN");
+            extra.put("service", wheel ? 4353 : 36931);
+            extra.put("instance", wheel ? 20737 : 36932);
+            extra.put("group", wheel ? 18176 : 17424);
+            if (data.length >= 4) {
+                long u = u32(data);
+                extra.put("u32", u);
+                if (data.length == 4) extra.put("i32", (int) u);
+            }
+            if (data.length >= 8) {
+                double d = dbl(data);
+                if (!Double.isNaN(d) && !Double.isInfinite(d)) extra.put("double", d);
+            }
+            manager.publishRawSignal("raw.someip." + evt, hex, extra);
+        } catch (Throwable ignored) { }
     }
 
     private void updateTurn() {
