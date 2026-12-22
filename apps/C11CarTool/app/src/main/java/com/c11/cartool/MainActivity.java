@@ -1,6 +1,7 @@
 package com.c11.cartool;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -151,6 +152,18 @@ public final class MainActivity extends Activity {
         });
         stopBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { stopMonitor(); }
+        });
+
+        // [2026-12-22] H5 调试台入口：由底座同源托管 /debug（不把协议测试脚本塞进 CarTool Java）
+        Button debugBtn = makeButton("打开 H5 调试台（WebView · 底座 /debug）");
+        LinearLayout.LayoutParams dbgLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        dbgLp.bottomMargin = dp(12);
+        root.addView(debugBtn, dbgLp);
+        debugBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, DebugWebActivity.class));
+            }
         });
 
         statusView = new TextView(this);

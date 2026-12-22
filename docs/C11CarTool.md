@@ -102,3 +102,8 @@ apps/C11CarTool/
 - [reference/ACL.md](reference/ACL.md) —— 调用方观察/允许列表
 - [reference/ACTIVELINK_V1.md](reference/ACTIVELINK_V1.md) —— 实时接口规范
 - [shared/C11CarTool/CarToolBaseExample.java](../shared/C11CarTool/CarToolBaseExample.java) —— 最小只读底座调用示例
+
+## 2026-12-22 更新：H5 调试台入口
+- 新增 `DebugWebActivity`（WebView）与首页按钮“打开 H5 调试台（WebView · 底座 /debug）”，加载底座同源托管页面 `http://127.0.0.1:8092/debug`；CarTool 仍只调底座 HTTP API/ActiveLink，不直连 c11d、不含 root/DF/ADB/本地车控实现。
+- 调试台页面由底座 `assets/debug.html` 提供：状态/channels、只读快捷查看、任意 GET API 调试控制台、通过 `/api/exec` 的通用命令执行（显示 channel 等）；测试脚本（c11d_test.py、tests/offline）保留在 PC/CI，不塞进 CarTool Java。
+- 新 APK 63,487 B / SHA-256 `721EED70B4DDB209DD246FE4CD9604DA84C7BC877DEBE71636D6AF8ADDBBB77F`（未上机）。

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C11Privilege · 调试台</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0c101c; color: #e6ecf8; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 14px 18px; background: #141b2d; border-bottom: 1px solid #26334d; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  header h1 { margin: 0; font-size: 18px; color: #60beff; }
+  .pill { font-size: 12px; padding: 3px 8px; border-radius: 10px; background: #22304a; color: #a9b8d4; }
+  .pill.ok { background: #123a26; color: #7ef0a2; }
+  .pill.bad { background: #3b1d1d; color: #ff9b9b; }
+  main { max-width: 1100px; margin: 0 auto; padding: 14px; }
+  .card { background: #182032; border: 1px solid #26334d; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+  .card h2 { margin: 0 0 8px; font-size: 14px; color: #60beff; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { background: #243653; color: #e6ecf8; border: 1px solid #3b5277; border-radius: 6px; padding: 7px 10px; font-size: 13px; cursor: pointer; }
+  button:hover { background: #2f486d; }
+  button.go { background: #1d6d4b; border-color: #2e9a6b; }
+  button.warn { background: #6b4a1e; border-color: #a8782e; }
+  input[type=text], input[type=number] { background: #0f1625; color: #e6ecf8; border: 1px solid #334563; border-radius: 6px; padding: 7px 8px; font-size: 13px; }
+  input[type=text] { flex: 1 1 320px; min-width: 180px; }
+  input[type=number] { width: 110px; }
+  label { font-size: 12px; color: #a9b8d4; }
+  pre { background: #0a0f1b; border: 1px solid #26334d; border-radius: 8px; padding: 10px; max-height: 420px; overflow: auto; font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; margin: 8px 0 0; }
+  .muted { color: #8e9eb8; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+  .tokenbox { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .tokenbox input { width: 180px; flex: 0 0 auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>C11Privilege · 调试台</h1>
+  <span id="conn" class="pill">连接中…</span>
+  <span id="pids" class="pill">pid -</span>
+  <span id="chans" class="pill">channels -</span>
+</header>
+<main>
+  <div class="card">
+    <h2>0. 底座与今日 token</h2>
+    <div class="row tokenbox">
+      <label>token</label>
+      <input id="token" type="text" placeholder="自动从 /api/info 获取">
+      <button onclick="refreshInfo()">读取 /api/info</button>
+      <button onclick="copyToken()">复制 token</button>
+      <label><input id="autoToken" type="checkbox" checked> 请求自动附加 t=</label>
+    </div>
+    <div id="infoSummary" class="muted" style="margin-top:8px;">—</div>
+  </div>
+
+  <div class="card">
+    <h2>1. 只读快捷查看</h2>
+    <div class="grid">
+      <button onclick="quick('/api/state?source=live')">state · live 诊断</button>
+      <button onclick="quick('/api/state?source=settings')">state · Settings 22</button>
+      <button onclick="quick('/api/vehicle')">vehicle 自描述 (get 9项)</button>
+      <button onclick="quick('/api/car/catalog')">car/catalog (6条固定)</button>
+      <button onclick="quick('/api/wheel')">wheel 状态</button>
+      <button onclick="quick('/api/link/status')">ActiveLink status</button>
+      <button onclick="quick('/api/link/feed?op=status')">link feed status</button>
+      <button onclick="quick('/api/acl/status')">ACL status</button>
+      <button onclick="quick('/api/info')">info 全量</button>
+    </div>
+    <div class="muted" style="margin-top:8px;">只读接口免 token；写/执行类接口自动附加当前 token。</div>
+  </div>
+
+  <div class="card">
+    <h2>2. API 调试控制台（GET）</h2>
+    <div class="row">
+      <input id="path" type="text" value="/api/state?source=live" spellcheck="false">
+      <button class="go" onclick="sendPath()">发送</button>
+    </div>
+    <div class="muted" style="margin-top:6px;">只支持 GET；文本框只填路径（可带 query）。如路径已有 t= 不会重复添加。</div>
+  </div>
+
+  <div class="card">
+    <h2>3. 通用命令执行（通过底座 /api/exec，可能高危）</h2>
+    <div class="row">
+      <input id="cmd" type="text" value="id" spellcheck="false" style="flex:1 1 260px;">
+      <label>timeoutMs</label><input id="timeout" type="number" value="30000" min="1000" max="120000">
+      <button class="warn" onclick="runExec()">执行</button>
+    </div>
+    <div class="muted" style="margin-top:6px;">经底座通道执行（c11d 可用时优先，否则 pump 约 20s）；输出带 channel/ok/exit。请在驻车/安全环境使用。</div>
+  </div>
+
+  <div class="card">
+    <h2>4. 响应输出</h2>
+    <div class="row"><span id="lastReq" class="muted">尚无请求</span></div>
+    <pre id="out">—</pre>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let baseToken = "";
+function nowStr(){ return new Date().toLocaleTimeString(); }
+function setOut(text){ $("out").textContent = text; }
+function addToken(url){
+  if (!baseToken || !$("autoToken").checked) return url;
+  if (/[?&]t=/.test(url)) return url;
+  return url + (url.includes("?") ? "&" : "?") + "t=" + encodeURIComponent(baseToken);
+}
+async function doFetch(path, label){
+  const url = addToken(path);
+  $("lastReq").textContent = (label || "GET") + " " + path + " @" + nowStr();
+  setOut("请求中…");
+  try {
+    const r = await fetch(url, { method: "GET", cache: "no-store" });
+    const text = await r.text();
+    let pretty = text;
+    try { pretty = JSON.stringify(JSON.parse(text), null, 2); } catch (e) {}
+    setOut("HTTP " + r.status + "\n" + pretty);
+    return { status: r.status, text };
+  } catch (e) {
+    setOut("请求异常: " + e);
+    return { status: 0, text: "" };
+  }
+}
+async function quick(path){ await doFetch(path, "快捷"); }
+async function sendPath(){
+  let p = $("path").value.trim();
+  if (!p) { setOut("请输入路径"); return; }
+  if (!p.startsWith("/")) p = "/" + p;
+  await doFetch(p, "调试台");
+}
+async function runExec(){
+  const cmd = $("cmd").value;
+  const tmo = parseInt($("timeout").value || "30000", 10);
+  const p = "/api/exec?cmd=" + encodeURIComponent(cmd) + "&timeout=" + encodeURIComponent(String(tmo));
+  await doFetch(p, "EXEC");
+  await refreshInfo();
+}
+async function refreshInfo(){
+  $("conn").textContent = "连接中…"; $("conn").className = "pill";
+  try {
+    const r = await fetch("/api/info", { cache: "no-store" });
+    const text = await r.text();
+    const j = JSON.parse(text);
+    baseToken = (j.auth && j.auth.token) || "";
+    if (baseToken) $("token").value = baseToken;
+    $("conn").textContent = "在线"; $("conn").className = "pill ok";
+    $("pids").textContent = "pid " + (j.pid != null ? j.pid : "-");
+    const chs = (j.channels || []).map(c => c.name + ":" + c.available).join(", ");
+    $("chans").textContent = "channels " + chs;
+    $("infoSummary").textContent = "app=" + j.app + " pid=" + j.pid + " port=" + j.port + " | auth=" + (j.auth ? j.auth.mode : "?") + " | " + chs;
+  } catch (e) {
+    $("conn").textContent = "离线/异常"; $("conn").className = "pill bad";
+    $("infoSummary").textContent = "读取 /api/info 失败: " + e + "（请确认底座 8092 正在运行，且页面由 http://127.0.0.1:8092/debug 打开）";
+  }
+}
+function copyToken(){
+  const t = $("token").value;
+  if (!t) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t);
+  else { const i=$("token"); i.select(); try{document.execCommand("copy");}catch(e){} }
+  $("lastReq").textContent = "token 已复制到剪贴板（勿公开） @" + nowStr();
+}
+$("token").addEventListener("input", () => { if ($("token").value.trim()) baseToken = $("token").value.trim(); });
+refreshInfo();
+</script>
+</body>
+</html>

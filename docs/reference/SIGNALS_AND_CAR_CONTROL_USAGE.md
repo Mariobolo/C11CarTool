@@ -160,3 +160,14 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
 - 新增 `C11dChannel implements ExecChannel`：探活 `/sdcard/.c/c11d.token` + `ping 127.0.0.1:45110`（缓存 1.5s）；可用时优先毫秒级执行，不可用/通道异常（io/unauthorized/queue_full/缺 token）自动回退到 pump；命令本身 exit!=0 或超时不降级（避免重复执行）。
 - `ExecChannels.ORDER` 调整为：`c11d → pump → bridge → adb → local`；c11d 未拉起时 `available=false`，行为与原 pump 路径一致；`/api/info` 的 channels 将多出 `c11d:false`。
 - c11d 二进制/部署/首次拉起/P1 实车验证尚未完成（见知识库设计草案 §6）；本轮仅离线代码+假 server 协议测试。
+---
+
+## 9. 同源 H5 调试台与 CarTool 入口（2026-12-22）
+- 底座 `GET http://127.0.0.1:8092/debug`（仅回环；免 token，页面自动从 `/api/info` 取当前每日 token）→ `assets/debug.html` 自包含 H5 调试台：
+  - 显示底座 pid/连接状态/channels（含 c11d 可用性）；
+  - 只读快捷按钮：state live/settings、vehicle、car/catalog、wheel、ActiveLink status、feed status、ACL status；
+  - **API 调试控制台**：输入任意 GET 路径发送，自动附加 `t=`（已有 t= 不重复）；响应格式化展示；
+  - **通用命令执行**：通过底座 `/api/exec` 执行（c11d 可用时优先、否则 pump），显示完整 JSON 返回；页面提示驻车/安全环境使用。
+- C11CarTool 新增“**打开 H5 调试台（WebView · 底座 /debug）**”按钮 → `DebugWebActivity` 加载 `http://127.0.0.1:8092/debug`；仍只有 INTERNET/ACCESS_NETWORK_STATE 权限，不含 root/DF/ADB/本地车控代码；测试脚本仍留在 PC/CI，不塞进 CarTool Java。
+- 注意：`/debug` 页面含调用 `/api/exec` 的输入框，属于调试入口；仅在可信本机环境使用，不要把 8092 暴露到外网；生产演示可隐藏/限制 exec 卡片。
+- 构建：C11Privilege APK 2,628,209 B / `B46E2FB20053F97A1F3E4DE5DEF65788E68770C4F648312BF8B9D2F2B053D13D`；C11CarTool APK 63,487 B / `721EED70B4DDB209DD246FE4CD9604DA84C7BC877DEBE71636D6AF8ADDBBB77F`（均未装车）。

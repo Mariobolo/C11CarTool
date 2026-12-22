@@ -197,6 +197,12 @@ public final class PrivilegeWebServer {
                 return;
             }
 
+            // [2026-12-22] 同源 H5 调试台：仅回环服务提供，页面只调现有 HTTP API（不新增协议/不直连 c11d）。
+            if (path.equals("/debug") || path.startsWith("/debug?")) {
+                sendWithType(sock, 200, debugHtml(), "text/html; charset=utf-8");
+                return;
+            }
+
             String body;
             if (path.startsWith("/api/logserver")) {
                 body = handleLogServer(path);
@@ -2215,6 +2221,11 @@ public final class PrivilegeWebServer {
     }
 
     private static void send(Socket sock, int code, String body) {
+        sendWithType(sock, code, body, "application/json; charset=utf-8");
+    }
+
+    /** [2026-12-22] 通用 HTTP 响应发送（JSON / HTML）。 */
+    private static void sendWithType(Socket sock, int code, String body, String contentType) {
         try {
             OutputStream out = sock.getOutputStream();
             byte[] b = body.getBytes(StandardCharsets.UTF_8);
@@ -2227,13 +2238,28 @@ public final class PrivilegeWebServer {
             else if (code == 429) reason = "Too Many Requests";
             else if (code >= 500) reason = "Internal Server Error";
             String head = "HTTP/1.1 " + code + " " + reason + "\r\n"
-                    + "Content-Type: application/json; charset=utf-8\r\n"
+                    + "Content-Type: " + contentType + "\r\n"
                     + "Content-Length: " + b.length + "\r\n"
                     + "Connection: close\r\n\r\n";
             out.write(head.getBytes(StandardCharsets.UTF_8));
             out.write(b);
             out.flush();
         } catch (Throwable ignored) {
+        }
+    }
+
+    /** [2026-12-22] 读取同源 H5 调试台页面（assets/debug.html）；失败返回最小错误页。 */
+    private String debugHtml() {
+        try {
+            java.io.InputStream in = appCtx.getAssets().open("debug.html");
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            in.close();
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Throwable t) {
+            return "<!doctype html><meta charset=utf-8><body style='background:#0c101c;color:#e6ecf8;font-family:sans-serif;padding:20px'><h3>C11Privilege 调试台不可用</h3><p>assets/debug.html 读取失败: " + esc(String.valueOf(t)) + "</p></body>";
         }
     }
 
