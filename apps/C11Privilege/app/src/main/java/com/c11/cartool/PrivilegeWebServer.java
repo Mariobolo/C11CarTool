@@ -742,7 +742,12 @@ public final class PrivilegeWebServer {
     // ══════════════════ end ActiveLink helpers ══════════════════
 
     private static String param(String path, String key) {
-        int i = path.indexOf(key + "=");
+        // [2026-12-22] 参数名必须位于 ?/& 之后，避免 s_event= 被 event= 误匹配。
+        String needle = key + "=";
+        int i = path.indexOf(needle);
+        while (i >= 0 && i > 0 && path.charAt(i - 1) != '?' && path.charAt(i - 1) != '&') {
+            i = path.indexOf(needle, i + 1);
+        }
         if (i < 0) return null;
         String v = path.substring(i + key.length() + 1);
         int amp = v.indexOf('&');
@@ -1766,8 +1771,10 @@ public final class PrivilegeWebServer {
             String tgtS = paramDecoded(path, "targets"); // 自定义目标
 
             // 无参 → 自描述（不含任何预设事件，只说明怎么用）
+            String daemonOpSelf = param(path, "daemon");
             if (deploy == null && collectS == null && wheelS == null
-                    && evtS == null) {
+                    && evtS == null && daemonOpSelf == null
+                    && param(path, "s_svc") == null && param(path, "s_event") == null) {
                 return "{\"success\":true,\"endpoint\":\"/api/someip\","
                         + "\"about\":\"通用 SOME/IP 发布/采样。发什么由调用方决定。\","
                         + "\"publish\":{"
