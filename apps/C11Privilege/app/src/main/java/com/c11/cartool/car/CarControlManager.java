@@ -32,6 +32,8 @@ public final class CarControlManager {
 
     /** [2026-12-22] 控制命令串行队列：公平锁保证多 App/重复调用排队执行，避免同时写同一执行器。 */
     private static final ReentrantLock CONTROL_QUEUE_LOCK = new ReentrantLock(true);
+    /** 供其它通用写通道（SOME/IP 发布/氛围灯/vehicle set-op/Binder/方控动作）共享的全局串行锁。 */
+    public static ReentrantLock writeLock() { return CONTROL_QUEUE_LOCK; }
     /** 同一控制请求（忽略 t/client、参数排序）在成功后该窗口内的重复调用直接返回缓存结果，不重复写。 */
     public static final long DEBOUNCE_WINDOW_MS = 250L;
     private static String lastDebounceSig;

@@ -23,6 +23,8 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * C11Privilege 授权底座 —— HTTP 服务（[v0.1.0]）
@@ -50,6 +52,13 @@ public final class PrivilegeWebServer {
 
     /** 规划固定端口 */
     public static final int PORT = 8092;
+
+    // [2026-12-22] 通用写通道：与 /api/car/control 共享同一把公平串行锁（CarControlManager.writeLock()），
+    // 并做同签名成功后 250ms 防抖缓存；避免多 App/重复调用同时控制同一执行器。
+    private static final long GENERIC_WRITE_DEBOUNCE_MS = 250L;
+    private static String lastGenericWriteSig;
+    private static long lastGenericWriteAt;
+    private static String lastGenericWriteBody;
 
     // [v0.7.0] token 由 AuthToken 管理（每次启动随机生成）
 
@@ -192,7 +201,7 @@ public final class PrivilegeWebServer {
             if (path.startsWith("/api/logserver")) {
                 body = handleLogServer(path);
             } else if (path.startsWith("/api/leap-bridge")) {
-                body = handleLeapBridge(path);
+                body = genericWrite(path, () -> handleLeapBridge(path));
             } else if (path.startsWith("/api/df-probe")) {
                 body = handleDfProbe();
             } else if (path.startsWith("/api/df-run")) {
@@ -215,15 +224,15 @@ public final class PrivilegeWebServer {
                 }
                 body = handleCar(req, apiName);
             } else if (path.startsWith("/api/vehicle")) {
-                body = handleVehicle(path);
+                body = genericWrite(path, () -> handleVehicle(path));
             } else if (path.startsWith("/api/someip")) {
                 // [2026-12-21 负责人决定] 恢复通用底层 SOME/IP 发布/采样通道（仍强制 token + ACL + 审计）；
                 // 底座只做底层通道，具体功能/信号由 App 按字典自行组装。
-                body = handleSomeIp(path);
+                body = genericWrite(path, () -> handleSomeIp(path));
             } else if (path.startsWith("/api/state")) {
-                body = handleState(path);
+                body = genericWrite(path, () -> handleState(path));
             } else if (path.startsWith("/api/wheel")) {
-                body = handleWheel(path);
+                body = genericWrite(path, () -> handleWheel(path));
             } else if (path.startsWith("/api/record")) {
                 body = handleRecord(path);
             } else if (path.startsWith("/api/update")) {
@@ -508,6 +517,89 @@ public final class PrivilegeWebServer {
 
     private static long ageOf(long at, long now) {
         return at <= 0L ? -1L : Math.max(0L, now - at);
+    }
+
+    /**
+     * [2026-12-22] 通用写通道统一门禁：与固定车控共享同一把公平锁串行；同签名成功后 250ms 内防抖。
+     * 只包裹实际写入动作（SOME/IP publish/native、state?light、vehicle set/op、leap-bridge sync/tx、wheel 动作）；
+     * 只读/自描述/采样请求不进入锁与防抖，避免长采样阻塞控制通道。
+     */
+    private String genericWrite(String path, Supplier<String> action) {
+        if (!isGenericWrite(path)) return action.get();
+        final String sig = genericWriteSignature(path);
+        final ReentrantLock lock = com.c11.cartool.car.CarControlManager.writeLock();
+        lock.lock();
+        try {
+            long now = System.currentTimeMillis();
+            if (sig != null && sig.equals(lastGenericWriteSig) && lastGenericWriteBody != null
+                    && now >= lastGenericWriteAt && now - lastGenericWriteAt < GENERIC_WRITE_DEBOUNCE_MS) {
+                String cached = lastGenericWriteBody;
+                if (cached.startsWith("{")) cached = "{\"debounced\":true," + cached.substring(1);
+                return cached;
+            }
+            String body = action.get();
+            boolean ok = body != null && body.contains("\"success\":true") && !body.contains("\"success\":false");
+            if (ok) {
+                lastGenericWriteSig = sig;
+                lastGenericWriteAt = System.currentTimeMillis();
+                lastGenericWriteBody = body;
+            } else if (sig != null && sig.equals(lastGenericWriteSig)) {
+                lastGenericWriteSig = null;
+                lastGenericWriteBody = null;
+            }
+            return body;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private static boolean isGenericWrite(String path) {
+        if (path == null) return false;
+        if (path.startsWith("/api/state")) {
+            String v = param(path, "light");
+            return v != null && !v.isEmpty();
+        }
+        if (path.startsWith("/api/vehicle")) {
+            return param(path, "set") != null || param(path, "op") != null;
+        }
+        if (path.startsWith("/api/leap-bridge")) {
+            String sync = param(path, "sync");
+            if (sync != null && !sync.isEmpty()) return true;
+            return param(path, "svc") != null && param(path, "desc") != null;
+        }
+        if (path.startsWith("/api/someip")) {
+            if ("1".equals(param(path, "native"))) return true;
+            return param(path, "event") != null;
+        }
+        if (path.startsWith("/api/wheel")) {
+            return param(path, "mode") != null || param(path, "target") != null
+                    || param(path, "key") != null || param(path, "action") != null
+                    || param(path, "clear") != null || param(path, "test") != null;
+        }
+        return false;
+    }
+
+    private static String genericWriteSignature(String path) {
+        int q = path == null ? -1 : path.indexOf('?');
+        if (q < 0) return path;
+        String base = path.substring(0, q);
+        String[] parts = path.substring(q + 1).split("&", -1);
+        java.util.List<String> keep = new java.util.ArrayList<>();
+        for (String p : parts) {
+            if (p == null || p.isEmpty()) continue;
+            int eq = p.indexOf('=');
+            String k = eq >= 0 ? p.substring(0, eq) : p;
+            if ("t".equals(k) || "client".equals(k)) continue;
+            keep.add(p);
+        }
+        if (keep.isEmpty()) return null;
+        java.util.Collections.sort(keep);
+        StringBuilder sb = new StringBuilder(base).append('?');
+        for (int i = 0; i < keep.size(); i++) {
+            if (i > 0) sb.append('&');
+            sb.append(keep.get(i));
+        }
+        return sb.toString();
     }
 
     private static String linkError(int code, String error) {

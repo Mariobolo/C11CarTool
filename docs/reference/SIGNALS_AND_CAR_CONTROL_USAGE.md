@@ -2,7 +2,7 @@
 
 > 定位：**底座只做权限 + 底层通用通道**；信号/车控功能由 App 自己按字典与实车语义组装，底座不逐车型/逐功能写死适配。
 > 鉴权：敏感/写入/执行/车控接口均强制当前每日 token（`?t=<token>` 或 `X-C11-Token` 头）；token 从 `GET /api/info` 的 `auth.token` 获取。请求必须走本机回环地址（Host/Origin 校验），不要把 8092 暴露到外网，不要把 token 写入公开日志。
-> 当前状态：通用底层通道已于 2026-12-21 按负责人决定恢复（`/api/someip`、`/api/leap-bridge`、`/api/state?light`、`/api/vehicle set/op`、`/api/wheel` 通用动作）；控制命令的串行队列/防抖为下一批改造，当前调用方需自行串行与限频，勿高频并发写。
+> 当前状态：通用底层通道已于 2026-12-21 按负责人决定恢复（`/api/someip`、`/api/leap-bridge`、`/api/state?light`、`/api/vehicle set/op`、`/api/wheel` 通用动作）；**固定车控与通用写通道已内置串行队列 + 250ms 同签名防抖**（2026-12-22）：同一时刻只有一个写入执行，成功后 250ms 内重复请求返回 `"debounced":true` 缓存；只读/采样不占写锁。仍请勿高频并发写。
 
 ---
 
@@ -69,7 +69,7 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
 
 ## 3. 动作执行（写/控制）
 
-> 通用通道具备真实车辆影响；只在驻车/授权车辆上由可信 App 调用，**勿在行车中执行写操作**。所有写请求需 token；底座会记 ACL/审计。多 App 并发写请先自行串行（队列/防抖下一批内置）。
+> 通用通道具备真实车辆影响；只在驻车/授权车辆上由可信 App 调用，**勿在行车中执行写操作**。所有写请求需 token；底座会记 ACL/审计。多 App 并发写由底座统一公平锁串行（与 `/api/car/control` 共用同一把锁），同签名成功后 250ms 内重复调用命中防抖缓存。
 
 ### 3.1 通用 SOME/IP 发布
 - **原生发布（需 pump，约 20s）**：
@@ -112,7 +112,7 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
 `GET /api/exec?t=<token>&cmd=<命令>[&timeout=ms][&adb=1]`：
 - 默认 pump（DF + leapmotor uid=0），约 15–25s/次；进程内串行，第二条立即 `channel_busy` 不降级；`ok/success/exit` 严格反映结果，超时/失败带 `incomplete/channelFailed/failReason`。
 - 适合车友/用户程序的低频任意命令（部署、调试、shell/toybox、读写 `/sdcard` 等）；命令文本写入 `/sdcard/.c/c_<id>.sh`，输出 `out_<id>.txt`。
-- **不是实时车控总线**：高频/并行控制请等待常驻特权执行服务（规划）；当前调用方自行串行。
+- **不是实时车控总线**：高频/并行控制请等待常驻特权执行服务（规划）；pump 自身仍串行、忙即拒绝。
 
 ### 3.8 授权/ADB 辅助
 `/api/grant?t=<token>&pkg=&what=nl,overlay,secure`（需已连真实 ADB，优先 adb-tn）与 `/api/adb-tn?t=<token>&op=status|connect|disconnect|exec=...`；用于给上层 App 授权/调试，不用于全车控。
@@ -128,7 +128,7 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
 ## 5. 风险与注意事项
 - 通用底层写通道可真实改变车辆状态；**仅在驻车/授权车辆、可信 App 下使用**；行车中只读。
 - 351 字典/已知服务不是“全部可写/随时可读”的保证；ECU 休眠周期量可能不发；未确认的 service/event/value 不要盲试。
-- 当前控制写未内置队列/防抖（下一批改造）；多 App/重复请求需调用方自行串行与限频；优先使用 `/api/car/*` 或等方式做单键幂等写。
+- 固定车控与通用写通道已内置统一串行队列 + 250ms 同签名防抖；但跨不同执行器的高频自动化仍应限频，且 `/api/someip` native/pump 路径单次约 20s，不适合实时控制。
 - token 是共享入口凭证，不是强身份隔离；不要把 token/日志/车辆敏感数据外泄。
 - 运行底座必须带 `assets/dfx`（闭源二进制不属 MITNC 授权）；缺失时 pump/原生发布/exec 不可用。
 
@@ -152,3 +152,4 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
   - 其它：`volume_wheel(4105)` raw31=上转/32=下转/30=释放；`speech(4114)` raw31=短按/33=双击；`custom(4115)` raw31=单击(车锁)/33=双击(除霜)；`view_360(4131)` raw31→30。
   - 实车确认不存在的物理键：独立音乐/独立解锁/自动泊车4116/后视镜4128/静音精简4129/息屏4130。详见 [方控按键标定_20261222.md](../../../00_知识库/补充资料/方控按键标定_20261222.md)（知识库文档，不在 git docs 内）。
 - **原始 `/api/someip` 参数解析修复**：`param()` 改为键必须位于 `?`/`&` 后，`s_event=` 不再被 `event=` 误匹配；自描述分支纳入 `daemon/s_svc/s_event`。巡航四键（前车距±/巡航速度±）在 60s SWB 29100–29113 原始采样中 `count=0`（当时未开巡航/未行驶），待后续安全行驶开启巡航时再测。
+- **通用写通道也已统一串行/防抖（2026-12-22）**：`/api/someip` 发布/native、`/api/state?light`、`/api/vehicle set/op`、`/api/leap-bridge` sync/tx、`/api/wheel` 动作与 `/api/car/control` 共用同一把公平串行锁；同签名成功后 250ms 内重复调用返回 `"debounced":true` 缓存；只读/自描述/采样不占写锁。实现：`PrivilegeWebServer.genericWrite()` + `CarControlManager.writeLock()`。
