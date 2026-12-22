@@ -109,3 +109,6 @@ apps/C11CarTool/
 - 新 APK 63,487 B / SHA-256 `721EED70B4DDB209DD246FE4CD9604DA84C7BC877DEBE71636D6AF8ADDBBB77F`（未上机）。
 ### 2026-12-22 实车安装排查
 - 新 APK（含 DebugWebActivity；补 launcher label 后 47,143 B / SHA-256 `29E232A1ADDC71970563CA05F76E73FC5353E7DA2101B71F885FD5E0279BCD0F`）在车机安装失败 `-116 Instant app package has to be legal`；已试改包名/v1+v2 签名/jarsigner v1/补 label/pm 安装参数，全部失败；车机无旧包残留，判断为 OEM 对新包 sideload 策略限制，待车机侧允许安装/白名单/其他安装方式后再实测 WebView 入口。
+### 2026-12-22 10:50 安装成功 + WebView 实测
+- `pm install --install-reason 64` 在 Android 9 报 Unknown option；正确用 `tools/c11_install_bypass/shellinstall.dex`（app_process ShellInstall，setInstallReason(0x40)）安装：`RESULT:OK`，com.c11.cartool v62/0.4.0-ref1 已装（pid 6415）。
+- MainActivity 点击“打开 H5 调试台”按钮 → DebugWebActivity WebView 成功加载 `http://127.0.0.1:8092/debug`；uiautomator 读到在线状态、底座 pid 5097、channels、token、API 调试控制台、/api/exec 卡片，H5 同源请求正常。
