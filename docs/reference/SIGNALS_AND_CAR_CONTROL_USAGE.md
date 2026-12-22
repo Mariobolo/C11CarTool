@@ -75,6 +75,7 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
 - **原生发布（需 pump，约 20s）**：
   `/api/someip?t=<token>&native=1&service=<svc>&event=<evt>&instance=<inst>&group=<grp>&app=<appName>&value=<val>[&prestop=com.pkg]`
   使用 `leap_someip_pub` 注册并 notify；返回含 `notified/registered/log`。`prestop` 可先 force-stop 占用 appName 的包（通用预处理）。
+  - **延迟说明（2026-12-22 车友反馈 1004/1005 约 15s）**：native=1 通过底座特权 `Sh.run` 执行 `pubinit`：无 c11d 时走 pump（DF 注入 + logserver 重启 + sync，约 15–25s 后才真正 notify，动作本身 <1s）；有 c11d 优先走 c11d（毫秒级）。`0.9.0-rc.3` 起 native 发布在 c11d 不在时也会后台触发 `C11dBootstrap`，首次仍 pump，后续自动加速；若车友用的是普通发布 `?service=&event=&value=`（无 native=1），则走直发 UDP（`SomeIpPublisher`），正常应 <1s，若也 15s 请提供完整 URL/版本排查。
 - **普通发布**：
   `/api/someip?t=<token>&service=<svc>&event=<evt>&value=<val>[&count=1..50][&targets=ip:port,...]`
   返回 `success/sentCount`；`value` 支持普通字符串或 `hex:0A0B`。

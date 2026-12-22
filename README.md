@@ -228,3 +228,7 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
   - https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.5.0-rc.1
   - https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v4.5
 - 更新中心双源（GitHub/Gitee）均可见新 RC；Gitee 下载优先 + GitHub 兜底。凭据由本机 Git Credential Manager 提供（不写入仓库）。
+### 2026-12-22 17:20 更新：C11Privilege v0.9.0-rc.3（v10，native 发布触发 c11d 加速 + 车友反馈说明）
+- GitHub：<https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.3> ｜ Gitee：<https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.3>
+- 说明：[docs/releases/C11Privilege-v0.9.0-rc.3.md](docs/releases/C11Privilege-v0.9.0-rc.3.md)、[docs/reference/BOOT_ADB.md](docs/reference/BOOT_ADB.md)、[docs/reference/SIGNALS_AND_CAR_CONTROL_USAGE.md](docs/reference/SIGNALS_AND_CAR_CONTROL_USAGE.md)
+- 1004/1005 native=1 延迟 ≈ pump 15–25s（触发 <1s）；本版在 c11d 不可用时自动后台拉起 c11d；BootAdb 老版/exp.8 差异与 G1 冷启动待复测已记录。

@@ -1879,6 +1879,12 @@ public final class PrivilegeWebServer {
                         + nEvt + " " + v.replace("'", "").replace(" ", "_")
                         + " ; cat /sdcard/.c/pubinit.log";
 
+                // [2026-12-22] native 发布需要特权通道；c11d 不在时后台拉起 c11d（本次仍走 pump，后续 native 走 c11d 毫秒级），
+                // 同时避免每次 native 发布都被 pump 的 15–25s 延迟拖慢。
+                if (!com.c11.cartool.C11dChannel.isAvailable()) {
+                    try { com.c11.cartool.C11dBootstrap.requestAsync(appCtx); } catch (Throwable ignored) { }
+                }
+
                 /*
                  * ★ [v0.9.0] 先把旧日志删掉，避免读到上一次的旧日志造成 success 误报
                  *   （曾出现：pump 实际失败，但读到 18:35 的旧 pubinit.log → success:true）

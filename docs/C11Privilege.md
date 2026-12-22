@@ -150,3 +150,7 @@ link.start();
 ## 2026-12-22 16:55 一键安装引擎（0.9.0-rc.2 / v9）
 - 新增 `InstallEngine` / `InstallActivity` / `/api/install`；更新中心下载校验后接入同引擎；支持 `.apk/.apk.1/.apk.1.1`、文件关联、模式 auto/upgrade/first/pm/adb/shell/system、双模式 + 系统确认兜底、签名/版本回读核验、3 秒 Toast 心跳 + 通知栏 1002 进度；底座前台常驻通知 1001 防杀保留。
 - 详见 `docs/reference/INSTALL.md`、`docs/releases/C11Privilege-v0.9.0-rc.2.md`。
+## 2026-12-22 17:20 车友反馈：native SOME/IP 1004/1005 延迟修复（0.9.0-rc.3 / v10）
+- `handleSomeIp` native 分支在 c11d 不可用时后台触发 `C11dBootstrap.requestAsync`：首次仍 pump(~15s)，后续自动 c11d 加速；普通发布 UDP 不经过 pump。
+- 文档补充：`docs/reference/SIGNALS_AND_CAR_CONTROL_USAGE.md` §3.1 延迟说明、`docs/reference/BOOT_ADB.md` 老版本/exp.8/当前版本差异与 G1 未复测说明。
+- APK 2,685,852 B / SHA-256 `f476e520d9bd921cf93161f9083961cdd85e2964fbd5bb2a09bf20cf41b96e1a`；release 说明 `docs/releases/C11Privilege-v0.9.0-rc.3.md`。

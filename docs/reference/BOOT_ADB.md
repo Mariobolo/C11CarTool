@@ -115,3 +115,9 @@ GET /api/boot-adb?t=<...>&op=run                  # 立即同步执行一次快�
 - 源码：`apps/C11Privilege/app/src/main/java/com/c11/cartool/BootAdbManager.java`、`BootAdbRuntime.java`、`BootAdbReceiver.java`、`PrivilegeService.java`、`ExecChannels.java`、`PrivilegeWebServer.java`、`AndroidManifest.xml`。
 - 测试与日志：`%TEMP%\c11_linkopt\tests\BootAdbManagerTest.java`、`%TEMP%\c11_linkopt\logs\final_BootAdbManagerTest.txt`、`assemble_bootadb_force2.log`、`audit_*.txt`（分发增强回归）。
 - APK：exp.8 发布资产 `C11Privilege-v0.1.6-exp.8.apk` 2,595,914 B、`8b901f48…ebe5`（在 KB 发布包目录/双平台 Release；车上仍为 code6 测试构建）；**当前 main 未发布 dev APK**（含 F1 `finish()` 修复 + 文档同步，versionCode 仍 7，未发布未上车）：`apps\C11Privilege\app\build\outputs\apk\debug\app-debug.apk` 2,821,490 B、mtime 2026-12-19 20:43:09、SHA-256 `27ca76b444623b3b72334f8813a3a1aac8f09ce21827eee89845b27870f88386`；不要把 dev APK 当 exp.8 发布资产。
+
+### 2026-12-22 车友反馈“老版本开机 ADB 没打开 / 最新版无反馈”核对
+- **老版本**：`BootOnceReceiver`（v0.5.1 一次性试验）90s 延迟 + SafetyFuse 熔断，只 `startService` + `openLogServer` 并读 `persist.sys.leap.wifiadb`，不会写属性/触发 syncLog；且 exp.8 起才换成 `BootAdbReceiver` + `BootAdbManager` 快速路径。
+- **exp.8**：第一版 BootAdb，但**不含**后来的 F1 修复（`finish()` 不再重采样 `isAdbdListening`）。
+- **当前 main / 0.9.0-rc.3 起**：`DEFAULT_ENABLED=true`（`c11_boot_adb.enabled` 默认 true）；`BOOT_COMPLETED` → `BootAdbReceiver` → `startForegroundService(PrivilegeService, ACTION_BOOT_ADB)` → 唯一工作线程 `BootAdbRuntime.runBlocking` → `BootAdbManager`（有界轮次、就绪轮询、DF→open→syncLog→等 wifiadb=1→TCP 5555 可连）；手动 `?op=run` 遇 c11d 运行会 1631 保护（开机路径直接调用运行时，不经过该 HTTP guard）；55/0 离线测试通过。
+- **未验收**：G1 冷启动（真机重启后自动开启）尚未在同一现场窗口复测；请让车友确认安装版本为 **0.9.0-rc.3 / v10**，开机后调 `GET /api/boot-adb?op=status` 看 `enabled=true`、`status=enabled/already_enabled`、`wifiadb=1`、`adbdState` 及 `last` 结果；若为 `disabled` 则先 `?op=enable`；若为 `failed` 把 last JSON/日志发回继续定位。不要仅因“最新版暂无反馈”判定没问题。
