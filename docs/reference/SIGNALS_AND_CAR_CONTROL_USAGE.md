@@ -139,3 +139,16 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
 - [CAR_CONTROL.md](CAR_CONTROL.md)（6 条固定车控契约）
 - [GRANT.md](GRANT.md)、[ACL.md](ACL.md)
 - `shared/capabilities/c11_capabilities.json`（能力清单单一来源）
+
+---
+
+## 7. 2026-12-22 更新（实车标定/排队防抖）
+
+- **固定车控 `/api/car/control` 已内置串行队列 + 防抖**：同一时刻只执行一个控制写入（公平锁排队）；同一命令+参数（忽略 token/client、参数顺序）成功后 250ms 内重复调用直接返回缓存结果，并带 `"debounced":true`，不再次写 Settings/回读。并发不同命令依次排队，不再竞争同一执行器。实现见 `CarControlManager`，离线测试 `CarControlQueueTest`（12 项）。
+- **`signal.wheel.key` 实车标定后的值名修正**（raw/evt 字段仍保留，兼容旧 raw 解析）：
+  - `evt=4112`：`raw=31` → `prev`（上一首）、`raw=32` → `next`（下一首）、`raw=30` 释放沿用最近按键名（原 `music` 为错名）；
+  - `evt=4118` → `wheel_press`（音量滚轮按下=暂停/播放；原 `mute` 为错名）；
+  - `evt=4120` → `low_speed_warning`（低速警示音/行人警示音；原 `unlock` 为错名）。
+  - 其它：`volume_wheel(4105)` raw31=上转/32=下转/30=释放；`speech(4114)` raw31=短按/33=双击；`custom(4115)` raw31=单击(车锁)/33=双击(除霜)；`view_360(4131)` raw31→30。
+  - 实车确认不存在的物理键：独立音乐/独立解锁/自动泊车4116/后视镜4128/静音精简4129/息屏4130。详见 [方控按键标定_20261222.md](../../../00_知识库/补充资料/方控按键标定_20261222.md)（知识库文档，不在 git docs 内）。
+- **原始 `/api/someip` 参数解析修复**：`param()` 改为键必须位于 `?`/`&` 后，`s_event=` 不再被 `event=` 误匹配；自描述分支纳入 `daemon/s_svc/s_event`。巡航四键（前车距±/巡航速度±）在 60s SWB 29100–29113 原始采样中 `count=0`（当时未开巡航/未行驶），待后续安全行驶开启巡航时再测。

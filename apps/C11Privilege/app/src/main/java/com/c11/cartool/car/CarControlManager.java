@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 固定车控 API 核心（纯 Java，无 Android 依赖，可离线单测）。
@@ -28,6 +29,14 @@ public final class CarControlManager {
     public static final String API_CATALOG = "/api/car/catalog";
     public static final String API_CONTROL = "/api/car/control";
     public static final int MAX_QUERY_LENGTH = 512;
+
+    /** [2026-12-22] 控制命令串行队列：公平锁保证多 App/重复调用排队执行，避免同时写同一执行器。 */
+    private static final ReentrantLock CONTROL_QUEUE_LOCK = new ReentrantLock(true);
+    /** 同一控制请求（忽略 t/client、参数排序）在成功后该窗口内的重复调用直接返回缓存结果，不重复写。 */
+    public static final long DEBOUNCE_WINDOW_MS = 250L;
+    private static String lastDebounceSig;
+    private static long lastDebounceAt;
+    private static String lastDebounceJson;
 
     /** 回读节奏：立即，250ms 后，500ms 后。 */
     public static final long[] READBACK_DELAYS_MS = {0L, 250L, 500L};
@@ -114,17 +123,63 @@ public final class CarControlManager {
     /** 车控执行。仅接受 GET；每次调用都经 recordAudit 产出一条审计事件。 */
     public static String handleControl(String method, String rawQuery, String client,
                                        SettingsGate gate, Sleeper sleeper, AuditSink audit) {
-        Map<String, Object> event = baseEvent(API_CONTROL, method, client);
+        final String sig = debounceSignature(rawQuery);
+        CONTROL_QUEUE_LOCK.lock();
         try {
-            executeControl(event, method, rawQuery, gate, sleeper != null ? sleeper : DEFAULT_SLEEPER);
-        } catch (Throwable t) {
-            event.put("success", Boolean.FALSE);
-            event.put("code", Integer.valueOf(CODE_INTERNAL));
-            event.put("error", "内部错误，未证实成功");
-            event.put("verified", Boolean.FALSE);
+            long now = System.currentTimeMillis();
+            if (sig != null && sig.equals(lastDebounceSig) && lastDebounceJson != null
+                    && now >= lastDebounceAt && now - lastDebounceAt < DEBOUNCE_WINDOW_MS) {
+                String cached = lastDebounceJson;
+                // 保留原响应字段，仅标记本次是防抖命中（未再次写入/未再次回读）。
+                if (cached.startsWith("{")) cached = "{\"debounced\":true," + cached.substring(1);
+                return cached;
+            }
+            Map<String, Object> event = baseEvent(API_CONTROL, method, client);
+            try {
+                executeControl(event, method, rawQuery, gate, sleeper != null ? sleeper : DEFAULT_SLEEPER);
+            } catch (Throwable t) {
+                event.put("success", Boolean.FALSE);
+                event.put("code", Integer.valueOf(CODE_INTERNAL));
+                event.put("error", "内部错误，未证实成功");
+                event.put("verified", Boolean.FALSE);
+            }
+            recordAudit(audit, event);
+            String json = MiniJson.stringify(event);
+            if (Boolean.TRUE.equals(event.get("success"))
+                    && Integer.valueOf(CODE_OK).equals(event.get("code"))) {
+                lastDebounceSig = sig;
+                lastDebounceAt = System.currentTimeMillis();
+                lastDebounceJson = json;
+            } else if (sig != null && sig.equals(lastDebounceSig)) {
+                lastDebounceSig = null;
+                lastDebounceJson = null;
+            }
+            return json;
+        } finally {
+            CONTROL_QUEUE_LOCK.unlock();
         }
-        recordAudit(audit, event);
-        return MiniJson.stringify(event);
+    }
+
+    /** 防抖签名：去掉鉴权/调用方字段 t/client，其余请求项排序，避免参数顺序差异绕过防抖。 */
+    private static String debounceSignature(String rawQuery) {
+        if (rawQuery == null || rawQuery.isEmpty()) return null;
+        String[] parts = rawQuery.split("&", -1);
+        List<String> keep = new ArrayList<>();
+        for (String p : parts) {
+            if (p == null || p.isEmpty()) continue;
+            int eq = p.indexOf('=');
+            String k = eq >= 0 ? p.substring(0, eq) : p;
+            if ("t".equals(k) || "client".equals(k)) continue;
+            keep.add(p);
+        }
+        if (keep.isEmpty()) return null;
+        Collections.sort(keep);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < keep.size(); i++) {
+            if (i > 0) sb.append('&');
+            sb.append(keep.get(i));
+        }
+        return sb.toString();
     }
 
     // ══════════════════════ 执行 ══════════════════════

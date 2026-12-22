@@ -36,6 +36,8 @@ public final class VehicleSignalNormalizer {
     private double lastBatteryVoltage;
     private boolean batteryCurrentKnown;
     private double lastBatteryCurrent;
+    /** 上一首/下一首共用 evt4112（raw31=上一首、raw32=下一首、raw30=释放），释放帧沿用最近一次按键名。 */
+    private String lastWheelKeyName;
     private final Map<String, Long> lastFault = new LinkedHashMap<>();
 
     public VehicleSignalNormalizer(ActiveLinkManager manager) {
@@ -158,13 +160,25 @@ public final class VehicleSignalNormalizer {
                 break;
             /* ── WHEEL 方向盘按键（4353/20737/18176，只读；原始按键事件，按下/抬起语义待实车标定） ── */
             case 4105: wheelKey("volume_wheel", 4105, data); break;
-            case 4112: wheelKey("music", 4112, data); break;
+            case 4112: {
+                String raw = rawText(data);
+                String name;
+                if ("31".equals(raw)) name = "prev";
+                else if ("32".equals(raw)) name = "next";
+                else if ("30".equals(raw)) name = lastWheelKeyName != null ? lastWheelKeyName : "prev";
+                else name = "prev_next";
+                if (!"30".equals(raw)) lastWheelKeyName = name;
+                wheelKey(name, 4112, data);
+                break;
+            }
             case 4114: wheelKey("speech", 4114, data); break;
             case 4115: wheelKey("custom", 4115, data); break;
             case 4116: wheelKey("auto_parking", 4116, data); break;
-            case 4118: wheelKey("mute", 4118, data); break;
+            // [2026-12-22 实车标定] 4118 不是独立静音键，而是音量滚轮按下（暂停/播放）；raw31=按下、raw30=释放。
+            case 4118: wheelKey("wheel_press", 4118, data); break;
             case 4119: wheelKey("low_speed_warning", 4119, data); break;
-            case 4120: wheelKey("unlock", 4120, data); break;
+            // [2026-12-22 实车标定] 4120 不是独立解锁键，而是低速警示音/行人警示音键；raw31=按下、raw30=释放。
+            case 4120: wheelKey("low_speed_warning", 4120, data); break;
             case 4128: wheelKey("rear_mirror", 4128, data); break;
             case 4129: wheelKey("mute_lite", 4129, data); break;
             case 4130: wheelKey("screen_off", 4130, data); break;

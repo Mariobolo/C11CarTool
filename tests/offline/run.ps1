@@ -16,7 +16,9 @@ $src = @(
     (Join-Path $root 'shared\C11Privilege\ActiveLinkClient.java'),
     (Join-Path $root 'apps\C11Privilege\app\src\main\java\com\c11\cartool\BootAdbManager.java'),
     (Join-Path $root 'apps\C11Privilege\app\src\main\java\com\c11\cartool\PumpBudget.java'),
-    (Join-Path $root 'apps\C11Privilege\app\src\main\java\com\c11\cartool\ChannelFallback.java')
+    (Join-Path $root 'apps\C11Privilege\app\src\main\java\com\c11\cartool\ChannelFallback.java'),
+    (Join-Path $root 'apps\C11Privilege\app\src\main\java\com\c11\cartool\car\CarCommands.java'),
+    (Join-Path $root 'apps\C11Privilege\app\src\main\java\com\c11\cartool\car\CarControlManager.java')
 )
 $sources = @()
 $sources += $src
@@ -26,7 +28,7 @@ $sources += Get-ChildItem -LiteralPath (Join-Path $here 'tests') -Filter '*.java
 & $javac -nowarn -encoding UTF-8 -d $out @sources
 if ($LASTEXITCODE -ne 0) { throw "javac failed ($LASTEXITCODE)" }
 
-$tests = @('BootAdbManagerTest','ActiveLinkManagerTest','HighRateTest','NormalizerTest','LinkFanoutV2Test','ActiveLinkClientResumeTest','ClientMockTest','LinkStressTest','VehicleStateCoalesceTest','AuditRegressionTest','PumpBudgetTest','ChannelFallbackTest')
+$tests = @('BootAdbManagerTest','ActiveLinkManagerTest','HighRateTest','NormalizerTest','LinkFanoutV2Test','ActiveLinkClientResumeTest','ClientMockTest','LinkStressTest','VehicleStateCoalesceTest','AuditRegressionTest','PumpBudgetTest','ChannelFallbackTest','CarControlQueueTest')
 $failed = 0
 foreach ($t in $tests) {
     $log = Join-Path $here "build\$t.log"
