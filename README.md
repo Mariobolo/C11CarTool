@@ -213,3 +213,7 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - 最新 CarTool RC：<https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.6.0-rc.2>
 - 说明：[docs/releases/C11CarTool-v0.6.0-rc.2.md](docs/releases/C11CarTool-v0.6.0-rc.2.md)
 - 115,146 B / SHA-256 `0b3ee170dacf197c65a3330229f7752230cf6834f8471e16bec4ee82e3bfb318`；8 页导航 + 全接口用例 + 底部请求/响应控制台（Material 3 / shadcn-ui / Grafana / Postman 风格）。
+### 2026-12-22 16:55 更新：一键安装引擎 + CarTool v0.6.0-rc.3
+- 底座 v0.9.0-rc.2（v9）：<https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.2> — 说明 [docs/releases/C11Privilege-v0.9.0-rc.2.md](docs/releases/C11Privilege-v0.9.0-rc.2.md)、[docs/reference/INSTALL.md](docs/reference/INSTALL.md)
+- CarTool v0.6.0-rc.3（v66）：<https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.6.0-rc.3> — 说明 [docs/releases/C11CarTool-v0.6.0-rc.3.md](docs/releases/C11CarTool-v0.6.0-rc.3.md)
+- 更新中心下载校验后自动走 `InstallEngine`；`/api/install`、`.apk/.apk.1/.apk.1.1` 文件关联、双模式（`pm --install-reason 64`→`shellinstall.dex`）与系统安装器兜底、3 秒 Toast/进度通知与前台常驻防杀。

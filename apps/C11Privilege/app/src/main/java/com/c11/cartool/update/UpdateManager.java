@@ -460,13 +460,25 @@ public final class UpdateManager {
                     progress.onProgress("verify", 90, "校验 APK 包名/版本/签名…");
                     verifyApk(ctx, apkFile, mod, ins, wantCode, wantVer);
 
-                    progress.onProgress("install", 95, "提交系统安装器，请确认安装…");
-                    commitInstall(ctx, apkFile);
-                    out.put("success", true);
-                    out.put("status", "INSTALL_PROMPTED");
-                    out.put("message", "已提交系统安装器（" + plat + "，已校验 SHA-256/包名/版本/签名），请在屏幕确认安装");
+                    progress.onProgress("install", 95, "开始一键安装（静默优先，失败回退系统安装器）…");
+                    com.c11.cartool.install.InstallEngine.Progress ip =
+                            new com.c11.cartool.install.InstallEngine.Progress() {
+                                @Override public void onProgress(String phase, int percent, String msg) {
+                                    progress.onProgress(phase, percent, msg);
+                                }
+                            };
+                    com.c11.cartool.install.InstallEngine.Result ir =
+                            com.c11.cartool.install.InstallEngine.installBlocking(
+                                    ctx, apkFile.getAbsolutePath(), "auto", ip);
+                    out.put("success", ir.ok);
+                    out.put("status", ir.status);
+                    out.put("message", ir.message);
+                    out.put("modeUsed", ir.modeUsed);
+                    out.put("attempts", ir.attempts);
+                    out.put("jobId", ir.jobId);
                     out.put("platform", plat);
-                    return out;
+                    if (ir.ok) return out;
+                    throw new Exception(ir.message);
                 } catch (Throwable t) {
                     lastErr = plat + ": " + t.getMessage();
                     Log.w(TAG, "download/install attempt via " + plat + " failed: " + t);
@@ -502,7 +514,8 @@ public final class UpdateManager {
         }
     }
 
-    private static void commitInstall(Context ctx, File apkFile) throws Exception {
+    /** [2026-12-22] 公开给 InstallEngine 作为系统安装器确认兜底（PackageInstaller 会话 + 用户确认）。 */
+    public static void commitInstall(Context ctx, File apkFile) throws Exception {
         PackageManager pm = ctx.getPackageManager();
         PackageInstaller installer = pm.getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(

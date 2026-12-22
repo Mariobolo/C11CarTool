@@ -346,17 +346,6 @@ public final class UpdateActivity extends Activity {
     }
 
     private void onInstallClicked(final JSONObject mo, final Button btn) {
-        if (!getPackageManager().canRequestPackageInstalls()) {
-            Toast.makeText(this, "请先允许本应用“安装未知应用”，返回后再点下载", Toast.LENGTH_LONG).show();
-            try {
-                Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + getPackageName()));
-                startActivity(i);
-            } catch (Throwable t) {
-                Toast.makeText(this, "无法打开安装权限设置: " + t, Toast.LENGTH_LONG).show();
-            }
-            return;
-        }
         btn.setEnabled(false);
         btn.setTextColor(AMBER);
         btn.setText("准备下载…");
@@ -374,7 +363,7 @@ public final class UpdateActivity extends Activity {
                                         if ("download".equals(phase)) {
                                             btn.setText("下载中 " + percent + "%");
                                         } else if ("install".equals(phase)) {
-                                            btn.setText("等待系统确认…");
+                                            btn.setText("安装中…");
                                         } else {
                                             btn.setText("校验/准备中…");
                                         }
@@ -386,10 +375,11 @@ public final class UpdateActivity extends Activity {
                     @Override public void run() {
                         boolean success = res.optBoolean("success", false);
                         String msg = res.optString("message", "");
+                        String status = res.optString("status", "");
                         statusView.setText(msg);
                         statusView.setTextColor(success ? GREEN : RED);
                         if (success) {
-                            btn.setText("等待系统安装确认…");
+                            btn.setText("INSTALLED".equals(status) ? "安装完成" : "等待系统安装确认…");
                             btn.setEnabled(false);
                             Toast.makeText(UpdateActivity.this, msg, Toast.LENGTH_LONG).show();
                         } else {

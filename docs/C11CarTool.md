@@ -122,3 +122,6 @@ apps/C11CarTool/
 - 写/运维操作均 AlertDialog 二次确认；所有 API 响应在底部控制台展示并自动 pretty。
 - APK **115,146 B / SHA-256 `0b3ee170dacf197c65a3330229f7752230cf6834f8471e16bec4ee82e3bfb318`**；badging v65/0.6.0-rc.2；含 QR 资产与关键路径。**未在锁车后实车安装验证**（车已锁/哨兵 ON）；车解锁后请先点检各页/确认框/ActiveLink/二维码。
 - 发布：GitHub prerelease `c11cartool-v0.6.0-rc.2`；说明 `docs/releases/C11CarTool-v0.6.0-rc.2.md`。
+## 2026-12-22 16:55 0.6.0-rc.3（v66）：新增 /api/install 一键安装演示
+- 更新/调试页新增安装卡片（path/mode 输入、异步安装、op=status/modes）；底座的安装引擎/文件关联/进度 Toast/通知栏防杀说明；其余 8 页全接口可视化能力不变。
+- APK 117,410 B / SHA-256 `e19f40e303597062ecc4db79d50f153b2d082bf6937a6ec53eac1a20c0d68ec7`；详见 `docs/releases/C11CarTool-v0.6.0-rc.3.md`。**仍待车解锁后实车安装点检**。

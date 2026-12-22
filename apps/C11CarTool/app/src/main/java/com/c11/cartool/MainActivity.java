@@ -47,7 +47,7 @@ import java.util.concurrent.Executors;
  * Grafana/Home Assistant 仪表盘卡片、Postman/Insomnia 请求-响应控制台。</p>
  */
 public final class MainActivity extends Activity {
-    private static final String VERSION = "0.6.0-rc.2";
+    private static final String VERSION = "0.6.0-rc.3";
     private static final String PHONE_ASSISTANT_URL =
             "https://github.com/Mariobolo/C11CarTool/releases/download/car-adb-assistant-v4.5/car-adb-assistant.apk";
     private static final int MAX_EVENT_CHARS = 12000;
@@ -1171,6 +1171,28 @@ public final class MainActivity extends Activity {
         upd.addView(UiKit.note(this, "底座更新中心：C11Privilege → 更新中心；本应用仅调用 /api/update 只读检查。H5 /debug 由底座同源托管，WebView 加载 http://127.0.0.1:8092/debug。", UiKit.MUTED));
         page.addView(upd);
 
+        LinearLayout install = card("一键安装 /api/install（底座统一安装引擎）",
+                "更新/首次安装：pm --install-reason 64 → pm -r/升级 → shellinstall.dex(0x40) → 系统确认兜底；支持 .apk/.apk.1/.apk.1.1", UiKit.GREEN);
+        final EditText iPath = ed("APK 路径（/sdcard/...apk[.1[.1]]）", "/sdcard/Download/app.apk", 360);
+        final EditText iMode = ed("mode auto|upgrade|first|pm|adb|shell|system", "auto", 220);
+        Button iStart = UiKit.btn(this, "一键安装（异步）", UiKit.GREEN, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String p = iPath.getText().toString().trim(), m = iMode.getText().toString().trim();
+                if (p.isEmpty()) { toast("请填写 APK 路径"); return; }
+                confirmApi("一键安装 · /api/install", "path=" + p + "\nmode=" + m + "\n将由底座后台安装，每 3 秒 Toast 进度 + 通知栏；需要时可回退系统安装器确认。",
+                        "/api/install?op=start&path=" + enc(p) + "&mode=" + enc(m), 20000);
+            }
+        });
+        addFlow(install, lbl("path", UiKit.MUTED), iPath, lbl("mode", UiKit.MUTED), iMode, iStart);
+        addFlow(install,
+                callBtn("安装状态 op=status", UiKit.BLUE, "/api/install?op=status", 10000),
+                callBtn("可用模式 op=modes", UiKit.BLUE, "/api/install?op=modes", 10000));
+        install.addView(UiKit.note(this,
+                "更新中心已接入同一引擎：下载校验后自动安装（静默优先，失败回退系统确认）。\n" +
+                "文件关联：底座 InstallActivity 接收 .apk/.apk.1/.apk.1.1（VIEW content://|file://）后后台自动安装；手机助手也可双模式安装。\n" +
+                "防杀：底座 PrivilegeService 前台常驻通知（1001）；安装期间通知栏 1002 显示进度，每 3 秒 Toast 心跳，结束自动清除。", UiKit.MUTED));
+        page.addView(install);
+
         LinearLayout phone = card("推荐手机助手 · CarAdb v4.5", "手机端安装/白名单/Dock 快捷功能；GitHub Release 直连", UiKit.VIOLET);
         LinearLayout prow = new LinearLayout(this);
         prow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1213,12 +1235,13 @@ public final class MainActivity extends Activity {
                 "✔ /api/fuse, /api/df-probe, /api/df-run  熔断 + DF 诊断/高危\n" +
                 "✔ /api/acl/*                       status / list / set / remove / mode / clear observed\n" +
                 "✔ /api/update, /debug (WebView)    更新检查 + H5 调试台\n" +
+                "✔ /api/install                     一键安装（.apk/.apk.1/.apk.1.1；auto/upgrade/first/pm/adb/shell/system；op=status/modes）\n" +
                 "✔ 手机助手 v4.5 Release 二维码 / 下载直连", UiKit.MUTED));
         page.addView(idx);
 
         LinearLayout about = card("关于 C11CarTool", "四套件之一：官方参考客户端 / 演示工作台", UiKit.BLUE);
         about.addView(UiKit.note(this,
-                "版本：" + VERSION + "（versionCode 65）· 老 debug 签名发布候选\n" +
+                "版本：" + VERSION + "（versionCode 66）· 老 debug 签名发布候选\n" +
                 "权限：仅 INTERNET + ACCESS_NETWORK_STATE；无 root / DF / ADB / Shizuku / 悬浮窗 / 无障碍 / 本地车控代码。\n" +
                 "依赖：仅底座 HTTP http://127.0.0.1:8092 + ActiveLink Feed http://127.0.0.1:18093；不直连 c11d，不持有底座 token 之外的凭证。\n" +
                 "界面参考：Material 3 Navigation Rail/Card/Badge、shadcn/ui + Tailwind 深色调色板、Grafana/Home Assistant 仪表盘、Postman/Insomnia 控制台。\n" +

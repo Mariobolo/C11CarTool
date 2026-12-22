@@ -244,6 +244,9 @@ public final class PrivilegeWebServer {
             } else if (path.startsWith("/api/update")) {
                 // [2026-12-17 更新中心 v1] 同步查询 GitHub+Gitee 最新 Release 与已安装模块状态
                 body = com.c11.cartool.update.UpdateManager.check(appCtx).toString();
+            } else if (path.startsWith("/api/install")) {
+                // [2026-12-22] 一键安装：文件关联/更新中心共用 InstallEngine（双模式 + 系统确认兜底）
+                body = handleInstall(path);
             } else if (path.startsWith("/api/acl")) {
                 // [2026-12-18 ACL v0] 调用方/能力观察列表（默认全放行；管理接口需 token）
                 body = handleAcl(req);
@@ -495,7 +498,7 @@ public final class PrivilegeWebServer {
                 || p.equals("/api/car") || p.startsWith("/api/car/")
                 || p.startsWith("/api/df-run") || p.startsWith("/api/df-probe")
                 || p.startsWith("/api/leap-bridge") || p.startsWith("/api/logserver")
-                || p.startsWith("/api/acl")) {
+                || p.startsWith("/api/acl") || p.startsWith("/api/install")) {
             return true;
         }
         if (p.startsWith("/api/wheel")) {
@@ -1122,6 +1125,40 @@ public final class PrivilegeWebServer {
         }
         if (!ok) sb.replace(0, "{\"success\":true".length(), "{\"success\":false");
         return sb.append("}").toString();
+    }
+
+    /**
+     * [2026-12-22] 一键安装 HTTP 接口（强制 token）：
+     *   GET /api/install?op=status
+     *   GET /api/install?path=/sdcard/.../x.apk[.1[.1]]&mode=auto|upgrade|first|pm|adb|shell|system
+     *   GET /api/install?uri=content://...&mode=auto
+     * 默认异步入队立即返回 jobId，进度用 Toast + 通知栏 1002；查询 op=status。
+     */
+    private String handleInstall(String path) {
+        try {
+            String op = param(path, "op");
+            if (op == null || op.isEmpty()) op = "start";
+            if ("status".equalsIgnoreCase(op)) {
+                return com.c11.cartool.install.InstallEngine.statusJson().toString();
+            }
+            if ("modes".equalsIgnoreCase(op)) {
+                return "{\"success\":true,\"modes\":" + com.c11.cartool.install.InstallEngine.modesJson() + "}";
+            }
+            if (!"start".equalsIgnoreCase(op) && !"install".equalsIgnoreCase(op)) {
+                return linkError(400, "op must be status|start|modes");
+            }
+            String src = paramDecoded(path, "path");
+            if (src == null || src.isEmpty()) src = paramDecoded(path, "uri");
+            if (src == null || src.isEmpty()) {
+                return linkError(400, "path required (.apk / .apk.1 / .apk.1.1 or content:// URI)");
+            }
+            String mode = param(path, "mode");
+            if (mode == null || mode.isEmpty()) mode = "auto";
+            org.json.JSONObject r = com.c11.cartool.install.InstallEngine.startAsync(appCtx, src, mode);
+            return r.toString();
+        } catch (Throwable t) {
+            return linkError(500, String.valueOf(t));
+        }
     }
 
     /**

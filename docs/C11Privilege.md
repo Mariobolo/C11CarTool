@@ -146,3 +146,7 @@ link.start();
 - 示例代码：`shared/C11Privilege/`
 
 > 安全与合规：本项目仅用于技术研究与个人车机测试；车辆控制/发布类接口必须在驻车/台架/有人在场条件下逐项验证；不得把车友第三方地图/仪表工具当作本项目内容分发。
+
+## 2026-12-22 16:55 一键安装引擎（0.9.0-rc.2 / v9）
+- 新增 `InstallEngine` / `InstallActivity` / `/api/install`；更新中心下载校验后接入同引擎；支持 `.apk/.apk.1/.apk.1.1`、文件关联、模式 auto/upgrade/first/pm/adb/shell/system、双模式 + 系统确认兜底、签名/版本回读核验、3 秒 Toast 心跳 + 通知栏 1002 进度；底座前台常驻通知 1001 防杀保留。
+- 详见 `docs/reference/INSTALL.md`、`docs/releases/C11Privilege-v0.9.0-rc.2.md`。
