@@ -198,3 +198,14 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - 手机端配套成品 **CarAdb 车机助手 v4.5** 已发布到 GitHub Release：`car-adb-assistant-v4.5`（21,670,447 B，SHA-256 `68C109381C9012D607D2BDD0031CBC7A37D4BB6005C5236F3FA83F5BBAD32296`）
 - 下载/二维码/说明：[docs/PHONE_ASSISTANT.md](docs/PHONE_ASSISTANT.md)
 - 底座 App “更新中心”左上角已内置推荐卡片 + 二维码（与上述 Release 直连一致）。
+## 2026-12-22 发布候选（发布通道）
+
+- **C11Privilege v0.9.0-rc.1**（底座，v8，debug 老签名）：<https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.1>
+  - 说明：[docs/releases/C11Privilege-v0.9.0-rc.1.md](docs/releases/C11Privilege-v0.9.0-rc.1.md)
+- **C11CarTool v0.5.0-rc.1**（参考客户端/演示工作台，v64）：<https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.5.0-rc.1>
+  - 说明：[docs/releases/C11CarTool-v0.5.0-rc.1.md](docs/releases/C11CarTool-v0.5.0-rc.1.md)
+- **CarAdb 手机助手 v4.5**（手机端成品，已发布）：<https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v4.5>
+  - 说明：[docs/PHONE_ASSISTANT.md](docs/PHONE_ASSISTANT.md)
+- **DVR 0.1.0 仍为开发预览，不在本次发布范围。**
+
+> RC 为发布候选（prerelease），仅用于驻车/已授权车辆研究；车控/提权/侧载风险自担。更新中心会自动识别上述 `c11privilege-v*` / `c11cartool-v*` tag 与资产。
