@@ -69,3 +69,9 @@ GET /api/install?t=<token>&op=modes
 - **未实车验证（车已锁/哨兵 ON）**：`pm install --install-reason 64` 在该车 ROM 上已知报 Unknown option（会走后续回退）；`shellinstall.dex` 经 c11d 特权执行 / 本地 app_process 的成功率、`/api/install` 实际安装、文件关联 chooser 弹出、进度通知/Toast 与系统兜底需解锁后逐项实测。
 - 已知边界：系统兜底需用户点确认（非静默）；`shellinstall.dex` 依赖 ROM 的 SessionParams.setInstallReason 隐藏方法（旧工具 README 已知该车有）；root/leapmotor 域执行 `app_process` 如被 SELinux 拒会继续本地/系统回退；安装期间若 c11d 被其它路径杀掉由 pump 回退（可能更慢）。
 - 安全：不实现静默绕过签名/包名校验；仅安装经过基本校验的 `.apk/.apk.1/.apk.1.1`；HTTP 需 token + 回环；文件关联 Activity 导出的输入仍会过校验与安装锁。
+
+## 2026-12-22 rc.4：权限与安装自检 / 缓存优先
+- 主页「权限与安装自检」LED 卡片 + 修复（见 `docs/reference/INSTALL.md` §7）。
+- `InstallEngine` 先复制 App 私有缓存（`cache/install/install_<id>.apk`）；`/sdcard/.c/install_<id>.apk` 仅作特权 pm/shellinstall 可选暂存；暂存/存储权限失败自动回退系统安装器（内部缓存），不再裸抛 EACCES。
+- 新接口 `GET /api/install?op=preflight`；`op=status` 附 `selfCheck`；错误码提示 `PERMISSION_STORAGE_READ` / `PERMISSION_INSTALL_UNKNOWN`。
+- 更新中心未授权存储时运行时申请，授权后自动继续。

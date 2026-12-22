@@ -16,6 +16,7 @@ import android.util.Log;
 import android.widget.Toast;
 
 import com.c11.cartool.Sh;
+import com.c11.cartool.SelfCheck;
 import com.c11.cartool.update.UpdateManager;
 
 import org.json.JSONArray;
@@ -149,6 +150,10 @@ public final class InstallEngine {
 
     /** 查询当前/最近一次安装任务（供 /api/install?op=status）。 */
     public static JSONObject statusJson() {
+        return statusJson(null);
+    }
+
+    public static JSONObject statusJson(Context ctx) {
         JSONObject o = new JSONObject();
         try {
             o.put("success", true);
@@ -161,6 +166,7 @@ public final class InstallEngine {
             o.put("foregroundServiceNotificationId", 1001);
             o.put("installNotificationId", NOTIFY_ID);
             o.put("accepts", "path=/sdcard/.../x.apk|.apk.1|.apk.1.1 or content:// URI");
+            if (ctx != null) o.put("selfCheck", SelfCheck.checkAll(ctx));
         } catch (Throwable ignored) { }
         return o;
     }
@@ -273,6 +279,7 @@ public final class InstallEngine {
         job.phase = "prepare";
         job.message = "准备安装";
         File tmpApk = null;
+        File stageApk = null;
         startHeartbeat(ctx, job);
         notifyProgress(ctx, "准备安装：" + shortSrc(source) + " · mode=" + mode);
         toast(ctx, "C11 安装开始：" + shortSrc(source) + "（mode=" + mode + "）");
@@ -320,37 +327,54 @@ public final class InstallEngine {
                 return finishResult(ctx, job, r, t0, progress);
             }
 
+            // [2026-12-22 rc.4] 外部暂存只是特权 pm/shellinstall 的可选前提：
+            // 先探针/静默自修；失败也不抛裸 EACCES，直接降级系统安装器（从私有缓存提交）。
+            progress(progress, "stage", 10, "检查 /sdcard/.c 写入权限…");
+            boolean storageOk = SelfCheck.ensureStorageQuiet(ctx);
+            if (storageOk) {
+                stageApk = stageToExternal(ctx, tmpApk, job);
+            }
+            if (stageApk == null) {
+                addAttempt(job, r, "stage", "/sdcard/.c/install_" + job.id + ".apk",
+                        storageOk ? "external staging failed (I/O)" : "PERMISSION_STORAGE: /sdcard/.c 不可写（存储权限未授予，请到主页点修复）", false);
+                job.message = "外部暂存不可用，将回退内部缓存 + 系统安装器";
+            }
+
             // 统一尝试链
             boolean needPlainPm = "upgrade".equals(m) || "pm".equals(m) || "adb".equals(m);
             boolean needShell = !("pm".equals(m) || "adb".equals(m));
             boolean allowSystemFallback = "upgrade".equals(m) || "first".equals(m);
 
-            // 1) pm install -r --install-reason 64（shell 模式跳过；system 已提前返回）
-            if (!"shell".equals(m)) {
-                if (attemptPm(ctx, job, r, pm, tmpApk, pkg, newCode, beforeCode, true, progress))
+            File privApk = stageApk;
+            if (privApk != null) {
+                // 1) pm install -r --install-reason 64（shell 模式跳过；system 已提前返回）
+                if (!"shell".equals(m)) {
+                    if (attemptPm(ctx, job, r, pm, privApk, pkg, newCode, beforeCode, true, progress))
                     return finishSuccess(ctx, job, r, t0, "pm(--install-reason 64)", progress);
-                // 2) pm install -r（已安装覆盖升级 / 普通 Android；首次在 Leapcar 会 -116）
-                if (needPlainPm && attemptPm(ctx, job, r, pm, tmpApk, pkg, newCode, beforeCode, false, progress))
-                    return finishSuccess(ctx, job, r, t0, "pm(-r)", progress);
-            }
-
-            // 3) shellinstall.dex 会话安装（installReason=0x40；先特权后本地 app_process 回退）
-            if (needShell) {
-                // 3a 特权通道执行 shellinstall
-                if (attemptShellPrivileged(ctx, job, r, pm, tmpApk, pkg, newCode, beforeCode, progress))
-                    return finishSuccess(ctx, job, r, t0, "shellinstall.dex(特权)", progress);
-                // 3b app uid 本地 app_process 回退
-                if (attemptShellLocal(ctx, job, r, pm, tmpApk, pkg, newCode, beforeCode, progress))
-                    return finishSuccess(ctx, job, r, t0, "shellinstall.dex(本地)", progress);
+                    // 2) pm install -r（已安装覆盖升级 / 普通 Android；首次在 Leapcar 会 -116）
+                    if (needPlainPm && attemptPm(ctx, job, r, pm, privApk, pkg, newCode, beforeCode, false, progress))
+                        return finishSuccess(ctx, job, r, t0, "pm(-r)", progress);
+                }
+                // 3) shellinstall.dex 会话安装（installReason=0x40；先特权后本地 app_process 回退）
+                if (needShell) {
+                    // 3a 特权通道执行 shellinstall
+                    if (attemptShellPrivileged(ctx, job, r, pm, privApk, pkg, newCode, beforeCode, progress))
+                        return finishSuccess(ctx, job, r, t0, "shellinstall.dex(特权)", progress);
+                    // 3b app uid 本地 app_process 回退
+                    if (attemptShellLocal(ctx, job, r, pm, privApk, pkg, newCode, beforeCode, progress))
+                        return finishSuccess(ctx, job, r, t0, "shellinstall.dex(本地)", progress);
+                }
             }
 
             // 4) 系统安装器确认兜底
             if (allowSystemFallback) {
-                progress(progress, "install", 95, "静默安装未成功，提交系统安装器确认…");
-                addAttempt(job, r, "system", "PackageInstaller", "fallback", true);
+                progress(progress, "install", 95, stageApk == null ? "外部暂存不可用，提交系统安装器确认…" : "静默安装未成功，提交系统安装器确认…");
+                addAttempt(job, r, "system", "PackageInstaller", stageApk == null ? "fallback after permission/staging issue" : "fallback", true);
                 systemPrompt(ctx, tmpApk, job);
                 r.ok = true; r.status = "SYSTEM_PROMPTED";
-                r.message = "静默安装未成功，已提交系统安装器（" + pkg + " v" + r.versionName + "），请确认";
+                r.message = (stageApk == null
+                        ? "存储权限/外部暂存不可用，已回退系统安装器（" + pkg + " v" + r.versionName + "）；请确认，并在主页修复存储权限"
+                        : "静默安装未成功，已提交系统安装器（" + pkg + " v" + r.versionName + "），请确认");
                 job.phase = "system_prompted"; job.message = r.message;
                 return finishResult(ctx, job, r, t0, progress);
             }
@@ -367,6 +391,7 @@ public final class InstallEngine {
             job.endMs = System.currentTimeMillis();
             clearProgressNotification(ctx);
             if (tmpApk != null) { try { if (tmpApk.getName().startsWith("install_")) tmpApk.delete(); } catch (Throwable ignored) { } }
+            if (stageApk != null) { try { if (stageApk.getName().startsWith("install_")) stageApk.delete(); } catch (Throwable ignored) { } }
         }
     }
 
@@ -433,13 +458,21 @@ public final class InstallEngine {
                 String low = path.toLowerCase(Locale.US);
                 boolean okExt = low.endsWith(".apk") || low.endsWith(".apk.1") || low.endsWith(".apk.1.1");
                 if (!okExt) throw new Exception("仅接受 .apk / .apk.1 / .apk.1.1 文件");
-                in = new FileInputStream(path);
+                try {
+                    in = new FileInputStream(path);
+                } catch (Throwable e) {
+                    if (!SelfCheck.storagePermissionGranted(ctx)) {
+                        throw new Exception("PERMISSION_STORAGE_READ: 无法读取 APK 来源（未授予存储权限）；请到底座主页点【修复存储权限】");
+                    }
+                    throw new Exception("无法读取 APK 来源：" + path + "（" + e.getMessage() + "）");
+                }
             }
-            File dir = new File(WORK_DIR);
-            if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建 " + WORK_DIR);
+            // [2026-12-22 rc.4] 始终先复制到 App 私有缓存（内部存储，不需要外部存储权限；供系统安装器直接提交）。
+            File dir = new File(ctx.getCacheDir(), "install");
+            if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建内部缓存安装目录");
             File out = new File(dir, "install_" + job.id + ".apk");
             job.phase = "copy";
-            job.message = "复制到 " + out.getAbsolutePath();
+            job.message = "复制到内部缓存 install_" + job.id + ".apk";
             FileOutputStream fos = new FileOutputStream(out);
             byte[] buf = new byte[64 * 1024];
             long total = 0;
@@ -459,6 +492,34 @@ public final class InstallEngine {
             return out;
         } finally {
             try { if (in != null) in.close(); } catch (Throwable ignored) { }
+        }
+    }
+
+    /**
+     * 可选外部暂存：供特权 pm / shellinstall 通过 /sdcard/.c 读取。
+     * 失败（未授予存储权限、目录不可写、I/O）返回 null，由调用方降级系统安装器，不抛 EACCES。
+     */
+    private static File stageToExternal(Context ctx, File cacheApk, Job job) {
+        FileInputStream in = null;
+        FileOutputStream out = null;
+        try {
+            File dir = new File(SelfCheck.WORK_DIR);
+            if (!dir.exists() && !dir.mkdirs()) return null;
+            File dst = new File(dir, "install_" + job.id + ".apk");
+            byte[] buf = new byte[64 * 1024];
+            in = new FileInputStream(cacheApk);
+            out = new FileOutputStream(dst);
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            out.flush();
+            try { out.getFD().sync(); } catch (Throwable ignored) { }
+            return dst.exists() && dst.length() > 0 ? dst : null;
+        } catch (Throwable t) {
+            Log.w(TAG, "stageToExternal failed: " + t);
+            return null;
+        } finally {
+            try { if (in != null) in.close(); } catch (Throwable ignored) { }
+            try { if (out != null) out.close(); } catch (Throwable ignored) { }
         }
     }
 
@@ -597,7 +658,16 @@ public final class InstallEngine {
     }
 
     private static void systemPrompt(Context ctx, File apk, Job job) throws Exception {
-        UpdateManager.commitInstall(ctx, apk);
+        try {
+            UpdateManager.commitInstall(ctx, apk);
+        } catch (Throwable t) {
+            String m = messageOf(t);
+            if (m.contains("Permission") || m.contains("permission") || m.contains("REQUEST_INSTALL_PACKAGES")
+                    || m.contains("not allowed") || m.contains("SecurityException")) {
+                throw new Exception("PERMISSION_INSTALL_UNKNOWN: 未允许安装未知应用（请到主页点【修复】允许未知来源后重试）；详情: " + m);
+            }
+            throw new Exception("系统安装器提交失败: " + m);
+        }
         job.phase = "system_prompted";
         job.message = "已提交系统安装器确认";
     }

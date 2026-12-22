@@ -47,7 +47,7 @@ public final class UpdateActivity extends Activity {
 
     // [2026-12-22] 推荐手机助手（CarAdb 车机助手 v4.5）Release 直连；二维码 assets/phone_assistant_qr.png 编码同一 URL。
     private static final String PHONE_ASSISTANT_URL =
-            "https://github.com/Mariobolo/C11CarTool/releases/download/car-adb-assistant-v4.5/car-adb-assistant.apk";
+            "https://github.com/Mariobolo/C11CarTool/releases/download/car-adb-assistant-v4.6/car-adb-assistant.apk";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private LinearLayout listBox;
@@ -56,6 +56,9 @@ public final class UpdateActivity extends Activity {
     private Button checkBtn;
     private volatile boolean busy = false;
     private boolean firstAutoCheck = true;
+    private static final int REQ_STORAGE_INSTALL = 7002;
+    private JSONObject pendingInstallMo;
+    private Button pendingInstallBtn;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -346,6 +349,22 @@ public final class UpdateActivity extends Activity {
     }
 
     private void onInstallClicked(final JSONObject mo, final Button btn) {
+        // [2026-12-22 rc.4] 首次安装未授予存储权限时：运行时申请；授权后自动继续下载安装。
+        if (!com.c11.cartool.SelfCheck.storagePermissionGranted(this)
+                || !com.c11.cartool.SelfCheck.probeStorage()) {
+            pendingInstallMo = mo;
+            pendingInstallBtn = btn;
+            Toast.makeText(this, "需要存储权限写 /sdcard/.c；请在系统弹窗点允许，授权后自动继续", Toast.LENGTH_LONG).show();
+            requestPermissions(new String[]{
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }, REQ_STORAGE_INSTALL);
+            return;
+        }
+        startDownloadInstall(mo, btn);
+    }
+
+    private void startDownloadInstall(final JSONObject mo, final Button btn) {
         btn.setEnabled(false);
         btn.setTextColor(AMBER);
         btn.setText("准备下载…");
@@ -400,6 +419,24 @@ public final class UpdateActivity extends Activity {
         if ("LOCAL_NEWER".equals(s)) return "本地版本较新";
         if ("NO_RELEASE".equals(s)) return "暂无发布";
         return s == null ? "?" : s;
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_STORAGE_INSTALL) return;
+        boolean ok = com.c11.cartool.SelfCheck.storagePermissionGranted(this)
+                && com.c11.cartool.SelfCheck.probeStorage();
+        JSONObject mo = pendingInstallMo;
+        Button btn = pendingInstallBtn;
+        pendingInstallMo = null;
+        pendingInstallBtn = null;
+        if (ok && mo != null && btn != null) {
+            Toast.makeText(this, "存储权限已授予，继续安装…", Toast.LENGTH_SHORT).show();
+            startDownloadInstall(mo, btn);
+        } else {
+            Toast.makeText(this, "未授予存储权限：将尝试系统安装器兜底（需要允许未知来源）；请到底座主页修复权限", Toast.LENGTH_LONG).show();
+            if (mo != null && btn != null) startDownloadInstall(mo, btn);
+        }
     }
 
     private static int statusColor(String s) {

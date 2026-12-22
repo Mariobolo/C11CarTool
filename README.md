@@ -232,3 +232,7 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - GitHub：<https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.3> ｜ Gitee：<https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.3>
 - 说明：[docs/releases/C11Privilege-v0.9.0-rc.3.md](docs/releases/C11Privilege-v0.9.0-rc.3.md)、[docs/reference/BOOT_ADB.md](docs/reference/BOOT_ADB.md)、[docs/reference/SIGNALS_AND_CAR_CONTROL_USAGE.md](docs/reference/SIGNALS_AND_CAR_CONTROL_USAGE.md)
 - 1004/1005 native=1 延迟 ≈ pump 15–25s（触发 <1s）；本版在 c11d 不可用时自动后台拉起 c11d；BootAdb 老版/exp.8 差异与 G1 冷启动待复测已记录。
+### 2026-12-22 17:45 发布：底座 v0.9.0-rc.4（权限自检+修复/缓存优先安装）+ CarAdb 助手 v4.6（内置 rc.4）
+- C11Privilege v0.9.0-rc.4（v11）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.4> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.4> — [说明](docs/releases/C11Privilege-v0.9.0-rc.4.md)
+- CarAdb 助手 v4.6（v9）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v4.6> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v4.6> — [说明](docs/releases/CarAdbAssistant-v4.6.md)
+- 修复新装 `/sdcard/.c/install_5.apk (Permission denied)`：主页权限 LED + 一键修复（运行时存储授权/探针/特权自修）；安装缓存优先+系统兜底；助手内置最新底座并修 share FileUri bug/非root安装/安装回退。

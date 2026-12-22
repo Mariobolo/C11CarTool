@@ -154,3 +154,8 @@ link.start();
 - `handleSomeIp` native 分支在 c11d 不可用时后台触发 `C11dBootstrap.requestAsync`：首次仍 pump(~15s)，后续自动 c11d 加速；普通发布 UDP 不经过 pump。
 - 文档补充：`docs/reference/SIGNALS_AND_CAR_CONTROL_USAGE.md` §3.1 延迟说明、`docs/reference/BOOT_ADB.md` 老版本/exp.8/当前版本差异与 G1 未复测说明。
 - APK 2,685,852 B / SHA-256 `f476e520d9bd921cf93161f9083961cdd85e2964fbd5bb2a09bf20cf41b96e1a`；release 说明 `docs/releases/C11Privilege-v0.9.0-rc.3.md`。
+## 2026-12-22 17:45 权限自检 + 缓存优先安装（0.9.0-rc.4 / v11）+ 助手 v4.6
+- 新增 `SelfCheck`：主页「权限与安装自检 · 逐步指示灯」（存储权限+/sdcard/.c 真实探针、前台/防杀通知、安装进度通知、未知来源、c11d 特权通道、WRITE_SECURE_SETTINGS），支持单项修复/一键修复（系统运行时申请 + c11d 特权自修）。
+- `InstallEngine`：来源先复制私有缓存 → 可选外部暂存 `/sdcard/.c`（失败不抛 EACCES，自动降级系统安装器）；读取权限错误/未知来源错误给出中文可读原因；`/api/install?op=preflight` 返回自检快照，`op=status` 附 selfCheck；`UpdateActivity` 未授权存储先申请，授权后自动继续安装。
+- 更新页推荐卡片/二维码改指助手 v4.6；CarAdb 助手 v4.6 已内置本底座 rc.4（核对哈希一致）。
+- APK **2,707,164 B / SHA-256 `e0aaea7c025fbeb7e27d3be2aa5239a4322b531742fa82018e74d8125a3eb60d`**；说明 `docs/releases/C11Privilege-v0.9.0-rc.4.md`。**未实车验证**（车锁/哨兵 ON）。

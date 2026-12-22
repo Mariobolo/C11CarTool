@@ -1,10 +1,17 @@
 package com.c11.cartool;
 
 import android.app.Activity;
+import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -39,6 +46,10 @@ public final class MainActivity extends Activity {
 
     private TextView statusView;
     private TextView tokenView;
+    private LinearLayout checkBox;
+    private TextView checkSummary;
+    private static final int REQ_STORAGE = 7001;
+    private boolean repairing = false;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -54,6 +65,7 @@ public final class MainActivity extends Activity {
         // ── 标题 ──
         title(root, "C11 Privilege", 32, FG, true);
         sub(root, "权限底座 · v" + AppInfo.runtimeVersion(this) + "（实验版）· 端口 8092", 14, DIM);
+        root.addView(buildSelfCheckCard());
 
         // ── 状态 ──
         statusView = new TextView(this);
@@ -115,6 +127,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        try { Sh.setContext(getApplicationContext()); } catch (Throwable ignored) { }
+        refreshSelfCheck();
         if (statusView != null) {
             /*
              * ★ 查服务状态只用 Sh.runDirect（本地 shell，毫秒级），绝不能用 Sh.run()：
@@ -156,6 +170,248 @@ public final class MainActivity extends Activity {
                 tokenView.setText("token 读取失败: " + t);
             }
         }
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    // 权限与安装自检（主页逐步指示灯 + 修复）
+    // ══════════════════════════════════════════════════════════════
+
+    private GradientDrawable selfRound(int fill, int radius, int stroke) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(radius);
+        if (stroke != 0) d.setStroke(1, stroke);
+        return d;
+    }
+
+    private Button selfBtn(String text, int color) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(13);
+        b.setTextColor(color);
+        b.setBackground(selfRound(0xFF1E293B, 8, 0xFF334155));
+        b.setPadding(18, 4, 18, 4);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = 10;
+        lp.bottomMargin = 4;
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private LinearLayout buildSelfCheckCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(18, 16, 18, 12);
+        card.setBackground(selfRound(0xFF161E31, 14, 0xFF2A3650));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = 20;
+        card.setLayoutParams(clp);
+
+        TextView t = new TextView(this);
+        t.setText("权限与安装自检 · 逐步指示灯");
+        t.setTextColor(FG);
+        t.setTextSize(20);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        card.addView(t);
+        TextView s = new TextView(this);
+        s.setText("● 绿=正常   ● 黄=降级可用/建议修复   ● 红=阻塞（如新装未授予存储）  · 修完点更新/安装前先看这里");
+        s.setTextColor(DIM);
+        s.setTextSize(12);
+        s.setPadding(0, 6, 0, 10);
+        card.addView(s);
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        Button recheck = selfBtn("重新自检", BLUE);
+        recheck.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { refreshSelfCheck(); }
+        });
+        Button repairAll = selfBtn("一键修复", GREEN);
+        repairAll.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onRepairAll(); }
+        });
+        btns.addView(recheck);
+        btns.addView(repairAll);
+        card.addView(btns);
+
+        checkSummary = new TextView(this);
+        checkSummary.setTextColor(DIM);
+        checkSummary.setTextSize(12);
+        checkSummary.setPadding(0, 4, 0, 8);
+        checkSummary.setText("自检中…");
+        card.addView(checkSummary);
+
+        checkBox = new LinearLayout(this);
+        checkBox.setOrientation(LinearLayout.VERTICAL);
+        card.addView(checkBox);
+        return card;
+    }
+
+    private void refreshSelfCheck() {
+        if (checkBox == null) return;
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final JSONObject res = SelfCheck.checkAll(app);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() { renderSelfCheck(res); }
+                });
+            }
+        }, "selfcheck").start();
+    }
+
+    private int selfStateColor(String state) {
+        if (SelfCheck.STATE_OK.equals(state)) return 0xFF34D399;
+        if (SelfCheck.STATE_BAD.equals(state)) return 0xFFF87171;
+        return 0xFFFBBF24;
+    }
+
+    private void renderSelfCheck(JSONObject res) {
+        if (checkBox == null || res == null) return;
+        try {
+            checkBox.removeAllViews();
+            JSONArray arr = res.optJSONArray("checks");
+            if (arr == null) {
+                checkSummary.setText("自检失败：" + res.optString("error", "unknown"));
+                return;
+            }
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject it = arr.optJSONObject(i);
+                if (it == null) continue;
+                final String state = it.optString("state", SelfCheck.STATE_WARN);
+                final String action = it.optString("fixAction", "");
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(0, 7, 0, 7);
+
+                TextView led = new TextView(this);
+                led.setText("●");
+                led.setTextSize(22);
+                led.setTextColor(selfStateColor(state));
+                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(34,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                row.addView(led, llp);
+
+                LinearLayout col = new LinearLayout(this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                TextView label = new TextView(this);
+                label.setText(it.optString("label", it.optString("id", "?")));
+                label.setTextColor(FG);
+                label.setTextSize(14);
+                label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                col.addView(label);
+                TextView detail = new TextView(this);
+                detail.setText(it.optString("detail", ""));
+                detail.setTextColor(DIM);
+                detail.setTextSize(12);
+                detail.setPadding(0, 2, 0, 0);
+                col.addView(detail);
+                row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                if (it.optBoolean("fixable", false) && !SelfCheck.STATE_OK.equals(state)) {
+                    Button fix = selfBtn("修复", 0xFFFBBF24);
+                    fix.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) { onFixItem(action); }
+                    });
+                    LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    flp.leftMargin = 8;
+                    row.addView(fix, flp);
+                }
+                checkBox.addView(row);
+            }
+            boolean ready = res.optBoolean("installReady", false);
+            checkSummary.setTextColor(ready ? 0xFF34D399 : 0xFFFBBF24);
+            checkSummary.setText((ready ? "安装就绪 ✓  " : "建议先修复 ⚠  ") + res.optString("summary", ""));
+        } catch (Throwable t) {
+            checkSummary.setText("渲染自检失败：" + t);
+        }
+    }
+
+    private void onFixItem(String action) {
+        if ("storage".equals(action)) {
+            if (SelfCheck.storagePermissionGranted(this) && SelfCheck.probeStorage()) {
+                runPrivilegedRepair(false);
+            } else {
+                requestStorageAndContinue();
+            }
+        } else if ("notification".equals(action) || "install_notify".equals(action)) {
+            SelfCheck.openAppNotificationSettings(this);
+        } else if ("unknown".equals(action)) {
+            runPrivilegedRepair(true);
+        } else if ("privileged".equals(action)) {
+            C11dBootstrap.requestAsync(getApplicationContext());
+            android.widget.Toast.makeText(this, "已触发 c11d 预热（后台），稍后自动重新自检", android.widget.Toast.LENGTH_LONG).show();
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+                @Override public void run() { refreshSelfCheck(); }
+            }, 2500);
+        } else if ("secure".equals(action)) {
+            runPrivilegedRepair(false);
+        }
+    }
+
+    private void onRepairAll() {
+        if (!SelfCheck.storagePermissionGranted(this) || !SelfCheck.probeStorage()) {
+            requestStorageAndContinue();
+            return;
+        }
+        runPrivilegedRepair(true);
+    }
+
+    private void requestStorageAndContinue() {
+        android.widget.Toast.makeText(this, "需要存储权限才能写 /sdcard/.c；请在系统弹窗点允许", android.widget.Toast.LENGTH_LONG).show();
+        requestPermissions(new String[]{
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+        }, REQ_STORAGE);
+    }
+
+    private void runPrivilegedRepair(final boolean fallbackUnknownSettings) {
+        if (repairing) return;
+        repairing = true;
+        final Context app = getApplicationContext();
+        android.widget.Toast.makeText(this, "正在尝试特权自修（c11d）…", android.widget.Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                if (!SelfCheck.c11dAvailable()) {
+                    try { C11dBootstrap.requestAsync(app); } catch (Throwable ignored) { }
+                }
+                final JSONObject r = SelfCheck.repairPrivileged(app);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        repairing = false;
+                        boolean ok = r.optBoolean("success", false);
+                        android.widget.Toast.makeText(MainActivity.this,
+                                ok ? "特权自修完成；存储=" + (r.optBoolean("storageOk", false) ? "OK" : "失败")
+                                        + " 未知来源=" + (r.optBoolean("unknownSourcesOk", false) ? "OK" : "未允许")
+                                        + (r.optBoolean("secureSettingsOk", false) ? " 车控写=OK" : "")
+                                        : "自修未完成：" + r.optString("error", r.optString("error", "c11d 未就绪")),
+                                android.widget.Toast.LENGTH_LONG).show();
+                        if (fallbackUnknownSettings && !SelfCheck.unknownSourcesAllowed(MainActivity.this)) {
+                            SelfCheck.openUnknownSourcesSettings(MainActivity.this);
+                        }
+                        refreshSelfCheck();
+                    }
+                });
+            }
+        }, "selfrepair").start();
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_STORAGE) return;
+        boolean ok = SelfCheck.storagePermissionGranted(this) && SelfCheck.probeStorage();
+        android.widget.Toast.makeText(this,
+                ok ? "存储权限已授予，继续自检修复…" : "存储权限未授予：更新/安装将失败或回退到内部缓存+系统安装器；请再次点修复并允许",
+                android.widget.Toast.LENGTH_LONG).show();
+        refreshSelfCheck();
+        if (ok) runPrivilegedRepair(false);
     }
 
     /** 从共享能力清单 JSON 渲染整页内容（只读展示，不发起任何网络请求）。 */

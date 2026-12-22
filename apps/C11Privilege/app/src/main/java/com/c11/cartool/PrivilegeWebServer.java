@@ -1139,13 +1139,16 @@ public final class PrivilegeWebServer {
             String op = param(path, "op");
             if (op == null || op.isEmpty()) op = "start";
             if ("status".equalsIgnoreCase(op)) {
-                return com.c11.cartool.install.InstallEngine.statusJson().toString();
+                return com.c11.cartool.install.InstallEngine.statusJson(appCtx).toString();
+            }
+            if ("preflight".equalsIgnoreCase(op)) {
+                return com.c11.cartool.SelfCheck.checkAll(appCtx).toString();
             }
             if ("modes".equalsIgnoreCase(op)) {
                 return "{\"success\":true,\"modes\":" + com.c11.cartool.install.InstallEngine.modesJson() + "}";
             }
             if (!"start".equalsIgnoreCase(op) && !"install".equalsIgnoreCase(op)) {
-                return linkError(400, "op must be status|start|modes");
+                return linkError(400, "op must be status|preflight|start|modes");
             }
             String src = paramDecoded(path, "path");
             if (src == null || src.isEmpty()) src = paramDecoded(path, "uri");
