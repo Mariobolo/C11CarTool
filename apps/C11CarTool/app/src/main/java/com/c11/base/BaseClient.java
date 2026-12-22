@@ -113,6 +113,21 @@ public final class BaseClient {
         return get("/api/vehicle?get=" + enc(method), T_INFO);
     }
 
+    /** 车辆自描述（只读，get 9 项说明与当前值）。 */
+    public static String vehicleInfo() {
+        return get("/api/vehicle", T_INFO);
+    }
+
+    /** 固定车控目录（只读，6 条受控原语定义）。 */
+    public static String carCatalog() {
+        return get("/api/car/catalog", T_INFO);
+    }
+
+    /** 方向盘服务状态（只读，mode/keys 等）。 */
+    public static String wheelInfo() {
+        return get("/api/wheel", T_INFO);
+    }
+
     /** 写位置/地址。 */
     public static String vehicleSet(String key, String value) {
         return get("/api/vehicle?set=" + enc(key) + "&value=" + enc(value), T_INFO);

@@ -112,3 +112,7 @@ apps/C11CarTool/
 ### 2026-12-22 10:50 安装成功 + WebView 实测
 - `pm install --install-reason 64` 在 Android 9 报 Unknown option；正确用 `tools/c11_install_bypass/shellinstall.dex`（app_process ShellInstall，setInstallReason(0x40)）安装：`RESULT:OK`，com.c11.cartool v62/0.4.0-ref1 已装（pid 6415）。
 - MainActivity 点击“打开 H5 调试台”按钮 → DebugWebActivity WebView 成功加载 `http://127.0.0.1:8092/debug`；uiautomator 读到在线状态、底座 pid 5097、channels、token、API 调试控制台、/api/exec 卡片，H5 同源请求正常。
+## 2026-12-22 12:00 原生工作台扩展（0.4.1-ref2 / versionCode 63）
+- `BaseClient` 新增 `vehicleInfo()`（`/api/vehicle` 自描述）、`carCatalog()`（`/api/car/catalog` 固定车控目录）、`wheelInfo()`（`/api/wheel` 方向盘状态）。
+- `MainActivity.refreshAll()` 新增原生卡片“车辆能力 / 固定车控目录 / 方向盘状态（只读）”，随刷新一起调用三个只读接口并展示（截断保护）。
+- 新 APK **48,183 B / SHA-256 `07D701043DC145F9873D791E040689B50E57DBBF104A12352DE352EDFA6522B2`**（versionCode 63 / 0.4.1-ref2），已用 `shellinstall.dex(installReason=0x40)` 安装成功；实车日志确认 `/api/vehicle`、`/api/car/catalog`(10ms)、`/api/wheel` 均 OK，卡片标题/内容渲染。保留既有只读工作台、ActiveLink 监视、H5 `/debug` WebView 入口。

@@ -45,6 +45,7 @@ public final class MainActivity extends Activity {
     private TextView stateView;
     private TextView settingsView;
     private TextView aclView;
+    private TextView capView;
     private TextView eventsView;
     private Button refreshBtn;
     private Button startBtn;
@@ -170,17 +171,20 @@ public final class MainActivity extends Activity {
         stateView = new TextView(this);
         settingsView = new TextView(this);
         aclView = new TextView(this);
+        capView = new TextView(this);
         eventsView = new TextView(this);
         root.addView(card("底座连接 / token 状态", statusView));
         root.addView(card("动态状态：/api/state（快路径）与 /api/state?source=live 快照", stateView));
         root.addView(card("Settings.Global 22 项（只读）", settingsView));
         root.addView(card("ACL 调用方能力列表 / ActiveLink 事件源状态（只读）", aclView));
+        root.addView(card("车辆能力 / 固定车控目录 / 方向盘状态（只读：/api/vehicle + /api/car/catalog + /api/wheel）", capView));
         root.addView(card("ActiveLink 实时事件 / 遥测 / 反向调用监视（只读）", eventsView));
 
         statusView.setText("点击「刷新全部」开始。");
         stateView.setText("—");
         settingsView.setText("—");
         aclView.setText("—");
+        capView.setText("—");
         eventsView.setText("尚未开始监视。\n注册 ActiveLink 会在底座后台自动启动 leap_link（首次约 20s）；完备数据依赖车辆 ECU 唤醒状态。\n仅展示信号，不发送任何车辆控制。");
         return scroll;
     }
@@ -228,6 +232,7 @@ public final class MainActivity extends Activity {
                         setView(stateView, "—");
                         setView(settingsView, "—");
                         setView(aclView, "—");
+                        setView(capView, "—");
                         return;
                     }
                     String token = BaseClient.currentToken();
@@ -261,6 +266,16 @@ public final class MainActivity extends Activity {
                     sa.append("ACL 列表 /api/acl/list（仅观察，默认全部允许）:\n").append(limit(acl, 2600))
                             .append("\n\nActiveLink 事件源 /api/link/feed?op=status:\n").append(limit(feed, 1200));
                     setView(aclView, sa.toString());
+
+                    // [2026-12-22] 原生演示：车辆能力只读查询（vehicle 自描述 / car catalog / wheel 状态）
+                    String veh = BaseClient.vehicleInfo();
+                    String cat = BaseClient.carCatalog();
+                    String wh = BaseClient.wheelInfo();
+                    StringBuilder sc = new StringBuilder();
+                    sc.append("/api/vehicle（自描述 + 当前 get 值）:\n").append(limit(veh, 2200))
+                            .append("\n\n/api/car/catalog（固定 6 条受控车控原语）:\n").append(limit(cat, 2200))
+                            .append("\n\n/api/wheel（方向盘服务状态）:\n").append(limit(wh, 1200));
+                    setView(capView, sc.toString());
                 } catch (Throwable t) {
                     setView(statusView, "刷新异常: " + t);
                 } finally {
