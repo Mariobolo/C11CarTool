@@ -2,6 +2,8 @@ package com.c11.cartool.update;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -14,6 +16,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -41,6 +44,10 @@ public final class UpdateActivity extends Activity {
     private static final int GREEN = 0xFF22C55E;
     private static final int AMBER = 0xFFEAB308;
     private static final int RED = 0xFFEF4444;
+
+    // [2026-12-22] 推荐手机助手（CarAdb 车机助手 v4.5）Release 直连；二维码 assets/phone_assistant_qr.png 编码同一 URL。
+    private static final String PHONE_ASSISTANT_URL =
+            "https://github.com/Mariobolo/C11CarTool/releases/download/car-adb-assistant-v4.5/car-adb-assistant.apk";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private LinearLayout listBox;
@@ -71,6 +78,9 @@ public final class UpdateActivity extends Activity {
         int pad = dp(22);
         root.setPadding(pad, pad, pad, pad);
         sv.addView(root);
+
+        // [2026-12-22] 更新页左上角：推荐安装手机助手 + 二维码（扫码/点按钮直达 Release 下载）
+        root.addView(buildPhoneAssistantPromo());
 
         TextView title = new TextView(this);
         title.setText("更新中心");
@@ -128,6 +138,64 @@ public final class UpdateActivity extends Activity {
         root.addView(tip);
 
         setContentView(sv);
+    }
+
+    /** 顶部推荐安装卡片：左上二维码 + 右侧说明/下载按钮（均打开 Release 直连）。 */
+    private View buildPhoneAssistantPromo() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setBackgroundColor(CARD);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = dp(12);
+        card.setLayoutParams(clp);
+
+        ImageView qr = new ImageView(this);
+        try {
+            Bitmap bm = BitmapFactory.decodeStream(getAssets().open("phone_assistant_qr.png"));
+            if (bm != null) qr.setImageBitmap(bm);
+        } catch (Throwable ignored) { }
+        qr.setAdjustViewBounds(true);
+        qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(dp(104), dp(104));
+        qlp.rightMargin = dp(12);
+        qr.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openPhoneAssistant(); }
+        });
+        card.addView(qr, qlp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = new TextView(this);
+        t.setText("推荐安装：CarAdb 车机助手 v4.5（手机端）");
+        t.setTextColor(FG);
+        t.setTextSize(16);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(t);
+        TextView d = new TextView(this);
+        d.setText("车友手机助手：一键安装应用/白名单/Dock 快捷功能；内置底座 APK 与双模式安装。\n扫码或点下方按钮下载 APK（GitHub Release 直连）。");
+        d.setTextColor(DIM);
+        d.setTextSize(12);
+        d.setPadding(0, dp(3), 0, dp(6));
+        col.addView(d);
+        Button dl = mkBtn("下载手机助手 APK（扫码同链接）", BLUE);
+        dl.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openPhoneAssistant(); }
+        });
+        col.addView(dl, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return card;
+    }
+
+    private void openPhoneAssistant() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PHONE_ASSISTANT_URL)));
+        } catch (Throwable t) {
+            Toast.makeText(this, "无法打开下载链接，请手动访问：" + PHONE_ASSISTANT_URL, Toast.LENGTH_LONG).show();
+        }
     }
 
     // ── 检查 ──

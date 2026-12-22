@@ -190,3 +190,11 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - 本项目为第三方技术研究与个人车机测试工具，与车辆厂商无隶属关系；**车控指令可能因车型、年款、固件版本不同而存在差异**，使用风险由使用者自行承担。
 - 所有车辆相关测试请在驻车/台架/有人在场条件下进行；行车中请勿调试或依赖本工具替代原车仪表、告警与安全系统。
 - 第三方车友分享的修改版地图、仪表工具等仅私下研究，不随本项目发布或分发。
+
+---
+
+## 手机助手（CarAdb 车机助手）
+
+- 手机端配套成品 **CarAdb 车机助手 v4.5** 已发布到 GitHub Release：`car-adb-assistant-v4.5`（21,670,447 B，SHA-256 `68C109381C9012D607D2BDD0031CBC7A37D4BB6005C5236F3FA83F5BBAD32296`）
+- 下载/二维码/说明：[docs/PHONE_ASSISTANT.md](docs/PHONE_ASSISTANT.md)
+- 底座 App “更新中心”左上角已内置推荐卡片 + 二维码（与上述 Release 直连一致）。
