@@ -9,7 +9,7 @@
 | 资产 | 大小 | SHA-256 |
 |---|---:|---|
 | `C11Privilege-v0.9.0-rc.1.apk` | 2,646,581 B | `2bfad1988ec9c21b30d1b78728175aa6afa3bab9aa5982b47cbdf161fcc4ad84` |
-| `SHA256SUMS.txt`（本 Release 附 `SHA256SUMS-C11Privilege.txt`） | 95 B | `fdf1215176d92af9412ffe045fad615b751ea673001e9161fc33c7aadc91020e` |
+| `SHA256SUMS.txt` | 95 B | `fdf1215176d92af9412ffe045fad615b751ea673001e9161fc33c7aadc91020e` |
 
 - 包名 `com.c11.privilege`；versionName `0.9.0-rc.1`；**versionCode 8**（旧版 0.1.6 为 v7）。
 - 更新中心识别：tag `c11privilege-v0.9.0-rc.1`，资产前缀 `C11Privilege-`；GitHub 提供 SHA-256 digest，另附 `SHA256SUMS.txt`。

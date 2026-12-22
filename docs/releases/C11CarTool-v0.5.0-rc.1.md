@@ -9,7 +9,7 @@
 | 资产 | 大小 | SHA-256 |
 |---|---:|---|
 | `C11CarTool-v0.5.0-rc.1.apk` | 48,183 B | `b6712e21c800f63fd7bfb6f25c5e0dd450f9c4d011bebff220cf3bfeb108c3e8` |
-| `SHA256SUMS.txt`（本 Release 附 `SHA256SUMS-C11CarTool.txt`） | 93 B | `19bd234c6f673e44ce462d97ecad8c81e1c0eeb54b417db688103afeb0a600eb` |
+| `SHA256SUMS.txt` | 93 B | `19bd234c6f673e44ce462d97ecad8c81e1c0eeb54b417db688103afeb0a600eb` |
 
 - 包名 `com.c11.cartool`；versionName `0.5.0-rc.1`；**versionCode 64**（上一实测版 0.4.1-ref2 为 v63）。
 - 权限：仅 `INTERNET` + `ACCESS_NETWORK_STATE`；无危险/特权权限。
