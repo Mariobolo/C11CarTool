@@ -856,6 +856,11 @@ public final class PrivilegeWebServer {
     private String handleLogServer(String path) {
         String op = param(path, "op");
         if (op == null) op = "cycle";
+        // [2026-12-22] c11d 常驻服务依赖 leap_logcat 父进程存活；c11d 可用时禁止 close/open/cycle 以免误杀 c11d。
+        if (com.c11.cartool.C11dChannel.isAvailable()) {
+            return "{\"success\":false,\"code\":1630,\"error\":\"c11d 常驻服务正在运行，已阻止 logserver " + esc(op)
+                    + " 以保护 c11d；待 c11d 停止或重启后再使用 pump\"}";
+        }
         StringBuilder sb = new StringBuilder("{\"success\":true,\"op\":\"").append(esc(op)).append("\"");
         boolean txOk = true;
         String verifiedWhy = "";
@@ -1218,6 +1223,10 @@ public final class PrivilegeWebServer {
                 return BootAdbRuntime.statusJson(appCtx);
             }
             if ("run".equalsIgnoreCase(op)) {
+                // [2026-12-22] c11d 运行时 BootAdb 的 pump 路径会 kill c11d；直接拒绝，待重启/停止 c11d 后再用。
+                if (com.c11.cartool.C11dChannel.isAvailable()) {
+                    return linkError(1631, "c11d 常驻服务正在运行，已阻止 BootAdb run（会杀 c11d）；待 c11d 停止或重启后再用");
+                }
                 boolean force = "1".equals(param(req.path, "force"));
                 BootAdbManager.Result r = BootAdbRuntime.runBlocking(appCtx, force);
                 return r.toJson();

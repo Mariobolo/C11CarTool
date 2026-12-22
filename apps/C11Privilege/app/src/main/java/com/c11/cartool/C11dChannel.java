@@ -44,6 +44,11 @@ public final class C11dChannel implements ExecChannel {
         cachedAvail = false;
     }
 
+    /** 静态探活入口（供 logserver/BootAdb 互斥保护使用）。 */
+    public static boolean isAvailable() {
+        return new C11dChannel().available();
+    }
+
     private static String readToken() {
         try {
             String t = Sh.readTextFile(TOKEN_FILE);
@@ -83,6 +88,8 @@ public final class C11dChannel implements ExecChannel {
     }
 
     private static Sh.Result channelFail(int exit, String err, long start, String reason) {
+        // 通道失败后立刻失效探活缓存，允许 Sh.run 回退 pump（并避免 logserver 互斥保护误拦 pump 恢复）。
+        invalidateAvailabilityCache();
         return new Sh.Result(exit, "", err, System.currentTimeMillis() - start, false, NAME,
                 true, true, reason);
     }

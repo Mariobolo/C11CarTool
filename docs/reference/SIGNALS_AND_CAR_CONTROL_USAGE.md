@@ -182,3 +182,6 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
 - c11d 原型已部署/运行（pid7415 `u:r:leapmotor:s0 root`），`leap_logcat` pid7365 仍 running；底座 `/api/info` channels=`c11d:True,pump:True,...`。
 - 协议测试 10/10：错 token 拒绝、ping、status、exec id（`uid=0 context=u:r:leapmotor:s0`）、echo、exit7、timeout→124（实测1169ms）、maxOutput=256 截断、并行2×sleep1 1.37s；`/api/exec` 自动走 c11d：id/echo 约 0.45s（channel=c11d），exit7 0.48s。详见设计草案 §8。
 - 部署关键：pump 读不到 `/data/local/tmp`，须放 `/sdcard/.c/` 再 pump cp 到 `/dev/c11d`；token 文件 `/sdcard/.c/c11d.token`。未验证/注意：`/api/logserver` close/open/BootAdb 尚未做 c11d 互斥保护，可能杀 c11d；本原型当前保留运行，重启后需重新部署（底座会自动回退 pump）。
+### 2026-12-22 11:10 c11d 互斥保护实装并实车验证
+- c11d 可用时：`/api/logserver` 的 close/open/cycle 返回 code 1630 被阻止；`/api/boot-adb?op=run` 返回 code 1631 被阻止；`status/enable/disable` 不受影响；防止 pump/logserver 重启杀 c11d。`C11dChannel` 通道失败时会失效探活缓存，允许回退 pump。
+- 新底座 APK 2,628,649 B / `9CE0CDA1226B37FDF3ECC59025F6CDB82FBE3F52DA9F28BB50A06B52C851CE02` 已装车（pid 8005）；升级后 c11d 仍存活（pid 7415 `u:r:leapmotor:s0 root`，leap_logcat pid7365 running）；`/api/exec id` 仍返回 channel=c11d。
