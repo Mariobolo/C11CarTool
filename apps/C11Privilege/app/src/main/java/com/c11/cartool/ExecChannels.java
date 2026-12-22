@@ -493,10 +493,11 @@ public final class ExecChannels {
     // ══════════════════════════════════════════════════════════════
 
     private static final ExecChannel[] ORDER = {
-            new PumpChannel(),      // 0 ★ 命令泵（leapmotor uid=0，已打通）
-            new BridgeChannel(),    // 1
-            new AdbChannel(),       // 2
-            new LocalChannel()      // 3 兜底
+            new C11dChannel(),      // 0 ★ 常驻特权执行服务（优先；未拉起时自动回退）
+            new PumpChannel(),      // 1 ★ 命令泵（leapmotor uid=0，首次拉起/兜底）
+            new BridgeChannel(),    // 2
+            new AdbChannel(),       // 3
+            new LocalChannel()      // 4 兜底
     };
 
     /** 获取按优先级排列的通道列表 */

@@ -153,3 +153,10 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
   - 实车确认不存在的物理键：独立音乐/独立解锁/自动泊车4116/后视镜4128/静音精简4129/息屏4130。详见 [方控按键标定_20261222.md](../../../00_知识库/补充资料/方控按键标定_20261222.md)（知识库文档，不在 git docs 内）。
 - **原始 `/api/someip` 参数解析修复**：`param()` 改为键必须位于 `?`/`&` 后，`s_event=` 不再被 `event=` 误匹配；自描述分支纳入 `daemon/s_svc/s_event`。巡航四键（前车距±/巡航速度±）在 60s SWB 29100–29113 原始采样中 `count=0`（当时未开巡航/未行驶），待后续安全行驶开启巡航时再测。
 - **通用写通道也已统一串行/防抖（2026-12-22）**：`/api/someip` 发布/native、`/api/state?light`、`/api/vehicle set/op`、`/api/leap-bridge` sync/tx、`/api/wheel` 动作与 `/api/car/control` 共用同一把公平串行锁；同签名成功后 250ms 内重复调用返回 `"debounced":true` 缓存；只读/自描述/采样不占写锁。实现：`PrivilegeWebServer.genericWrite()` + `CarControlManager.writeLock()`。
+---
+
+## 8. c11d 常驻执行通道接入（2026-12-22 P2 预接入，未部署验证）
+- 新增纯 Java 客户端 `C11dClient`（`ping/status/exec`，token、超时、输出截断/错误映射）与离线假 server 测试 `C11dClientTest`（9 项通过；离线 JVM 共 14 组）。
+- 新增 `C11dChannel implements ExecChannel`：探活 `/sdcard/.c/c11d.token` + `ping 127.0.0.1:45110`（缓存 1.5s）；可用时优先毫秒级执行，不可用/通道异常（io/unauthorized/queue_full/缺 token）自动回退到 pump；命令本身 exit!=0 或超时不降级（避免重复执行）。
+- `ExecChannels.ORDER` 调整为：`c11d → pump → bridge → adb → local`；c11d 未拉起时 `available=false`，行为与原 pump 路径一致；`/api/info` 的 channels 将多出 `c11d:false`。
+- c11d 二进制/部署/首次拉起/P1 实车验证尚未完成（见知识库设计草案 §6）；本轮仅离线代码+假 server 协议测试。
