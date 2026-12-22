@@ -171,3 +171,6 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
 - C11CarTool 新增“**打开 H5 调试台（WebView · 底座 /debug）**”按钮 → `DebugWebActivity` 加载 `http://127.0.0.1:8092/debug`；仍只有 INTERNET/ACCESS_NETWORK_STATE 权限，不含 root/DF/ADB/本地车控代码；测试脚本仍留在 PC/CI，不塞进 CarTool Java。
 - 注意：`/debug` 页面含调用 `/api/exec` 的输入框，属于调试入口；仅在可信本机环境使用，不要把 8092 暴露到外网；生产演示可隐藏/限制 exec 卡片。
 - 构建：C11Privilege APK 2,628,209 B / `B46E2FB20053F97A1F3E4DE5DEF65788E68770C4F648312BF8B9D2F2B053D13D`；C11CarTool APK 63,487 B / `721EED70B4DDB209DD246FE4CD9604DA84C7BC877DEBE71636D6AF8ADDBBB77F`（均未装车）。
+### 2026-12-22 实车验证记录
+- 底座新 APK 已远程装车：pid 5097，`/api/info` channels=`c11d:False, pump:True, bridge:False, adb:False, local:True`；`GET /debug` 返回 **HTTP 200 / Content-Type text/html / 7,586 字符**，含标题与“API 调试控制台”。
+- CarTool 新 APK（47,143 B / `29E232A1…`，含 DebugWebActivity/URL）在车机上安装失败：`Failure [-116: Instant app package has to be legal]`。已排查：Manifest/badging 正常、v2 签名有效、无旧包残留；改 applicationId（com.c11.cartool2）、补 v1+v2（apksigner）、纯 v1（jarsigner）、给 launcher 补 label、`pm install -r -t/-d/-g` 均仍 -116；车机无 cartool 配置/残留 → 判断为该车机 OEM PackageManager 对新包 sideload 的限制（base 可装是因为已有包升级）。需要车机侧允许安装未知来源/白名单或换安装方式；临时推送的 `/data/local/tmp/cartool_*.apk` 已清理。
