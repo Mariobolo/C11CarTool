@@ -217,3 +217,14 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - 底座 v0.9.0-rc.2（v9）：<https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.2> — 说明 [docs/releases/C11Privilege-v0.9.0-rc.2.md](docs/releases/C11Privilege-v0.9.0-rc.2.md)、[docs/reference/INSTALL.md](docs/reference/INSTALL.md)
 - CarTool v0.6.0-rc.3（v66）：<https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.6.0-rc.3> — 说明 [docs/releases/C11CarTool-v0.6.0-rc.3.md](docs/releases/C11CarTool-v0.6.0-rc.3.md)
 - 更新中心下载校验后自动走 `InstallEngine`；`/api/install`、`.apk/.apk.1/.apk.1.1` 文件关联、双模式（`pm --install-reason 64`→`shellinstall.dex`）与系统安装器兜底、3 秒 Toast/进度通知与前台常驻防杀。
+### 2026-12-22 17:10 Gitee 同步完成
+- Gitee `MarioBolo/C11CarTool` main 已到 `57aa2a5`（与 GitHub 一致）；`gitee` remote 已加入本地 git。
+- 新 tags 已推 Gitee：`c11privilege-v0.9.0-rc.1/rc.2`、`c11cartool-v0.5.0-rc.1`、`c11cartool-v0.6.0-rc.2/rc.3`、`car-adb-assistant-v4.5`。
+- Gitee Releases 已补建并上传 APK + SHA256SUMS（全部 prerelease）：
+  - https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.2 （含一键安装引擎 v9）
+  - https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.6.0-rc.3 （全接口可视化 + /api/install 演示 v66）
+  - https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.1
+  - https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.6.0-rc.2
+  - https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.5.0-rc.1
+  - https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v4.5
+- 更新中心双源（GitHub/Gitee）均可见新 RC；Gitee 下载优先 + GitHub 兜底。凭据由本机 Git Credential Manager 提供（不写入仓库）。
