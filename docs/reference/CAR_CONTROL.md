@@ -1,6 +1,7 @@
 # 固定车控 API（`/api/car/*`）
 
 > 状态（2026-12-18）：**离线实现 + 纯 JVM 自测通过（3201 项断言）+ 车机受控验证完成**，随 `v0.1.5-exp.6` 发布。车机实测覆盖 token 鉴权、目录、方法/参数/受限/无权限错误码与 4 条幂等写入回读；**仍 `legacy-source` 未标定**，`verified` 不代表执行器物理动作。
+> **2026-12-22 更新**：`handleControl` 已内置**公平锁串行队列 + 250ms 同签名防抖**（重复成功请求返回 `"debounced":true` 缓存，不二次写 Settings/回读）；该锁同时被通用写通道（someip 发布/native、state?light、vehicle set/op、leap-bridge sync/tx、wheel 动作）共享。离线测试 `tests/offline/tests/CarControlQueueTest.java`（12 项）覆盖串行/防抖；详见 [SIGNALS_AND_CAR_CONTROL_USAGE.md](SIGNALS_AND_CAR_CONTROL_USAGE.md) §7。
 > 相关：[PROTOCOL.md](PROTOCOL.md) §3.17、[C11Privilege.md](../C11Privilege.md)、[BASE_CAPABILITY_TABLE.md](BASE_CAPABILITY_TABLE.md)、[C11CarTool.md](../C11CarTool.md)、[GRANT.md](GRANT.md)。
 
 ## 1. 定位与边界

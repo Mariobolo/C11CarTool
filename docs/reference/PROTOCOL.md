@@ -596,3 +596,12 @@ curl "$BASE/api/car/control?t=$TOKEN&cmd=ac.temperature&zone=driver&celsius=22"
 - **构建**：底座与 Dvr 均重新 `clean assembleDebug`；`dexdump` 核对两包已无 `C11AssistService`/`PermissionCenter`/`GrantAccess`/`enabled_accessibility_services` 符号，`Sh$Result.shouldFallback` 字节码调用 `ChannelFallback.shouldFallback`，pump 预算调用保持 `PumpBudget.budgetMs`。
 - **测试**：离线 JVM **12 组全过**（新增 `ChannelFallbackTest` 9/0；`PumpBudgetTest` 29/0）。
 - **构建与验证**：`025ad73` 后底座 dev APK 2,613,130 B / `1AD16388…ECC22`；`c6a0ced` 后底座 **2,609,068 B**，SHA-256 `979ECCFC6FCDCBAEC19ECAB9DB75956A0A5C7E2BB44F771AFD10BAB69B6BA0E9`，Dvr **732,802 B**，SHA-256 `B4DCD1F671E7D18FAE3FDC2C84875A879EBEE638EDA11E8A32CFF46B88E70307`（v7/0.1.6，未发布、未上机）。**未发布、未 bump、未动 exp.8 tag/资产；未装车，车机上仍是补丁前构建。**
+---
+
+## 2026-12-22 更新摘要（源码 `6fd5a37` / `84d9523` / `bc7037f`，未发布、未上机全量回归）
+- **`/api/car/control`**：公平锁串行队列 + 250ms 同签名防抖（去 t/client、参数排序；成功响应缓存，重复调用返回 `{"debounced":true,...}`，不再写 Settings/回读；失败不缓存）。
+- **通用写通道统一门禁**：`/api/someip` native/publish、`/api/state?light`、`/api/vehicle set/op`、`/api/leap-bridge` sync/tx、`/api/wheel` 动作与 `/api/car/control` 共用同一把公平串行锁；成功后 250ms 内同签名重复调用返回 `debounced:true` 缓存；只读/自描述/采样不占锁。
+- **`/api/someip` 参数解析修复**：`param()` 仅匹配 `?`/`&` 后的完整键名，`s_event=` 不再被 `event=` 误命中；自描述分支纳入 `daemon`/`s_svc`/`s_event`。
+- **`signal.wheel.key` 实车标定改名**：`evt=4112 raw31→prev / raw32→next`（raw30 释放沿用最近名；原 `music` 错名）；`evt=4118→wheel_press`（音量滚轮按下=暂停/播放；原 `mute` 错名）；`evt=4120→low_speed_warning`（低速/行人警示音；原 `unlock` 错名）；raw/evt 保留。其它 volume_wheel/speech/custom/view_360 不变。
+- **离线测试**：新增 `CarControlQueueTest`（12 项，串行/防抖/不二写）；`tests/offline/run.ps1` 13 组全过；CI `offline-jvm-tests` 绿（run `50944182324`）。
+- **未完成**：常驻特权执行服务（替代一次性 pump）尚未实现；巡航四键在未开巡航/不行驶下原始采样 count=0；全量 351 实时覆盖仍待补。
