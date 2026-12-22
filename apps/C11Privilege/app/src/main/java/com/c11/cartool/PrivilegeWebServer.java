@@ -1084,6 +1084,11 @@ public final class PrivilegeWebServer {
 
             boolean forceAdb = "1".equals(param(path, "adb"));
 
+            // [2026-12-22] c11d 不可用（如重启后 /dev 清空）时，后台自动部署并拉起；当前命令仍走 pump，不阻塞。
+            if (!forceAdb && !com.c11.cartool.C11dChannel.isAvailable()) {
+                try { com.c11.cartool.C11dBootstrap.requestAsync(appCtx); } catch (Throwable ignored) { }
+            }
+
             // ★ 危险命令检测
             boolean dangerous = isDangerous(cmd);
             sb.append(",\"dangerous\":").append(dangerous);

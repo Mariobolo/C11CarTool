@@ -185,3 +185,7 @@ curl 'http://127.0.0.1:8092/api/someip?t=<token>&service=36913&event=1005&value=
 ### 2026-12-22 11:10 c11d 互斥保护实装并实车验证
 - c11d 可用时：`/api/logserver` 的 close/open/cycle 返回 code 1630 被阻止；`/api/boot-adb?op=run` 返回 code 1631 被阻止；`status/enable/disable` 不受影响；防止 pump/logserver 重启杀 c11d。`C11dChannel` 通道失败时会失效探活缓存，允许回退 pump。
 - 新底座 APK 2,628,649 B / `9CE0CDA1226B37FDF3ECC59025F6CDB82FBE3F52DA9F28BB50A06B52C851CE02` 已装车（pid 8005）；升级后 c11d 仍存活（pid 7415 `u:r:leapmotor:s0 root`，leap_logcat pid7365 running）；`/api/exec id` 仍返回 channel=c11d。
+### 2026-12-22 11:47 c11d 自动部署/拉起恢复实测通过
+- 底座 assets 内置 `c11d`（24,832 B / sha256 `6533C14C…`）；新增 `C11dBootstrap`：c11d 不可用时后台解压 `/sdcard/.c/c11d.bin`、生成/读取 token、一次 pump 部署 `/dev/c11d` 并 exec、轮询探活（有界重试）；`/api/exec` 在 c11d 不可用时触发异步 bootstrap（当前请求仍走 pump）。
+- 新底座 APK 2,646,557 B / `B737AF3C9CEFCB828578CC908749F9D997429ECEA6D4F353E712EBED53FDE533` 已装车（pid10122）。
+- 实测：kill c11d(7415) → init 重启 leap_logcat(10227)，channels 自动回退 c11d:False,pump:True；`/api/exec echo` 走 pump 20.0s 成功并触发 bootstrap；约 20s 后 `c11d:True`；再 `/api/exec id` 0.4s channel=c11d。恢复后 c11d 新 pid10661、leap_logcat 新 pid10625；`/api/logserver?op=close` 仍 1630 阻止。重启/丢失场景自动恢复闭环打通。
