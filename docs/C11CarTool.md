@@ -125,3 +125,8 @@ apps/C11CarTool/
 ## 2026-12-22 16:55 0.6.0-rc.3（v66）：新增 /api/install 一键安装演示
 - 更新/调试页新增安装卡片（path/mode 输入、异步安装、op=status/modes）；底座的安装引擎/文件关联/进度 Toast/通知栏防杀说明；其余 8 页全接口可视化能力不变。
 - APK 117,410 B / SHA-256 `e19f40e303597062ecc4db79d50f153b2d082bf6937a6ec53eac1a20c0d68ec7`；详见 `docs/releases/C11CarTool-v0.6.0-rc.3.md`。**仍待车解锁后实车安装点检**。
+## 2026-12-23 08:15 重做：纯按钮/数值/图像可视化操作台（0.7.0-rc.1 / v67）
+- 按用户要求删除全部输入框/参数表单/调试控制台输入；界面只保留数值、图像、按钮、最近操作结果只读展示。
+- 新增 `DriveView` Canvas 车辆仪表图（车体/轮/转向箭头/锁/车速/原始档位/电压条/方向盘/通道 chip），由 /api/info + live + ActiveLink 遥测刷新。
+- 8 页全部预设按钮：总览（刷新仪表/完整状态/Settings/H5/手机助手）；车辆状态（state/vehicle 9 get/catalog/wheel/record/acl/link/fuse/boot-adb）；车控（空调/风量1–7/主副驾22/24/26/28/循环/受限/氛围灯4色/演示位置地址/4 SDK开关/方控3模式4映射模拟清除）；通用通道（someip 原生1004/1005、UDP 1004/1005、采样4、daemon 预设、leap-bridge列表/sync、exec 5预设）；ActiveLink（语义+raw/仅语义/仅raw/停止 + 事件显示）；录像（状态/清理/目录水位 + 动态片段【标重要/取消/删除】按钮）；系统（grant×3/adb-tn/boot-adb/logserver/fuse/df/acl 全按钮确认）；安装/更新（update/preflight/status/modes/打开底座/更新中心/H5/助手v4.8二维码与下载）。
+- APK **110,842 B / SHA-256 `47bc409763f60a1b7bf91f1fc95fe09fb7b051062e76bcb3871af8f6fea0e16f`**；badging v67/0.7.0-rc.1；dex 核对 `EditText=False`、`DriveView=True`、`subscribeRaw=True`；说明 `docs/releases/C11CarTool-v0.7.0-rc.1.md`。**未实车验证/点检**。

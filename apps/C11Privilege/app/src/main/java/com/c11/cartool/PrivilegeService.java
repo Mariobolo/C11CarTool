@@ -93,6 +93,19 @@ public final class PrivilegeService extends Service {
                  * 所以在 App 常驻 Service 里做 SD 订阅，没有命令泵的 1.5 秒限制。
                  */
                 startSdSubscriber(app);
+
+                // [2026-12-23 rc.6] 底座启动即自动预热常驻 c11d（无需用户点修复）；存储未授权时等主页弹窗授权后触发。
+                try {
+                    if (!C11dChannel.isAvailable() && SelfCheck.storagePermissionGranted(app)
+                            && SelfCheck.probeStorage()) {
+                        Logger.info(TAG, "底座启动：自动预热/拉起 c11d 常驻服务");
+                        C11dBootstrap.requestAsync(app);
+                    } else if (!SelfCheck.storagePermissionGranted(app)) {
+                        Logger.info(TAG, "底座启动：存储权限未授予，待主页授权后自动预热 c11d");
+                    }
+                } catch (Throwable t) {
+                    Logger.warn(TAG, "启动自动预热 c11d 触发失败: " + t);
+                }
             }
         }, "priv-init").start();
         Log.i(TAG, "C11Privilege onCreate 已返回（初始化在后台线程）");

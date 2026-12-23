@@ -50,6 +50,22 @@ public final class MainActivity extends Activity {
     private TextView checkSummary;
     private static final int REQ_STORAGE = 7001;
     private boolean repairing = false;
+    private final android.os.Handler healHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private volatile boolean resumed = false;
+    private volatile boolean checkInFlight = false;
+    private volatile String healStage = "";
+    private boolean autoHealStarted = false;
+    private boolean autoStorageRequested = false;
+    private boolean autoPrivilegedDone = false;
+    private static final Runnable NOOP = new Runnable() { @Override public void run() { } };
+    private final Runnable healPoller = new Runnable() {
+        @Override public void run() {
+            if (!resumed || checkBox == null) return;
+            refreshSelfCheck();
+            autoHealTick();
+            healHandler.postDelayed(this, 1200L);
+        }
+    };
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -127,8 +143,12 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         try { Sh.setContext(getApplicationContext()); } catch (Throwable ignored) { }
         refreshSelfCheck();
+        healHandler.removeCallbacks(healPoller);
+        healHandler.postDelayed(healPoller, 600L);
+        autoHealOnce();
         if (statusView != null) {
             /*
              * ★ 查服务状态只用 Sh.runDirect（本地 shell，毫秒级），绝不能用 Sh.run()：
@@ -170,6 +190,17 @@ public final class MainActivity extends Activity {
                 tokenView.setText("token 读取失败: " + t);
             }
         }
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        healHandler.removeCallbacks(healPoller);
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        healHandler.removeCallbacks(healPoller);
+        super.onDestroy();
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -253,13 +284,14 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshSelfCheck() {
-        if (checkBox == null) return;
+        if (checkBox == null || checkInFlight) return;
+        checkInFlight = true;
         final Context app = getApplicationContext();
         new Thread(new Runnable() {
             @Override public void run() {
                 final JSONObject res = SelfCheck.checkAll(app);
                 runOnUiThread(new Runnable() {
-                    @Override public void run() { renderSelfCheck(res); }
+                    @Override public void run() { checkInFlight = false; renderSelfCheck(res); }
                 });
             }
         }, "selfcheck").start();
@@ -327,10 +359,57 @@ public final class MainActivity extends Activity {
                 checkBox.addView(row);
             }
             boolean ready = res.optBoolean("installReady", false);
-            checkSummary.setTextColor(ready ? 0xFF34D399 : 0xFFFBBF24);
-            checkSummary.setText((ready ? "安装就绪 ✓  " : "建议先修复 ⚠  ") + res.optString("summary", ""));
+            if (repairing) {
+                checkSummary.setTextColor(0xFFFBBF24);
+                checkSummary.setText("修复中… " + (healStage == null ? "" : healStage));
+            } else if (C11dBootstrap.isRunning() && !SelfCheck.c11dAvailable()) {
+                JSONObject bs = res.optJSONObject("bootstrap");
+                checkSummary.setTextColor(0xFFFBBF24);
+                checkSummary.setText("自动预热中… " + (bs == null ? "" : bs.optString("message", ""))
+                        + " · " + (bs == null ? 0 : bs.optLong("elapsedMs", 0) / 1000) + "s（完成自动变绿）");
+            } else {
+                checkSummary.setTextColor(ready ? 0xFF34D399 : 0xFFFBBF24);
+                checkSummary.setText((ready ? "安装就绪 ✓  " : "建议先修复 ⚠  ") + res.optString("summary", ""));
+            }
         } catch (Throwable t) {
             checkSummary.setText("渲染自检失败：" + t);
+        }
+    }
+
+    private void setHealStage(final String stage) {
+        healStage = stage == null ? "" : stage;
+        runOnUiThread(new Runnable() { @Override public void run() {
+            if (checkSummary != null) {
+                checkSummary.setTextColor(0xFFFBBF24);
+                checkSummary.setText("修复中… " + healStage);
+            }
+        }});
+    }
+
+    /** 启动自动自检修复：首次存储弹窗必须用户点允许；授权后自动预热 c11d → 自动补齐权限，无需再点。 */
+    private void autoHealOnce() {
+        if (autoHealStarted) return;
+        if (!SelfCheck.storagePermissionGranted(this) || !SelfCheck.probeStorage()) {
+            if (!autoStorageRequested) {
+                autoStorageRequested = true;
+                requestStorageAndContinue("首次自检：需要允许存储权限，授权后自动启动 c11d 并补齐权限");
+            }
+            return;
+        }
+        autoHealStarted = true;
+        if (!SelfCheck.c11dAvailable() && !C11dBootstrap.isRunning()
+                && !"failed".equals(C11dBootstrap.statusJson().optString("phase", ""))) {
+            healStage = "自动预热常驻 c11d…";
+            C11dBootstrap.requestAsync(getApplicationContext());
+        }
+    }
+
+    /** 轮询自动衔接：c11d 预热完成后自动执行一次特权修复（授权/目录），失败不刷循环。 */
+    private void autoHealTick() {
+        if (!resumed || !autoHealStarted || autoPrivilegedDone || repairing) return;
+        if (SelfCheck.c11dAvailable()) {
+            autoPrivilegedDone = true;
+            runPrivilegedRepair(false);
         }
     }
 
@@ -339,18 +418,16 @@ public final class MainActivity extends Activity {
             if (SelfCheck.storagePermissionGranted(this) && SelfCheck.probeStorage()) {
                 runPrivilegedRepair(false);
             } else {
-                requestStorageAndContinue();
+                autoHealStarted = true;
+                requestStorageAndContinue("修复存储权限：请在系统弹窗点允许，授权后自动继续");
             }
         } else if ("notification".equals(action) || "install_notify".equals(action)) {
             SelfCheck.openAppNotificationSettings(this);
         } else if ("unknown".equals(action)) {
             runPrivilegedRepair(true);
-        } else if ("privileged".equals(action)) {
-            C11dBootstrap.requestAsync(getApplicationContext());
-            android.widget.Toast.makeText(this, "已触发 c11d 预热（后台），稍后自动重新自检", android.widget.Toast.LENGTH_LONG).show();
-            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
-                @Override public void run() { refreshSelfCheck(); }
-            }, 2500);
+        } else if ("c11d".equals(action) || "privileged".equals(action)) {
+            // [2026-12-23 修复] SelfCheck 特权项 fixAction 是 "c11d"；旧代码只匹配 "privileged" 导致按钮不生效。
+            runPrivilegedRepair(false);
         } else if ("secure".equals(action)) {
             runPrivilegedRepair(false);
         }
@@ -358,42 +435,118 @@ public final class MainActivity extends Activity {
 
     private void onRepairAll() {
         if (!SelfCheck.storagePermissionGranted(this) || !SelfCheck.probeStorage()) {
-            requestStorageAndContinue();
+            autoHealStarted = true;
+            requestStorageAndContinue("一键修复：请先允许存储权限，授权后自动继续预热/修复");
             return;
         }
         runPrivilegedRepair(true);
     }
 
-    private void requestStorageAndContinue() {
-        android.widget.Toast.makeText(this, "需要存储权限才能写 /sdcard/.c；请在系统弹窗点允许", android.widget.Toast.LENGTH_LONG).show();
+    private void requestStorageAndContinue(String reason) {
+        android.widget.Toast.makeText(this, reason == null ? "需要存储权限才能写 /sdcard/.c；请在系统弹窗点允许" : reason,
+                android.widget.Toast.LENGTH_LONG).show();
         requestPermissions(new String[]{
                 Manifest.permission.READ_EXTERNAL_STORAGE,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE
         }, REQ_STORAGE);
     }
 
+    /**
+     * 统一修复编排（按钮/自动共用）：若 c11d 未就绪先等待自动预热（每 0.8s 更新进度、显示阶段/次数/秒数），
+     * 就绪后再执行特权授权/目录修复；预热未完成不会提前调用 repairPrivileged 误报失败。
+     */
     private void runPrivilegedRepair(final boolean fallbackUnknownSettings) {
         if (repairing) return;
         repairing = true;
+        autoHealStarted = true;
+        healStage = "准备修复…";
+        setHealStage(healStage);
         final Context app = getApplicationContext();
-        android.widget.Toast.makeText(this, "正在尝试特权自修（c11d）…", android.widget.Toast.LENGTH_SHORT).show();
+        android.widget.Toast.makeText(this, "开始自动修复：先确保 c11d 预热就绪（可能需 15–60s）", android.widget.Toast.LENGTH_SHORT).show();
         new Thread(new Runnable() {
             @Override public void run() {
-                if (!SelfCheck.c11dAvailable()) {
-                    try { C11dBootstrap.requestAsync(app); } catch (Throwable ignored) { }
+                JSONObject r = null;
+                boolean ok = false;
+                String err = "";
+                boolean needUnknownSettings = false;
+                try {
+                    int rounds = 0;
+                    while (!SelfCheck.c11dAvailable() && rounds < 2) {
+                        rounds++;
+                        if (!C11dBootstrap.isRunning()) {
+                            JSONObject bs0 = C11dBootstrap.statusJson();
+                            if (!"failed".equals(bs0.optString("phase", ""))
+                                    && !"storage_needed".equals(bs0.optString("phase", ""))) {
+                                C11dBootstrap.requestAsync(app);
+                            } else if (rounds > 1) {
+                                break;
+                            } else if ("failed".equals(bs0.optString("phase", ""))) {
+                                // 用户主动点击修复：允许再触发一轮预热
+                                C11dBootstrap.requestAsync(app);
+                            }
+                        }
+                        long t0 = System.currentTimeMillis();
+                        while (System.currentTimeMillis() - t0 < 75000L) {
+                            if (SelfCheck.c11dAvailable()) break;
+                            JSONObject bs = C11dBootstrap.statusJson();
+                            boolean running = bs.optBoolean("running", false);
+                            String phase = bs.optString("phase", "");
+                            long el = bs.optLong("elapsedMs", 0L) / 1000L;
+                            String stage;
+                            if (running) {
+                                stage = "预热 c11d 第 " + bs.optInt("attempt", 0) + "/" + bs.optInt("maxAttempts", 12)
+                                        + " 次 · " + bs.optString("message", "进行中") + " · 已用 " + el + "s";
+                            } else {
+                                stage = "等待 c11d 预热状态 · " + bs.optString("message", phase) + " · " + el + "s";
+                            }
+                            setHealStage(stage);
+                            if (!running && !"queued".equals(phase)) {
+                                if ("storage_needed".equals(phase)) err = "存储权限未授予";
+                                else if ("failed".equals(phase)) err = bs.optString("lastError", bs.optString("message", "预热失败"));
+                                break;
+                            }
+                            try { Thread.sleep(800L); } catch (InterruptedException ignored) { }
+                        }
+                        if (SelfCheck.c11dAvailable()) break;
+                        JSONObject bsEnd = C11dBootstrap.statusJson();
+                        if ("storage_needed".equals(bsEnd.optString("phase", ""))) {
+                            err = "存储权限未授予";
+                            break;
+                        }
+                        if (rounds == 1) {
+                            setHealStage("c11d 首次预热未完成，自动再试一次…");
+                            try { Thread.sleep(1200L); } catch (InterruptedException ignored) { }
+                            C11dBootstrap.requestAsync(app);
+                        }
+                    }
+                    if (SelfCheck.c11dAvailable()) {
+                        setHealStage("c11d 已就绪；正在自动授予存储/未知来源/车控写权限并修正目录…");
+                        r = SelfCheck.repairPrivileged(app);
+                        ok = r != null && r.optBoolean("success", false);
+                        if (!ok && r != null) err = r.optString("error", "特权修复失败");
+                        needUnknownSettings = fallbackUnknownSettings && !SelfCheck.unknownSourcesAllowed(app);
+                    } else {
+                        if (err == null || err.isEmpty()) err = C11dBootstrap.statusJson().optString("lastError", "c11d 预热未完成");
+                    }
+                } catch (Throwable t) {
+                    err = String.valueOf(t);
                 }
-                final JSONObject r = SelfCheck.repairPrivileged(app);
+                final JSONObject fr = r;
+                final boolean fok = ok;
+                final String ferr = err;
+                final boolean fUnknown = needUnknownSettings;
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         repairing = false;
-                        boolean ok = r.optBoolean("success", false);
+                        autoPrivilegedDone = true;
+                        healStage = "";
                         android.widget.Toast.makeText(MainActivity.this,
-                                ok ? "特权自修完成；存储=" + (r.optBoolean("storageOk", false) ? "OK" : "失败")
-                                        + " 未知来源=" + (r.optBoolean("unknownSourcesOk", false) ? "OK" : "未允许")
-                                        + (r.optBoolean("secureSettingsOk", false) ? " 车控写=OK" : "")
-                                        : "自修未完成：" + r.optString("error", r.optString("error", "c11d 未就绪")),
+                                fok ? "自动修复完成：存储=" + (fr != null && fr.optBoolean("storageOk", false) ? "OK" : "检查")
+                                        + " 未知来源=" + (fr != null && fr.optBoolean("unknownSourcesOk", false) ? "OK" : "未允许")
+                                        + (fr != null && fr.optBoolean("secureSettingsOk", false) ? " 车控写=OK" : "")
+                                        : "修复未完成：" + ferr + "（可再点修复重试；当前仍可用 pump/系统安装器）",
                                 android.widget.Toast.LENGTH_LONG).show();
-                        if (fallbackUnknownSettings && !SelfCheck.unknownSourcesAllowed(MainActivity.this)) {
+                        if (fUnknown && !SelfCheck.unknownSourcesAllowed(MainActivity.this)) {
                             SelfCheck.openUnknownSourcesSettings(MainActivity.this);
                         }
                         refreshSelfCheck();
@@ -411,7 +564,13 @@ public final class MainActivity extends Activity {
                 ok ? "存储权限已授予，继续自检修复…" : "存储权限未授予：更新/安装将失败或回退到内部缓存+系统安装器；请再次点修复并允许",
                 android.widget.Toast.LENGTH_LONG).show();
         refreshSelfCheck();
-        if (ok) runPrivilegedRepair(false);
+        if (ok) {
+            autoHealStarted = true;
+            runPrivilegedRepair(false);
+        } else {
+            autoHealStarted = true;
+            autoPrivilegedDone = true;
+        }
     }
 
     /** 从共享能力清单 JSON 渲染整页内容（只读展示，不发起任何网络请求）。 */

@@ -240,3 +240,8 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - C11Privilege v0.9.0-rc.5（v12）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.5> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.5> — [说明](docs/releases/C11Privilege-v0.9.0-rc.5.md)
 - CarAdb 助手 v4.7（v10，内置 rc.5）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v4.7> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v4.7> — [说明](docs/releases/CarAdbAssistant-v4.7.md)
 - 全部 351 CAN + WHEEL 12 键通过 ActiveLink `raw.someip.<evt>` 透传（订阅 raw.* / raw.someip.*；`/api/state?source=raw` 快照）；语义 `signal.*`/telemetry 不变；15 组离线测试全过。
+### 2026-12-23 08:15 更新：启动自动预热/权限修复 + CarTool 纯按钮可视化重做
+- C11Privilege v0.9.0-rc.6（v13）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.6> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.6>
+- C11CarTool v0.7.0-rc.1（v67，纯按钮/数值/图像、无输入框）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.7.0-rc.1> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.7.0-rc.1>
+- CarAdb 助手 v4.8（v11，内置底座 rc.6）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v4.8> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v4.8>
+- 底座启动自动预热常驻 c11d（真实进度/等待式修复/就绪后自动授权目录权限）；CarTool 删掉全部输入框，所有功能变成直观按钮+DriveView 仪表图+数值；详见 `docs/releases/C11Privilege-v0.9.0-rc.6.md` / `C11CarTool-v0.7.0-rc.1.md` / `CarAdbAssistant-v4.8.md`。

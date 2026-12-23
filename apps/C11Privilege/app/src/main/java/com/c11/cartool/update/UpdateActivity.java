@@ -47,7 +47,7 @@ public final class UpdateActivity extends Activity {
 
     // [2026-12-22] 推荐手机助手（CarAdb 车机助手 v4.5）Release 直连；二维码 assets/phone_assistant_qr.png 编码同一 URL。
     private static final String PHONE_ASSISTANT_URL =
-            "https://github.com/Mariobolo/C11CarTool/releases/download/car-adb-assistant-v4.7/car-adb-assistant.apk";
+            "https://github.com/Mariobolo/C11CarTool/releases/download/car-adb-assistant-v4.8/car-adb-assistant.apk";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private LinearLayout listBox;

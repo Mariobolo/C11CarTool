@@ -164,3 +164,8 @@ link.start();
 - 离线测试新增 `RawPassthroughTest` 21 项；`run.ps1` 共 **15 组全过**。
 - 底座 APK **2,709,760 B / SHA-256 `3b116397d27cc00ad0fa885e278460be50bc28ead7c0811b7dd548a8699ec68c`**（v12/0.9.0-rc.5）；内置进助手 **v4.7（v10）** APK 21,912,111 B / `03d0a83a65fc9d21712cd75dd9e5f1c17875e34838be8242248044dcc90f75e5`（embedded base 哈希一致）。
 - 更新页二维码/URL 指 v4.7；说明 `docs/releases/C11Privilege-v0.9.0-rc.5.md`、`docs/releases/CarAdbAssistant-v4.7.md`、`ACTIVELINK_V1.md` §9、`SIGNALS...USAGE.md` §6.1。**未实车验证**（车锁/哨兵 ON）。
+## 2026-12-23 08:15 修复：启动自动预热 c11d + 修复按钮/等待式进度/权限自动补齐（0.9.0-rc.6 / v13）
+- `C11dBootstrap` 新状态机 `statusJson()`（queued/extract/token/wait_lock/pump_start/probe/heal_permissions/ready/failed/storage_needed + attempt/elapsed/message/lastError）；c11d 就绪后自动 `SelfCheck.repairPrivileged` 授予存储/secure/unknown/mkdir。
+- `PrivilegeService` 启动（HTTP 就绪+存储已授权）自动 `C11dBootstrap.requestAsync`；新装存储未授权等主页弹窗，授权后自动衔接。
+- 修复 `SelfCheck` 特权项 `fixAction="c11d"` 但 `onFixItem` 只认 `"privileged"` 的 bug；`runPrivilegedRepair` 等待式每 0.8s 刷新进度（预热第 N/12 次·阶段·秒数），就绪后才调用 `repairPrivileged`，不再中途误报“未完成”；主页 `onResume` 自动自检/自动衔接、每 1.2s 轮询刷新、修复中持续显示阶段/耗时；完成后自动刷新 LED/提示。
+- 构建：底座 rc.6 **2,720,272 B / SHA-256 `afe60d9e88eac418f5a09a8996886ac520da64451681dc16998f9d078059d8b8`**；助手 v4.8（v11）21,916,207 B / `0fb343e5…` 内置 rc.6 哈希一致；更新页二维码/URL 指 v4.8。**未实车验证**。

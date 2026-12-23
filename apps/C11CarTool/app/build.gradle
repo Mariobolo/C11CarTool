@@ -9,8 +9,8 @@ android {
         applicationId "com.c11.cartool"
         minSdk 28
         targetSdk 28
-        versionCode 66
-        versionName "0.6.0-rc.3"
+        versionCode 67
+        versionName "0.7.0-rc.1"
     }
     buildTypes {
         debug { minifyEnabled false }

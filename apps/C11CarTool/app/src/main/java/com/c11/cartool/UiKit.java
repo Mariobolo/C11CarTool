@@ -4,12 +4,10 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -109,26 +107,6 @@ public final class UiKit {
         b.setTextColor(textColor);
         b.setBackground(rounded(CARD_HI, dp(c, 8), BORDER, 1));
         return b;
-    }
-
-    public static EditText input(Context c, String hint, String value, int widthDp) {
-        EditText e = new EditText(c);
-        e.setHint(hint);
-        e.setText(value == null ? "" : value);
-        e.setHintTextColor(DIM);
-        e.setTextColor(FG);
-        e.setTextSize(12);
-        e.setSingleLine(true);
-        e.setInputType(InputType.TYPE_CLASS_TEXT);
-        e.setBackground(rounded(0xFF0D1526, dp(c, 7), BORDER, 1));
-        e.setPadding(dp(c, 9), dp(c, 6), dp(c, 9), dp(c, 6));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                widthDp > 0 ? dp(c, widthDp) : ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 38));
-        if (widthDp == 0) lp.weight = 1;
-        lp.rightMargin = dp(c, 8);
-        lp.bottomMargin = dp(c, 8);
-        e.setLayoutParams(lp);
-        return e;
     }
 
     /** 卡片：左侧 4dp 强调条 + 标题/说明；返回 vertical 容器，调用方继续 addView 内容。 */

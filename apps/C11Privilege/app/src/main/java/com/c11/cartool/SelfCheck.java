@@ -162,9 +162,31 @@ public final class SelfCheck {
 
             boolean c11d = c11dAvailable();
             c11dOk = c11d;
+            JSONObject bs = C11dBootstrap.statusJson();
+            String bsPhase = bs.optString("phase", "idle");
+            String bsMsg = bs.optString("message", "");
+            long bsElapsed = bs.optLong("elapsedMs", 0L) / 1000L;
+            boolean bsRunning = bs.optBoolean("running", false);
+            String priDetail;
+            boolean priFixable;
+            if (c11d) {
+                priDetail = "c11d 常驻可用（pm/shellinstall 毫秒级）";
+                priFixable = false;
+            } else if (bsRunning) {
+                priDetail = "c11d 自动预热中：" + bsMsg + "（" + bsElapsed + "s，完成自动变绿，无需点击）";
+                priFixable = false;
+            } else if ("storage_needed".equals(bsPhase)) {
+                priDetail = "等待存储权限：先允许首次存储弹窗，之后自动预热 c11d";
+                priFixable = true;
+            } else if ("failed".equals(bsPhase)) {
+                priDetail = "上次自动预热未成功：" + bs.optString("lastError", bsMsg) + "（可点修复重试；仍可用 pump）";
+                priFixable = true;
+            } else {
+                priDetail = "c11d 未运行：底座启动/页面打开会自动预热；也可点修复重试";
+                priFixable = true;
+            }
             arr.put(item("privileged", "特权静默通道（c11d / pump）", c11d ? STATE_OK : STATE_WARN,
-                    c11d ? "c11d 常驻可用（pm/shellinstall 毫秒级）"
-                            : "c11d 未运行：将回退 pump（15–25s）或系统安装器；可点修复预热", true, "c11d"));
+                    priDetail, priFixable, "c11d"));
 
             boolean secure = secureSettingsGranted(ctx);
             secureOk = secure;
@@ -177,6 +199,7 @@ public final class SelfCheck {
             out.put("notificationOk", notifOk);
             out.put("unknownSourcesOk", unknownOk);
             out.put("c11dOk", c11dOk);
+            out.put("bootstrap", bs);
             out.put("secureSettingsOk", secureOk);
             out.put("installReady", storageOk && (c11dOk || unknownOk));
             out.put("summary", "storage=" + (storageOk ? "OK" : "FAIL")
