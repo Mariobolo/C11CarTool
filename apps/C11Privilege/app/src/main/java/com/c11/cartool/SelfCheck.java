@@ -167,6 +167,10 @@ public final class SelfCheck {
             String bsMsg = bs.optString("message", "");
             long bsElapsed = bs.optLong("elapsedMs", 0L) / 1000L;
             boolean bsRunning = bs.optBoolean("running", false);
+            long lastOkAt = C11dChannel.lastOkAt();
+            String lostHint = (!c11d && lastOkAt > 0L)
+                    ? "（曾于 " + new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date(lastOkAt))
+                    + " 就绪后失联：可能被后续 pump 重启日志进程终止，见诊断）" : "";
             String priDetail;
             boolean priFixable;
             if (c11d) {
@@ -179,10 +183,10 @@ public final class SelfCheck {
                 priDetail = "等待存储权限：先允许首次存储弹窗，之后自动预热 c11d";
                 priFixable = true;
             } else if ("failed".equals(bsPhase)) {
-                priDetail = "上次自动预热未成功：" + bs.optString("lastError", bsMsg) + "（可点修复重试；仍可用 pump）";
+                priDetail = "上次自动预热未成功：" + bs.optString("lastError", bsMsg) + "（可点修复重试；仍可用 pump）" + lostHint;
                 priFixable = true;
             } else {
-                priDetail = "c11d 未运行：底座启动/页面打开会自动预热；也可点修复重试";
+                priDetail = "c11d 未运行：底座启动/页面打开会自动预热；也可点修复重试" + lostHint;
                 priFixable = true;
             }
             arr.put(item("privileged", "特权静默通道（c11d / pump）", c11d ? STATE_OK : STATE_WARN,

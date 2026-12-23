@@ -18,24 +18,39 @@ public final class C11dChannel implements ExecChannel {
     private static final long AVAIL_TTL_MS = 1500L;
     private static volatile boolean cachedAvail = false;
     private static volatile long checkedAt = 0L;
+    /** [rc.10] 最近一次 ping 成功时间（毫秒）；用于判断 c11d“刚就绪后失联”与阻止误回退 pump。 */
+    private static volatile long lastOkAt = 0L;
+    private static volatile long lastLostAt = 0L;
+    private static final Object PROBE_LOCK = new Object();
 
     @Override public String name() { return NAME; }
 
     @Override public boolean available() {
-        long now = System.currentTimeMillis();
-        if (now - checkedAt < AVAIL_TTL_MS) return cachedAvail;
-        boolean ok = false;
-        try {
-            String tok = readToken();
-            if (tok != null && !tok.isEmpty()) {
-                C11dClient c = new C11dClient("127.0.0.1", PORT, tok, 800);
-                C11dClient.Result r = c.ping();
-                ok = r != null && r.ok && r.pong;
+        // [rc.10 实车修复] 串行化探活 + 不缓存失败结果：c11d 刚启动/并发探活时偶发一次 false
+        // 曾导致 /api/info 长期显示 false、/api/exec 误判后触发 bootstrap+pump，反过来把 c11d 杀掉。
+        synchronized (PROBE_LOCK) {
+            long now = System.currentTimeMillis();
+            if (cachedAvail && now - checkedAt < AVAIL_TTL_MS) return true;
+            boolean ok = false;
+            try {
+                String tok = readToken();
+                if (tok != null && !tok.isEmpty()) {
+                    C11dClient c = new C11dClient("127.0.0.1", PORT, tok, 800);
+                    C11dClient.Result r = c.ping();
+                    ok = r != null && r.ok && r.pong;
+                }
+            } catch (Throwable ignored) { }
+            if (ok) {
+                lastOkAt = System.currentTimeMillis();
+                cachedAvail = true;
+                checkedAt = lastOkAt;
+            } else {
+                if (cachedAvail) lastLostAt = System.currentTimeMillis();
+                cachedAvail = false;
+                checkedAt = 0L; // 不缓存失败：下次调用立即重新 ping
             }
-        } catch (Throwable ignored) { }
-        cachedAvail = ok;
-        checkedAt = System.currentTimeMillis();
-        return ok;
+            return ok;
+        }
     }
 
     /** 供部署/健康检查复位缓存（例如刚拉起 c11d 后立即探活）。 */
@@ -46,7 +61,19 @@ public final class C11dChannel implements ExecChannel {
 
     /** 静态探活入口（供 logserver/BootAdb 互斥保护使用）。 */
     public static boolean isAvailable() {
-        return new C11dChannel().available();
+        return shared().available();
+    }
+
+    private static final C11dChannel SHARED = new C11dChannel();
+    private static C11dChannel shared() { return SHARED; }
+
+    /** 最近一次 ping 成功时间；0=从未成功。 */
+    public static long lastOkAt() { return lastOkAt; }
+    public static long lastLostAt() { return lastLostAt; }
+    /** c11d 最近 windowMs 内 ping 成功过（即使此刻瞬时失联）。 */
+    public static boolean wasRecentlyAvailable(long windowMs) {
+        long t = lastOkAt;
+        return t > 0L && System.currentTimeMillis() - t <= Math.max(0L, windowMs);
     }
 
     private static String readToken() {

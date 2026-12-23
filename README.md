@@ -261,3 +261,9 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - C11Privilege v0.9.0-rc.9（v16）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.9> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.9> — [说明](docs/releases/C11Privilege-v0.9.0-rc.9.md)
 - CarAdb 助手 v5.1（v14，内置 rc.9）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v5.1> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v5.1>
 - rc.9 新增 pump 阶段返回（df-run/close/open/trigger/outLen/marker）、失败后 echo 自检、ping 具体错误（unauthorized/refused/timeout）；车友更新后再复制诊断即可判定冲突点。
+### 2026-12-23 19:00 c11d 防自毁（rc.11）+ 行驶识别只读遥测 + CarTool rc.4 + 助手 v5.2
+- C11Privilege v0.9.0-rc.11（v18）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.11> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.11> — [说明](docs/releases/C11Privilege-v0.9.0-rc.11.md)
+- C11CarTool v0.8.0-rc.4（v71，能源页 34 项遥测）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.4> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.4> — [说明](docs/releases/C11CarTool-v0.8.0-rc.4.md)
+- CarAdb 助手 v5.2（v15，内置 rc.11）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v5.2> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v5.2> — [说明](docs/releases/CarAdbAssistant-v5.2.md)
+- 实车验证：连续 5 次 `/api/exec` 全走 c11d（31–43ms），c11d 进程不再被后续 pump 杀死；新增 11 个只读遥测字段（油门/总里程/车内外温度/TPMS 原始值/刹车灯/AEB-LKA 原始值）已在车机出现。
+- 未完成：冷启动完整复测；1004/1005 让位→display2→0 恢复；氛围灯 16/24 色板实测（均需停车）。

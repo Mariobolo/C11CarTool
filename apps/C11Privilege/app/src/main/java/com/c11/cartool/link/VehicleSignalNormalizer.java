@@ -161,6 +161,22 @@ public final class VehicleSignalNormalizer {
             case 38130: // RMCU_PHASEW_CURRENT_SENSOR (raw uint; not yet scaled)
                 manager.updateTelemetry(single("motorCurrentWRaw", u32(data)));
                 break;
+            /* ── [rc.11 实车行驶识别 · 只读数据，不涉及任何控制] ──
+             * 2026-12-23 实车 5 分钟行驶采集（drive_capture/raw_drive_1.jsonl）解码+相关性结果：
+             * 带 Raw 后缀的保留原始量/未完全标定单位；TPMS 为轮播单轮值，轮位 0..3 与四轮对应尚未确认，
+             * 因此这里只更新遥测，不编造四轮归属、不派生控制量。 */
+            case 1108:  // VCU_THROTTLEPOSITION, double；实测 0..33.41（未踩满），与电流/功率/车速同步；油门踏板位置原始值
+                manager.updateTelemetry(single("throttlePositionRaw", round(dbl(data), 2))); break;
+            case 22100: manager.updateTelemetry(single("tirePositionRaw", u32(data))); break;       // TPMS_TIREPOSITION 0..3 轮播
+            case 22107: manager.updateTelemetry(single("tirePressureKpaRaw", u32(data))); break;    // TPMS_SINGLETIREPRESS 实测 220/225/228，量级 kPa
+            case 22109: manager.updateTelemetry(single("tireTempCRaw", u32(data))); break;          // TPMS_SINGLETIRETEMP 实测 10..12，量级 °C
+            case 28110: manager.updateTelemetry(single("outsideTempC", round(dbl(data), 1))); break; // HVAC_OUTSIDETEMP 实测 4..5.5
+            case 28158: manager.updateTelemetry(single("insideTempC", round(dbl(data), 1))); break;  // HVAC_INSIDETEMP 实测 19.5..20.5
+            case 33110: manager.updateTelemetry(single("ptcOutletTempRaw", u32(data))); break;      // PTC_OUTTEMP 实测 34..37
+            case 10103: manager.updateTelemetry(single("odometerKm", u32(data))); break;            // ICU_ICU_TOTALODOMETERKM 实测 33044→33046 与行驶里程一致
+            case 9121:  manager.updateTelemetry(single("brakeLampCtrlRaw", u32(data))); break;      // BCM_BRAKE_LAMPCTRL 0/1，待肉眼对照
+            case 14128: manager.updateTelemetry(single("adasAebModeRaw", u32(data))); break;        // ADAS_AEBMODE 实测 5/6，不等于 AEB 触发
+            case 14130: manager.updateTelemetry(single("adasLkaModeRaw", u32(data))); break;        // ADAS_LKAMODE 实测 0/1，不等于 LKA 激活
             /* ── WHEEL 方向盘按键（4353/20737/18176，只读；原始按键事件，按下/抬起语义待实车标定） ── */
             case 4105: wheelKey("volume_wheel", 4105, data); break;
             case 4112: {

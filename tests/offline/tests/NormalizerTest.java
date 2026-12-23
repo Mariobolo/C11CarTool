@@ -11,7 +11,7 @@ public class NormalizerTest {
   static String hex(double d){ ByteBuffer b=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN); b.putDouble(d); StringBuilder s=new StringBuilder(); for(byte x:b.array()) s.append(String.format("%02x",x&0xff)); return s.toString(); }
   public static void main(String[] a) throws Exception {
     ActiveLinkManager mgr=new ActiveLinkManager(10000,1000,2000,500,4,50);
-    String body="{\"appId\":\"norm.test\",\"subscriptions\":[{\"topic\":\"signal.turn\",\"mode\":\"edge\"},{\"topic\":\"signal.hazard\",\"mode\":\"edge\"},{\"topic\":\"signal.fault.*\",\"mode\":\"edge\"},{\"topic\":\"signal.gear\",\"mode\":\"edge\"},{\"topic\":\"telemetry.vehicle\",\"mode\":\"continuous\",\"rateHz\":10,\"fields\":[\"speed\",\"gear\",\"batteryVoltage\",\"batteryCurrent\",\"energyRecoveryMode\",\"steeringAngle\"]}],\"callbacks\":[{\"method\":\"onTurn\",\"when\":\"signal.turn\"}]}";
+    String body="{\"appId\":\"norm.test\",\"subscriptions\":[{\"topic\":\"signal.turn\",\"mode\":\"edge\"},{\"topic\":\"signal.hazard\",\"mode\":\"edge\"},{\"topic\":\"signal.fault.*\",\"mode\":\"edge\"},{\"topic\":\"signal.gear\",\"mode\":\"edge\"},{\"topic\":\"telemetry.vehicle\",\"mode\":\"continuous\",\"rateHz\":10,\"fields\":[\"speed\",\"gear\",\"batteryVoltage\",\"batteryCurrent\",\"energyRecoveryMode\",\"steeringAngle\",\"throttlePositionRaw\",\"tirePositionRaw\",\"tirePressureKpaRaw\",\"tireTempCRaw\",\"outsideTempC\",\"insideTempC\",\"ptcOutletTempRaw\",\"odometerKm\",\"brakeLampCtrlRaw\",\"adasAebModeRaw\",\"adasLkaModeRaw\"]}],\"callbacks\":[{\"method\":\"onTurn\",\"when\":\"signal.turn\"}]}";
     Map<String,Object> reg=MiniJson.parseObject(mgr.register(body,"t"));
     ActiveLinkManager.StreamHandle h=mgr.attachStream((String)reg.get("clientId"),(String)reg.get("sessionToken"));
     String hello=waitContains(h,"\"type\":\"hello\"",500); check(hello!=null,"hello");
@@ -35,10 +35,13 @@ public class NormalizerTest {
     n.ingestHex(11108,"00000000"); String f2=waitContains(h,"signal.fault.esp",500); check(f2!=null && f2.contains("\"value\":\"off\""),"ESP fault off");
     n.ingestHex(1110,"02000000"); String g=waitContains(h,"\"topic\":\"signal.gear\"",500); check(g!=null && g.contains("\"value\":\"2\""),"gear raw event");
     n.ingestHex(11166,hex(42.5)); n.ingestHex(3130,hex(392.6)); n.ingestHex(3131,hex(20.1234)); n.ingestHex(10109,"03000000"); n.ingestHex(6106,hex(-2.8));
+    // [rc.11] 行驶识别只读字段：油门/里程/温度/TPMS/刹车灯/AEB-LKA 原始值
+    n.ingestHex(1108,hex(17.5)); n.ingestHex(22100,"03000000"); n.ingestHex(22107,"e4000000"); n.ingestHex(22109,"0b000000"); n.ingestHex(28110,hex(5.0)); n.ingestHex(28158,hex(20.0)); n.ingestHex(33110,"23000000"); n.ingestHex(10103,"14810000"); n.ingestHex(9121,"01000000"); n.ingestHex(14128,"06000000"); n.ingestHex(14130,"01000000");
     // drain telemetry until contains all
-    String tel=null; long end=System.currentTimeMillis()+800; while(System.currentTimeMillis()<end){ String m=h.poll(50); if(m!=null && m.contains("\"type\":\"telemetry\"")){ tel=m; if(m.contains("steeringAngle")&&m.contains("batteryCurrent")) break; } }
+    String tel=null; long end=System.currentTimeMillis()+800; while(System.currentTimeMillis()<end){ String m=h.poll(50); if(m!=null && m.contains("\"type\":\"telemetry\"")){ tel=m; if(m.contains("steeringAngle")&&m.contains("batteryCurrent")&&m.contains("odometerKm")&&m.contains("adasLkaModeRaw")) break; } }
     check(tel!=null && tel.contains("\"speed\":42.5") && tel.contains("\"batteryVoltage\":392.6") && tel.contains("\"batteryCurrent\":20.123") && tel.contains("\"energyRecoveryMode\":3") && tel.contains("\"steeringAngle\":-2.8"),"telemetry decoded: "+tel);
     check(tel!=null && !tel.contains("motorVoltage") && !tel.contains("regenPower"),"unconfirmed signals not fabricated");
+    check(tel!=null && tel.contains("\"throttlePositionRaw\":17.5") && tel.contains("\"tirePositionRaw\":3") && tel.contains("\"tirePressureKpaRaw\":228") && tel.contains("\"tireTempCRaw\":11") && tel.contains("\"outsideTempC\":5") && tel.contains("\"insideTempC\":20") && tel.contains("\"ptcOutletTempRaw\":35") && tel.contains("\"odometerKm\":33044") && tel.contains("\"brakeLampCtrlRaw\":1") && tel.contains("\"adasAebModeRaw\":6") && tel.contains("\"adasLkaModeRaw\":1"),"rc.11 drive-identified read-only telemetry: "+tel);
     System.out.println(fails==0?"ALL NORMALIZER TESTS PASSED":("FAILURES="+fails)); mgr.shutdown(); if(fails!=0) System.exit(1);
   }
 }

@@ -53,14 +53,14 @@ import java.util.concurrent.Executors;
  * 只有数值、图像、按钮、下拉与 +/− 步进；无输入框；不承担录像/系统运维/更新安装。
  */
 public final class MainActivity extends Activity {
-    public static final String VERSION = "0.8.0-rc.3";
+    public static final String VERSION = "0.8.0-rc.4";
     private static final int REQ_IMPORT_THEME = 4301;
     private static final String PREFS = "cartool_ui";
     private static final String[] PAGE_TITLES = {"总览", "车辆信息", "能源·充电", "车控", "信号中心", "实时事件", "全屏仪表盘"};
     private static final String[] PAGE_SUBS = {
             "示例接口：GET /api/info · /api/state?source=live · ActiveLink 语义/遥测/raw（右侧面板实时刷新）",
             "示例接口：GET /api/vehicle?get=… · /api/state?source=settings · /api/car/catalog · /api/wheel（全部只读按钮）",
-            "示例：ActiveLink telemetry.vehicle 23 项遥测——电池 / 充电 / 电机（Raw 后缀=原始值，未标定不猜）",
+            "示例：ActiveLink telemetry.vehicle 34 项遥测——电池 / 充电 / 电机 / 行驶识别只读字段（Raw=原始值，未标定不猜）",
             "示例接口：/api/car/control · /api/state?light= · /api/vehicle?set/op= · /api/wheel（按钮/下拉/步进 + 确认）",
             "示例：ActiveLink signal.* + telemetry.vehicle + raw.someip.<evt>；全量 351 CAN + 12 WHEEL 供车友参考",
             "示例：ActiveLink SSE 全部被动帧 + 本程序操作结果（语义/遥测/raw/回调/系统/操作）",
@@ -85,7 +85,13 @@ public final class MainActivity extends Activity {
             {"obcCcConnectRaw", "OBC CC 连接（原始）", ""}, {"dcdcWorkStatusRaw", "DCDC 工作状态（原始）", ""}, {"batteryPreheatStateRaw", "电池预热状态（原始）", ""},
             {"motorCurrentURaw", "电机 U 相电流（原始）", ""}, {"motorCurrentWRaw", "电机 W 相电流（原始）", ""}, {"energyRecoveryMode", "能量回收模式（原始）", ""},
             {"speed", "车速", "km/h"}, {"cruiseSpeed", "巡航车速", "km/h"}, {"gear", "原始档位", ""},
-            {"steeringAngle", "方向盘转角", "°"}, {"locked", "锁车状态", ""}
+            {"steeringAngle", "方向盘转角", "°"}, {"locked", "锁车状态", ""},
+            // [rc.4 实车行驶识别 · 只读数据] 2026-12-23 行驶采集验证；Raw=保留原始量/未完全标定语义，不参与控制
+            {"throttlePositionRaw", "油门踏板位置（原始）", ""}, {"odometerKm", "总里程", "km"},
+            {"outsideTempC", "车外温度", "°C"}, {"insideTempC", "车内温度", "°C"},
+            {"tirePositionRaw", "胎压轮位（轮播原始 0..3）", ""}, {"tirePressureKpaRaw", "单轮胎压（原始，量级kPa）", ""}, {"tireTempCRaw", "单轮胎温（原始，量级°C）", ""},
+            {"ptcOutletTempRaw", "PTC 出口温度（原始）", ""},
+            {"brakeLampCtrlRaw", "刹车灯控制（原始 0/1）", ""}, {"adasAebModeRaw", "AEB 模式（原始）", ""}, {"adasLkaModeRaw", "LKA 模式（原始）", ""}
     };
 
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
@@ -848,7 +854,7 @@ public final class MainActivity extends Activity {
     }
 
     // ══════════════════════════════════════════════════════════════
-    // 页面 2：能源·充电（23 遥测全量，随 store 实时更新）
+    // 页面 2：能源·充电（34 遥测全量，随 store 实时更新）
     // ══════════════════════════════════════════════════════════════
     private View buildEnergyPage() {
         LinearLayout page = new LinearLayout(this);
@@ -856,10 +862,10 @@ public final class MainActivity extends Activity {
         LinearLayout top = card("能源 · 充电 遥测（ActiveLink telemetry.vehicle）", "数值随被动遥测刷新；Raw 字段 = 原始枚举/数值，不标定不猜测", UiKit.GREEN);
         addFlow(top, UiKit.btn(this, "刷新快照", UiKit.GREEN, new View.OnClickListener() { @Override public void onClick(View v) { refreshSnapshot(true); } }),
                 b("读取 live", UiKit.GREEN, "/api/state?source=live", 10000));
-        note(top, "字段来自 VehicleSignalNormalizer（底座实际提供 23 项）。电能物理量只显示确认单位：V/A/kW/km/h/°；其余保留原始名与原始值。");
+        note(top, "字段来自 VehicleSignalNormalizer（底座实际提供 34 项）。确认单位：V/A/kW/km/h/°C/km；带 Raw 后缀为实车行驶识别的原始量/未完全标定语义，只读、不参与任何控制。");
         page.addView(top);
 
-        LinearLayout grid = card("遥测数值表", "23 项全部展示；未收到显示“—”，随调用/被动推送填充", UiKit.BLUE);
+        LinearLayout grid = card("遥测数值表", "34 项全部展示；未收到显示“—”，随调用/被动推送填充", UiKit.BLUE);
         for (String[] f : ENERGY_FIELDS) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1033,7 +1039,7 @@ public final class MainActivity extends Activity {
     private View buildSignalCenterPage() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout top = card("全量信号参考（方便车友对照）", "语义 signal.*（ActiveLink event） + telemetry.vehicle（23 项） + raw.someip.<evt>（351 CAN + 12 WHEEL 全量）", UiKit.VIOLET);
+        LinearLayout top = card("全量信号参考（方便车友对照）", "语义 signal.*（ActiveLink event） + telemetry.vehicle（34 项） + raw.someip.<evt>（351 CAN + 12 WHEEL 全量）", UiKit.VIOLET);
         addFlow(top, UiKit.btn(this, "刷新快照", UiKit.VIOLET, new View.OnClickListener() { @Override public void onClick(View v) { refreshSnapshot(true); } }),
                 g("读取 live 语义/遥测", UiKit.VIOLET, "/api/state?source=live", 10000),
                 g("读取 raw 快照", UiKit.VIOLET, "/api/state?source=raw", 10000));
@@ -1048,7 +1054,7 @@ public final class MainActivity extends Activity {
         semBox = valueBox("暂无（等待 ActiveLink 事件；点上方开始监视或读取 live 快照）");
         sem.addView(semBox); page.addView(sem);
 
-        LinearLayout tel = card("遥测 telemetry.vehicle", "23 字段全部数值；未收到 = —", UiKit.GREEN);
+        LinearLayout tel = card("遥测 telemetry.vehicle", "34 字段全部数值；未收到 = —", UiKit.GREEN);
         telBox = valueBox("暂无（等待遥测；点开始监视或读取 live 快照）");
         tel.addView(telBox); page.addView(tel);
 

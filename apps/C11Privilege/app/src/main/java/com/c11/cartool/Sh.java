@@ -672,6 +672,13 @@ public final class Sh {
                 // 命令本身执行失败（exit!=0）不降级；pump 忙/预算耗尽/异常也不降级（见 ChannelFallback：
                 // 超时或异常时命令可能已在后台执行，落到 local 重跑会重复执行或把命令降权到应用 uid）。
                 if (r.shouldFallback() || (!r.ok() && "bridge".equals(ch.name()) && r.exit < 0)) {
+                    // [rc.10 实车修复] c11d 是通过 exec 顶替 leap_logcat 拉起的；任何 pump 回退都会做
+                    // logserver close/open 从而杀掉 c11d。c11d 最近刚可用过时，宁可把这次瞬时失败返回给调用方，
+                    // 也不自动降级 pump 自毁常驻。
+                    if ("c11d".equals(ch.name()) && C11dChannel.wasRecentlyAvailable(90000L)) {
+                        Logger.warn(TAG, "[c11d] 瞬时失败但最近 90s 内可用，拒绝回退 pump（避免 logserver 重启终止 c11d）");
+                        return r;
+                    }
                     Logger.warn(TAG, "[" + ch.name() + "] 通道异常，降级: " + r.err
                             + (r.failReason != null ? " reason=" + r.failReason : ""));
                     continue;

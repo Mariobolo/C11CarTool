@@ -46,6 +46,7 @@ public final class C11dBootstrap {
     private static volatile String lastError = "";
     private static volatile long startedAt = 0L, updatedAt = 0L;
     private static volatile boolean ready = false;
+    private static volatile long lastReadyAt = 0L;
     private static volatile int attempt = 0;
     private static volatile String lastChannel = "", lastExit = "", lastFailReason = "", lastOutput = "", lastProbe = "", lastDuration = "";
     private static volatile String lastPumpStage = "", lastPingDetail = "", lastPumpProbe = "";
@@ -54,6 +55,13 @@ public final class C11dBootstrap {
     private C11dBootstrap() { }
 
     public static boolean isRunning() { return RUNNING.get(); }
+
+    /** 最近一次 c11d 就绪时间（0=从未）；用于 /api/exec、native 发布避免刚就绪就再触发 bootstrap。 */
+    public static boolean wasReadyWithin(long windowMs) {
+        long t = lastReadyAt;
+        return t > 0L && System.currentTimeMillis() - t <= Math.max(0L, windowMs);
+    }
+    public static long lastReadyAt() { return lastReadyAt; }
 
     private static void setPhase(String p, String msg) {
         phase = p;
@@ -84,6 +92,7 @@ public final class C11dBootstrap {
             o.put("lastError", lastError == null ? "" : lastError);
             o.put("elapsedMs", startedAt <= 0 ? 0L : Math.max(0L, nowMs - startedAt));
             o.put("updatedAt", updatedAt);
+            o.put("lastReadyAt", lastReadyAt);
             o.put("lastChannel", lastChannel);
             o.put("lastExit", lastExit);
             o.put("lastFailReason", lastFailReason);
@@ -112,7 +121,7 @@ public final class C11dBootstrap {
         try {
             sb.append("=== C11Privilege 底座诊断（复制给开发者） ===\n");
             sb.append("生成时间: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append('\n');
-            sb.append("baseVersion: ").append("0.9.0-rc.9").append('\n');
+            sb.append("baseVersion: ").append("0.9.0-rc.11").append('\n');
             JSONObject st = statusJson();
             sb.append("bootstrap: ").append(st.toString()).append('\n');
             String tok = "";
@@ -134,6 +143,7 @@ public final class C11dBootstrap {
                     .append(" lastProbe=").append(lastProbe).append('\n');
             sb.append("lastOutput=").append(lastOutput).append('\n');
             sb.append("lastPingDetail=").append(lastPingDetail).append('\n');
+            sb.append("lastReadyAt=").append(lastReadyAt).append(" c11d.lastOkAt=").append(C11dChannel.lastOkAt()).append(" c11d.lastLostAt=").append(C11dChannel.lastLostAt()).append('\n');
             sb.append("lastPumpStage=").append(lastPumpStage).append('\n');
             sb.append("lastPumpProbe=").append(lastPumpProbe).append('\n');
             sb.append("--- attempt logs ---\n").append(attemptLogsText()).append('\n');
@@ -146,7 +156,7 @@ public final class C11dBootstrap {
     public static void requestAsync(final Context ctx) {
         if (ctx == null) return;
         if (C11dChannel.isAvailable()) {
-            ready = true; phase = "ready"; message = "c11d 已运行"; updatedAt = System.currentTimeMillis();
+            ready = true; lastReadyAt = System.currentTimeMillis(); phase = "ready"; message = "c11d 已运行"; updatedAt = lastReadyAt;
             return;
         }
         if (!RUNNING.compareAndSet(false, true)) return;
@@ -285,7 +295,7 @@ public final class C11dBootstrap {
     }
 
     private static void onReady(Context ctx, int atAttempt, String via) {
-        ready = true; phase = "heal_permissions";
+        ready = true; lastReadyAt = System.currentTimeMillis(); phase = "heal_permissions";
         message = "c11d 已就绪（第 " + atAttempt + "/" + MAX_ATTEMPTS + " 次，通道=" + (via == null ? "" : via) + "）；正在自动补齐底座权限…";
         updatedAt = System.currentTimeMillis();
         logLine("READY attempt=" + atAttempt + " channel=" + via + " len=" + String.format(Locale.US, "%.1fs", (System.currentTimeMillis() - startedAt) / 1000.0));

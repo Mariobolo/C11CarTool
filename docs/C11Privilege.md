@@ -182,3 +182,9 @@ link.start();
 - 车友 rc.8 日志：每轮 pump 31s、exit=-1、exit_code_unknown、out 空无 marker、no_pong；token len48 正常，c11d.bin=asset。
 - rc.9：`PumpChannel.lastStage()` 记录 df-run/close/open/trigger/outLen/marker；bootstrap 每轮日志与诊断追加 lastPumpStage；失败后 pump echo `C11_PUMP_PROBE_OK` 自检（echo 都失败→立即判 pump/DF/logserver 冲突）；`lastPingDetail` 记录 ping 具体错误（unauthorized/Connection refused/SocketTimeoutException 等）；lastPumpProbe；诊断文本/主页单行同步。
 - base **2,733,640 B / 69c7c95ba9eb0fab056477788e2fed16ef965fb7ba30be755e23df8e01e931c1**（SUMS 013ca00d…）；助手 v5.1 **21,924,399 B / d2c8fb93da0ad9ad94468ad165b8541b3725fb43f93b33096d1850c9c20d0409**（v14，内置 rc.9 哈希一致）。未实车验证。
+## 2026-12-23 19:00 实车修复：c11d 防自毁（rc.11 / v18）+ 11 个只读遥测字段
+- **c11d 自毁链修复**：实车发现 c11d 由 pump exec 顶替 leap_logcat；后续任何 pump 的 logserver close/open 重启日志进程都会杀掉 c11d；一次探活瞬时 false 还会让 /api/exec 自动 bootstrap+pump 自毁。rc.11：C11dChannel.available 串行化/失败不缓存；Sh.run 90s 内拒回退 pump；/api/exec/native bootstrap 刚就绪 90s 宽限；SelfCheck 提示曾就绪后失联；诊断 lastReadyAt/lastOkAt/lastLostAt。
+- 实车：安装 rc.11 启动 attempt=1 already_available；连续 5 次 /api/exec 全走 c11d 31–43ms，c11d pid11653/leap_logcat pid11564 不变；/api/info c11d=True。
+- **行驶识别只读遥测**（5 分钟实车采集，1181 帧，122/363 raw、19 动态；见 03_逆向分析/fullpack_mine_20261223/drive_capture/）：新增 `throttlePositionRaw(1108)`、`tirePositionRaw(22100)`、`tirePressureKpaRaw(22107)`、`tireTempCRaw(22109)`、`outsideTempC(28110)`、`insideTempC(28158)`、`ptcOutletTempRaw(33110)`、`odometerKm(10103)`、`brakeLampCtrlRaw(9121)`、`adasAebModeRaw(14128)`、`adasLkaModeRaw(14130)`；全部只读，Raw 保留未完全标定语义。
+- **CarTool rc.4**：能源页扩为 34 项显示新增字段；实车显示并随 raw 刷新（慢变字段事件到达才填充）。
+- 发布：base **2,736,928 B / 54c13b922b7929f9754bdbb728a005fa1d5cffd6509330b0dd0f86b39b936bd5**；CarTool **3,077,004 B / c514f16dc20aedc49df840a7e6fbaef7c2bec8420d1e33dbbe9baf5d747853c0**；助手 v5.2 **21,924,399 B / 0f577b413f7bb22d66668e51ba96eb2373d414c12a873355a965782435c7e658**（v15，内置最终 rc.11）。15 组离线测试全过。未完成：冷启动复测、1004/1005/display2、氛围灯实测。

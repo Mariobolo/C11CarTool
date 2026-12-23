@@ -1089,9 +1089,12 @@ public final class PrivilegeWebServer {
             boolean forceAdb = "1".equals(param(path, "adb"));
 
             // [2026-12-22] c11d 不可用（如重启后 /dev 清空）时，后台自动部署并拉起；当前命令仍走 pump，不阻塞。
-            if (!forceAdb && !com.c11.cartool.C11dChannel.isAvailable()) {
-                try { com.c11.cartool.C11dBootstrap.requestAsync(appCtx); } catch (Throwable ignored) { }
-            }
+            if (!forceAdb && !com.c11.cartool.C11dChannel.isAvailable()
+                        && !com.c11.cartool.C11dBootstrap.isRunning()
+                        && !com.c11.cartool.C11dBootstrap.wasReadyWithin(90000L)) {
+                    // [rc.10] 刚就绪 90s 内不再自动 bootstrap，避免一次瞬时误判叠出第二轮 pump 杀掉 c11d
+                    try { com.c11.cartool.C11dBootstrap.requestAsync(appCtx); } catch (Throwable ignored) { }
+                }
 
             // ★ 危险命令检测
             boolean dangerous = isDangerous(cmd);
@@ -1901,9 +1904,12 @@ public final class PrivilegeWebServer {
 
                 // [2026-12-22] native 发布需要特权通道；c11d 不在时后台拉起 c11d（本次仍走 pump，后续 native 走 c11d 毫秒级），
                 // 同时避免每次 native 发布都被 pump 的 15–25s 延迟拖慢。
-                if (!com.c11.cartool.C11dChannel.isAvailable()) {
-                    try { com.c11.cartool.C11dBootstrap.requestAsync(appCtx); } catch (Throwable ignored) { }
-                }
+                if (!com.c11.cartool.C11dChannel.isAvailable()
+                && !com.c11.cartool.C11dBootstrap.isRunning()
+                && !com.c11.cartool.C11dBootstrap.wasReadyWithin(90000L)) {
+            // [rc.10] 刚就绪 90s 内不触发 bootstrap
+            try { com.c11.cartool.C11dBootstrap.requestAsync(appCtx); } catch (Throwable ignored) { }
+        }
 
                 /*
                  * ★ [v0.9.0] 先把旧日志删掉，避免读到上一次的旧日志造成 success 误报
