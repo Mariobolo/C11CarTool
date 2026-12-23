@@ -53,7 +53,7 @@ import java.util.concurrent.Executors;
  * 只有数值、图像、按钮、下拉与 +/− 步进；无输入框；不承担录像/系统运维/更新安装。
  */
 public final class MainActivity extends Activity {
-    public static final String VERSION = "0.8.0-rc.2";
+    public static final String VERSION = "0.8.0-rc.3";
     private static final int REQ_IMPORT_THEME = 4301;
     private static final String PREFS = "cartool_ui";
     private static final String[] PAGE_TITLES = {"总览", "车辆信息", "能源·充电", "车控", "信号中心", "实时事件", "全屏仪表盘"};
@@ -70,6 +70,12 @@ public final class MainActivity extends Activity {
     private static final int[] WHEEL_EVTS = {4105, 4112, 4114, 4115, 4116, 4118, 4119, 4120, 4128, 4129, 4130, 4131};
     private static final String[] WHEEL_ACTIONS = {"上一首", "下一首", "打开 CarTool"};
     private static final String[] WHEEL_ACTION_VALUES = {"media:prev", "media:next", "launch:com.c11.cartool"};
+    // 氛围灯演示色板：车友常见 16 色 / 24 色预设的 RGB 近似（厂商原生色名/顺序未从车机拉取，欢迎协助校准）
+    private static final String[] LIGHT16_NAMES = {"16色·正红", "16色·橙", "16色·暖橙", "16色·琥珀", "16色·黄", "16色·黄绿", "16色·草绿", "16色·纯绿", "16色·青绿", "16色·青", "16色·天蓝", "16色·蓝", "16色·靛蓝", "16色·紫", "16色·品红", "16色·粉"};
+    private static final int[][] LIGHT16_RGB = {{255,0,0},{255,80,0},{255,140,0},{255,190,0},{255,240,0},{170,255,0},{80,255,40},{0,255,80},{0,255,170},{0,230,255},{0,170,255},{0,80,255},{60,0,255},{150,0,255},{255,0,200},{255,80,150}};
+    private static final String[] LIGHT24_NAMES = {"24色·正红", "24色·珊瑚红", "24色·橙", "24色·暖橙", "24色·琥珀", "24色·金黄", "24色·柠檬黄", "24色·黄绿", "24色·草绿", "24色·纯绿", "24色·青绿", "24色·青", "24色·天蓝", "24色·湖蓝", "24色·蓝", "24色·宝蓝", "24色·靛蓝", "24色·紫罗兰", "24色·紫", "24色·紫红", "24色·品红", "24色·玫瑰红", "24色·粉", "24色·白"};
+    private static final int[][] LIGHT24_RGB = {{255,0,0},{255,70,70},{255,80,0},{255,140,0},{255,190,0},{255,210,60},{230,255,60},{170,255,0},{80,255,40},{0,255,80},{0,255,170},{0,230,255},{0,170,255},{0,200,230},{0,80,255},{30,60,255},{60,0,255},{120,60,255},{150,0,255},{200,0,255},{255,0,200},{255,0,120},{255,80,150},{255,255,255}};
+    private static final int[] LIGHT_ALPHA_OPTIONS = {0, 64, 128, 192, 255};
     private static final String[] VEHICLE_METHODS = {"vin", "model", "location", "address", "audio", "hwaudio", "vmoslist", "logenable", "ktvplaying"};
     private static final String[][] ENERGY_FIELDS = {
             {"batteryVoltage", "电池电压", "V"}, {"batteryCurrent", "电池电流", "A"}, {"batteryPowerKw", "电池功率", "kW"},
@@ -432,7 +438,11 @@ public final class MainActivity extends Activity {
                 if (e != null) { setResult(label, "异常: " + e, el, false); store.addEvent("操作", label + " ✕ " + el + "ms " + e); return; }
                 if (b == null) { setResult(label, "无响应（底座未运行 / 超时 / token 失败）", el, false); store.addEvent("操作", label + " ✕ " + el + "ms 无响应"); return; }
                 boolean ok = !b.contains("\"success\":false");
-                setResult(label, pretty(b), el, ok);
+                String shown = pretty(b);
+                if (path != null && path.contains("light=")) {
+                    shown += "\n\n[氛围灯诊断] Binder 接受≠肉眼已生效。若灯未变化：请记录上方 status/ok/accepted/effectConfirmed，并检查车型是否有氛围灯硬件、车机氛围灯开关/亮度/主题模式、是否白天/行车；把此返回 JSON 反馈给开发者继续定位。";
+                }
+                setResult(label, shown, el, ok);
                 store.addEvent("操作", label + (ok ? " ✓ " : " ✕ ") + el + "ms " + (ok ? "" : CarStateStore.compact(b, 160)));
                 try {
                     if ("/api/info".equals(path)) store.setInfo(b);
@@ -910,12 +920,20 @@ public final class MainActivity extends Activity {
                 c("前除霜（受限）", UiKit.RED, "前除霜（受限）", "预期 code=1203", "/api/car/control?cmd=ac.defrost&position=front&state=on", 30000),
                 c("后除霜（受限）", UiKit.RED, "后除霜（受限）", "预期 code=1203", "/api/car/control?cmd=ac.defrost&position=rear&state=on", 30000),
                 c("后视镜加热（受限）", UiKit.RED, "后视镜加热（受限）", "预期 code=1203", "/api/car/control?cmd=mirror.heat&state=on", 30000));
+        note(ac, "受限 3 项 = 前除霜、后除霜、后视镜加热。原因：底座 CarCommands 将涉及视野/行车安全/热管理的动作标为 restricted（enabled=false）：仅登记参数、不写入任何 Setting；调用返回 code=1203 且不改状态，待实车评审后再单独放开。按钮保留用于演示保护逻辑，不是当前可用车控。");
         page.addView(ac);
 
-        LinearLayout light = card("氛围灯（/api/state?light=）", "预设色下拉 + R/G/B 步进（0–255 夹取）+ 应用确认", UiKit.PINK);
+        LinearLayout light = card("氛围灯（/api/state?light=r,g,b,a）", "16色 / 24色色板下拉 + 常用预设 + R/G/B 加减 + 亮度a；色板为常用色 RGB 近似，厂商原生色名/顺序待实车校准", UiKit.PINK);
         final Spinner colorSpin = spin(rgbPresetNames, rgbPresetIdx);
         rgb = rgbPresets[rgbPresetIdx].clone();
-        addFlow(light, labeled("预设颜色", colorSpin));
+        String[] n16 = new String[LIGHT16_NAMES.length + 1]; n16[0] = "16色色板（选择一种）"; System.arraycopy(LIGHT16_NAMES, 0, n16, 1, LIGHT16_NAMES.length);
+        String[] n24 = new String[LIGHT24_NAMES.length + 1]; n24[0] = "24色色板（选择一种）"; System.arraycopy(LIGHT24_NAMES, 0, n24, 1, LIGHT24_NAMES.length);
+        final Spinner spin16 = spin(n16, 0);
+        final Spinner spin24 = spin(n24, 0);
+        final Spinner brightSpin = spin(new String[]{"亮度a=0（默认）", "亮度a=64", "亮度a=128", "亮度a=192", "亮度a=255"}, 0);
+        addFlow(light, labeled("常用预设", colorSpin));
+        addFlow(light, labeled("16色色板", spin16), labeled("24色色板", spin24));
+        addFlow(light, labeled("亮度a", brightSpin));
         LinearLayout rgbRow = new LinearLayout(this); rgbRow.setOrientation(LinearLayout.HORIZONTAL); rgbRow.setGravity(Gravity.CENTER_VERTICAL);
         rgbViews = new TextView[3];
         String[] cn = {"R", "G", "B"};
@@ -935,11 +953,24 @@ public final class MainActivity extends Activity {
             }
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
         });
+        spin16.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int pos, long id) {
+                if (pos > 0) { rgb = LIGHT16_RGB[pos - 1].clone(); rgbPresetIdx = 4; updateRgbViews(); }
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+        spin24.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int pos, long id) {
+                if (pos > 0) { rgb = LIGHT24_RGB[pos - 1].clone(); rgbPresetIdx = 4; updateRgbViews(); }
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
         addFlow(light, UiKit.btn(this, "应用氛围灯", UiKit.PINK, new View.OnClickListener() { @Override public void onClick(View v) {
-            final String path = "/api/state?light=" + rgb[0] + "," + rgb[1] + "," + rgb[2] + ",0";
-            confirmApi("氛围灯 " + rgb[0] + "," + rgb[1] + "," + rgb[2], "写入 /api/state?light=r,g,b,a；请确认驻车", path, 30000);
-        }}));
-        page.addView(light);
+            int a = LIGHT_ALPHA_OPTIONS[brightSpin.getSelectedItemPosition()];
+            final String path = "/api/state?light=" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + a;
+            confirmApi("氛围灯 " + rgb[0] + "," + rgb[1] + "," + rgb[2] + " a=" + a, "写入 /api/state?light=r,g,b,a；Binder 接受不等于肉眼生效：请确认驻车、氛围灯硬件/车机开关/亮度模式；以返回 JSON status 为准参考", path, 30000);
+        }}), c("关闭氛围灯", UiKit.RED, "关闭氛围灯", "light=0,0,0,0；若灯未灭/未变化，请把返回 JSON 的 status/note 反馈；可能与车机氛围灯开关/主题模式/车型硬件有关（低配无硬件；16/24色高配可能由原厂应用独占管理）", "/api/state?light=0,0,0,0", 30000));
+        note(light, "车友反馈有 16 色与 24 色两种氛围灯；这里显示两套常用色板（RGB 近似，不是从车机原厂主题表读取），用于车友协助验证哪些 RGB 实际生效。\n底座仅调用 leap_light_service.ILeapLight.updateRgbs(16 ints=4灯区RGBA)——只此一个事务码；原厂 16/24 色模式切换是否走其它 Binder/SOME/IP/设置项目前未确认。\n若指令返回 success 但灯不变：记录 status（112/115/118 等）、车型配置、车机氛围灯开关/亮度/主题模式、是否白天/行车，反馈给开发者继续定位；底座不再把“transact 成功”当作“已生效”。");
 
         LinearLayout sdk = card("车辆 SDK（/api/vehicle?op= / set=）", "4 个开关按钮 + 位置/地址仅演示固定值（任意文本不在主界面提供）", UiKit.GREEN);
         addFlow(sdk,
@@ -1010,6 +1041,7 @@ public final class MainActivity extends Activity {
         rawCountView.setPadding(dp(4), dp(4), 0, 0); top.addView(rawCountView);
         addFlow(top, UiKit.ghostBtn(this, "开始监视（语义+raw）", UiKit.GREEN, new View.OnClickListener() { @Override public void onClick(View v) { monitor.start(MainActivity.this, ActiveLinkMonitor.MODE_BOTH); } }),
                 UiKit.ghostBtn(this, "停止监视", UiKit.RED, new View.OnClickListener() { @Override public void onClick(View v) { monitor.stop(); } }));
+        note(top, "校准说明：全部 351 CAN + 12 WHEEL 原始事件均以只读数据展示（不发送、不写入、无风险），车友可对照实车状态协助标定；任何有风险的写入动作不在车友端开放。当前只有已确认动作做成按钮（车控/SDK/方控/1004/1005）。");
         page.addView(top);
 
         LinearLayout sem = card("语义信号（ActiveLink event，非 raw）", "turn/hazard/gear/locked/fault.*/wheel.key/media.key 等；随事件更新", UiKit.BLUE);

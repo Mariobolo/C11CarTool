@@ -316,6 +316,9 @@ public final class LeapmotorBridge {
      * @return 结果描述
      */
     public static String setAmbientLight(int r, int g, int b, int a) {
+        // 夹取到 0..255，避免越界值直接送给厂商服务导致未定义行为
+        r = Math.max(0, Math.min(255, r)); g = Math.max(0, Math.min(255, g));
+        b = Math.max(0, Math.min(255, b)); a = Math.max(0, Math.min(255, a));
         IBinder bd = getService("leap_light_service");
         if (bd == null) return "{\"success\":false,\"error\":\"leap_light_service \u4e0d\u5b58在\"}";
         Parcel data = Parcel.obtain();
@@ -353,6 +356,9 @@ public final class LeapmotorBridge {
                     + ",\"ok\":" + ok
                     + ",\"status\":" + status
                     + ",\"rgb\":\"" + r + "," + g + "," + b + "," + a + "\""
+                    + ",\"accepted\":" + success
+                    + ",\"effectConfirmed\":false"
+                    + ",\"note\":\"Binder transact accepted but color change not confirmed; depends on vehicle ambient hardware/switch/brightness; status is readback hint only\""
                     + (ex == null ? "" : ",\"ex\":\"" + ex + "\"")
                     + "}";
         } catch (Throwable t) {

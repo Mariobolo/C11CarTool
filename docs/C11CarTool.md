@@ -147,3 +147,8 @@ apps/C11CarTool/
 - 切换方式（1004↔1005）：先恢复旧方式 =0，成功后才启动新方式 =1；失败中止并提示。启动未成功不绑定投屏；恢复成功后需重新启动才能再投。
 - `DashboardController.suppressAutoRestore` 防重复/提前显示成功；`restoreOnceAsync` 一次恢复。
 - APK **3,069,412 B / SHA-256 `7b2e5ea86e221108fa8260f7d63ced5abf864a7480cb9658ee0067c3a7cd1258`**；dex 含 DashHandoff/恢复文案/无 EditText；clean 构建成功。**未实车验证**（车锁/哨兵 ON）：1004=1/1005=1 实际视觉、0 恢复、切换 0→1、退出长按归零需实车确认。
+## 2026-12-23 17:10 氛围灯 16/24 色板 + 亮度 + 诊断提示；受限/校准说明（0.8.0-rc.3 / v70）
+- 氛围灯卡片：新增 16色/24色常用色板下拉（RGB 近似，原厂色名/顺序待校准）、亮度 a 下拉(0/64/128/192/255)、关闭氛围灯按钮；返回加 [氛围灯诊断]（accepted≠肉眼生效；记录 status/ok/accepted/effectConfirmed + 车型/开关/亮度/主题模式）。
+- 受限 3 项说明：前除霜/后除霜/后视镜加热由底座 CarCommands 标 restricted(enabled=false)，仅登记不写入，调用返回 1203；保留按钮演示保护逻辑。
+- 信号中心说明：351 CAN + 12 WHEEL 全量只读展示供车友协助标定（不发送/无风险）；仅已验证动作做成按钮。
+- APK **3,076,080 B / SHA-256 `729c34826a4b07d22c0a7e8440bf4d6c69a1c773a8c4c2ca4469ea4fb9c5c90c`**；dex 含 16色色板/24色色板/effectConfirmed/受限 3 项，无 EditText；未实车验证。

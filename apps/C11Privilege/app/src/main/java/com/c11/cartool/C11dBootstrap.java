@@ -9,18 +9,22 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.security.SecureRandom;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 
 /**
- * c11d 自动部署/拉起（2026-12-22 rc.4 初版；rc.6 增加状态机/进度/自动权限补齐/服务启动预热）。
+ * c11d 自动部署/拉起（rc.8 诊断增强版）。
  *
- * <p>由底座服务启动、/api/exec、native SOME/IP 发布或主页修复触发：
- * 1) assets/c11d -> /sdcard/.c/c11d.bin，读取/生成 token；
- * 2) 通过一次 pump 执行 cp -> /dev/c11d + chmod + exec c11d；
- * 3) 轮询 ping；就绪后自动调用 SelfCheck.repairPrivileged 补齐存储/未知来源/车控写权限与目录；
- * 4) 有界重试（最多 12 轮，每轮等待+探活约 6s），失败保留 pump 通道并记录 failed 原因供 UI 重试。</p>
+ * 根因修复：旧版 Sh.run(cmd, 30000L) 让 pump 预算只有 30s；pump 一次完整流程含 df-run +
+ * logserver close(1.8s)/open(9s) + trigger + 最多 20s 轮询；30s 预算常在真正触发/探活前耗尽。
+ * 现在给足 60s 预算、每轮后额外探活 12s，只有明确命令失败才提前停止；并在失败时保留
+ * 通道/exit/failReason/耗时/pump 输出尾部/探活结果，供主页“复制诊断信息”反馈。
  *
- * <p>statusJson() 供主页 LED/修复按钮轮询展示“预热中 第 N/12 次 · 阶段 · 已用 Xs”，不会在预热期间
- * 误报失败。</p>
+ * 注意：pump 锁只在底座进程内生效；车机其它程序（BootAdb/日志工具/其它用 DF 的 App）
+ * 可能占用同一日志服务或覆写 /sdcard/.c/run，诊断里会记录 pump 忙/输出为空/无退出标记等线索。
  */
 public final class C11dBootstrap {
     private static final String TAG = "C11dBootstrap";
@@ -30,7 +34,9 @@ public final class C11dBootstrap {
     private static final String TOKEN_FILE = C11dChannel.TOKEN_FILE;
     private static final String DEV_BIN = "/dev/c11d";
     private static final int PORT = C11dChannel.PORT;
-    private static final int MAX_ATTEMPTS = 12;
+    /** 6 轮上限；每轮 pump 预算 60s + 探活 12s（正常首轮约 15~35s）。 */
+    private static final int MAX_ATTEMPTS = 6;
+    private static final long PUMP_TIMEOUT_MS = 60000L;
 
     private static final java.util.concurrent.atomic.AtomicBoolean RUNNING =
             new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -38,20 +44,36 @@ public final class C11dBootstrap {
     private static volatile String phase = "idle";
     private static volatile String message = "未启动";
     private static volatile String lastError = "";
-    private static volatile long startedAt = 0L;
-    private static volatile long updatedAt = 0L;
+    private static volatile long startedAt = 0L, updatedAt = 0L;
     private static volatile boolean ready = false;
     private static volatile int attempt = 0;
+    private static volatile String lastChannel = "", lastExit = "", lastFailReason = "", lastOutput = "", lastProbe = "", lastDuration = "";
+    private static final List<String> LOGS = new ArrayList<String>();
 
     private C11dBootstrap() { }
 
     public static boolean isRunning() { return RUNNING.get(); }
 
-    /** UI 轮询的状态：{running,ready,phase,message,attempt,maxAttempts,lastError,elapsedMs}。 */
+    private static void setPhase(String p, String msg) {
+        phase = p;
+        if (msg != null) message = msg;
+        updatedAt = System.currentTimeMillis();
+    }
+    private static String now() { return new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date()); }
+    private static String tail(String s, int max) {
+        if (s == null) return "";
+        s = s.replace('\r', ' ').replace('\n', ' ').replaceAll("\\s+", " ").trim();
+        return s.length() <= max ? s : "…" + s.substring(s.length() - max);
+    }
+    private static synchronized void logLine(String line) {
+        LOGS.add(now() + " " + line);
+        while (LOGS.size() > 24) LOGS.remove(0);
+    }
+
     public static JSONObject statusJson() {
         JSONObject o = new JSONObject();
         try {
-            long now = System.currentTimeMillis();
+            long nowMs = System.currentTimeMillis();
             o.put("running", RUNNING.get());
             o.put("ready", ready);
             o.put("phase", phase);
@@ -59,168 +81,200 @@ public final class C11dBootstrap {
             o.put("attempt", attempt);
             o.put("maxAttempts", MAX_ATTEMPTS);
             o.put("lastError", lastError == null ? "" : lastError);
-            o.put("elapsedMs", startedAt <= 0 ? 0L : Math.max(0L, now - startedAt));
+            o.put("elapsedMs", startedAt <= 0 ? 0L : Math.max(0L, nowMs - startedAt));
             o.put("updatedAt", updatedAt);
+            o.put("lastChannel", lastChannel);
+            o.put("lastExit", lastExit);
+            o.put("lastFailReason", lastFailReason);
+            o.put("lastDuration", lastDuration);
+            o.put("lastOutput", lastOutput);
+            o.put("lastProbe", lastProbe);
         } catch (Throwable ignored) { }
         return o;
     }
 
-    private static void setPhase(String p, String msg) {
-        phase = p;
-        if (msg != null) message = msg;
-        updatedAt = System.currentTimeMillis();
+    public static synchronized String attemptLogsText() { return android.text.TextUtils.join("\n", LOGS); }
+
+    /** 主页短诊断（一行/两行），便于直接看最近失败点。 */
+    public static String lastAttemptSummary() {
+        if (LOGS.isEmpty()) return "";
+        String last = LOGS.get(LOGS.size() - 1);
+        return last;
     }
 
-    /** 异步触发（幂等，已有 bootstrap 在跑则忽略；c11d 已可用直接记 ready）。 */
+    /** 完整可复制诊断（不含 token 明文；用于车友反馈）。 */
+    public static String diagnosticText(Context ctx) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            sb.append("=== C11Privilege 底座诊断（复制给开发者） ===\n");
+            sb.append("生成时间: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append('\n');
+            sb.append("baseVersion: ").append("0.9.0-rc.8").append('\n');
+            JSONObject st = statusJson();
+            sb.append("bootstrap: ").append(st.toString()).append('\n');
+            String tok = "";
+            try { tok = Sh.readTextFile(TOKEN_FILE); } catch (Throwable ignored) { }
+            tok = tok == null ? "" : tok.trim();
+            sb.append("tokenFile: ").append(new File(TOKEN_FILE).exists() ? "exists" : "missing").append(" len=").append(tok.length()).append('\n');
+            File bin = new File(LOCAL_BIN);
+            sb.append("c11d.bin: ").append(bin.exists() ? bin.length() + " B" : "missing").append('\n');
+            sb.append("c11dAvailable(ping): ").append(C11dChannel.isAvailable()).append('\n');
+            sb.append("pumpBusy(in-process): ").append(ExecChannels.PumpChannel.isBusy()).append('\n');
+            try {
+                InputStream dfx = ctx.getAssets().open("dfx"); sb.append("asset dfx: present\n"); dfx.close();
+            } catch (Throwable t) { sb.append("asset dfx: MISSING\n"); }
+            try {
+                InputStream binAsset = ctx.getAssets().open("c11d"); sb.append("asset c11d: present\n"); binAsset.close();
+            } catch (Throwable t) { sb.append("asset c11d: MISSING\n"); }
+            sb.append("lastChannel=").append(lastChannel).append(" lastExit=").append(lastExit)
+                    .append(" failReason=").append(lastFailReason).append(" duration=").append(lastDuration)
+                    .append(" lastProbe=").append(lastProbe).append('\n');
+            sb.append("lastOutput=").append(lastOutput).append('\n');
+            sb.append("--- attempt logs ---\n").append(attemptLogsText()).append('\n');
+            sb.append("提示: pump 忙/无输出/无退出标记 可能由 BootAdb、日志工具或其它写 /sdcard/.c/run 的 App 冲突引起；\n");
+            sb.append("      若 lastOutput 含 Permission denied/SELinux/cannot execute/Address already in use 请一并反馈。\n");
+        } catch (Throwable t) { sb.append("diagnostic error: ").append(t).append('\n'); }
+        return sb.toString();
+    }
+
     public static void requestAsync(final Context ctx) {
         if (ctx == null) return;
         if (C11dChannel.isAvailable()) {
-            ready = true;
-            phase = "ready";
-            message = "c11d 已运行";
-            updatedAt = System.currentTimeMillis();
+            ready = true; phase = "ready"; message = "c11d 已运行"; updatedAt = System.currentTimeMillis();
             return;
         }
         if (!RUNNING.compareAndSet(false, true)) return;
         final Context app = ctx.getApplicationContext();
-        startedAt = System.currentTimeMillis();
-        updatedAt = startedAt;
-        ready = false;
-        attempt = 0;
-        lastError = "";
-        setPhase("queued", "已排队自动预热 c11d…");
-        Thread t = new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    runOnce(app);
-                } catch (Throwable e) {
-                    Log.w(TAG, "bootstrap 异常: " + e);
-                    lastError = String.valueOf(e);
-                    setPhase("failed", "c11d 预热异常: " + e);
-                } finally {
-                    RUNNING.set(false);
-                    updatedAt = System.currentTimeMillis();
-                    if (!ready && phase != null && !"failed".equals(phase)) {
-                        setPhase("failed", "c11d 预热未成功（仍可用 pump；可点修复重试）");
-                    }
+        startedAt = System.currentTimeMillis(); updatedAt = startedAt; ready = false; attempt = 0; lastError = "";
+        lastChannel = lastExit = lastFailReason = lastOutput = lastProbe = lastDuration = "";
+        synchronized (C11dBootstrap.class) { LOGS.clear(); }
+        logLine("requestAsync start");
+        setPhase("queued", "已排队自动预热 c11d（每轮 pump 最长 60s，正常约 15–30s）…");
+        Thread t = new Thread(new Runnable() { @Override public void run() {
+            try { runOnce(app); }
+            catch (Throwable e) {
+                Log.w(TAG, "bootstrap 异常: " + e);
+                lastError = "bootstrap 异常: " + e; logLine("exception: " + e);
+                setPhase("failed", "c11d 预热异常: " + e);
+            } finally {
+                RUNNING.set(false); updatedAt = System.currentTimeMillis();
+                if (!ready && phase != null && !"failed".equals(phase) && !"storage_needed".equals(phase)) {
+                    String err = lastError == null || lastError.isEmpty() ? "未知原因" : lastError;
+                    setPhase("failed", "c11d 预热未成功：" + tail(err, 120) + "（已保留诊断，可复制反馈/重试）");
                 }
             }
-        }, "c11d-bootstrap");
-        t.setDaemon(true);
-        t.start();
+        }}, "c11d-bootstrap");
+        t.setDaemon(true); t.start();
     }
 
     private static void runOnce(Context ctx) {
-        // 0) 存储权限/可写前置（新装未授权时必须先由系统弹窗允许；避免这里误报 pending）
         if (!SelfCheck.storagePermissionGranted(ctx) || !SelfCheck.probeStorage()) {
             lastError = "PERMISSION_STORAGE: 存储权限未授予或 /sdcard/.c 不可写";
-            phase = "storage_needed";
-            message = "需要先允许存储权限（首次系统弹窗）；授权后会自动预热 c11d";
-            updatedAt = System.currentTimeMillis();
+            phase = "storage_needed"; message = "需要先允许存储权限（首次系统弹窗）；授权后会自动预热 c11d";
+            updatedAt = System.currentTimeMillis(); logLine("storage check failed: " + lastError);
             return;
         }
-        // 1) 解压 assets/c11d 到 /sdcard/.c/c11d.bin
         try {
             setPhase("extract", "解压 c11d.bin…");
-            File dir = new File(DIR);
-            if (!dir.exists()) dir.mkdirs();
+            File dir = new File(DIR); if (!dir.exists()) dir.mkdirs();
             InputStream is = ctx.getAssets().open(ASSET);
             FileOutputStream fos = new FileOutputStream(LOCAL_BIN);
-            byte[] buf = new byte[8192];
-            int n;
+            byte[] buf = new byte[8192]; int n;
             while ((n = is.read(buf)) > 0) fos.write(buf, 0, n);
-            fos.close();
-            is.close();
-            Log.i(TAG, "已解压 c11d 到 " + LOCAL_BIN + " (" + new File(LOCAL_BIN).length() + " B)");
+            fos.flush(); try { fos.getFD().sync(); } catch (Throwable ignored) { } fos.close(); is.close();
+            logLine("extracted c11d.bin size=" + new File(LOCAL_BIN).length());
+            if (new File(LOCAL_BIN).length() <= 0) throw new Exception("c11d.bin empty");
         } catch (Throwable e) {
-            Log.w(TAG, "解压 c11d 失败: " + e);
-            lastError = "解压 c11d 失败: " + e;
-            setPhase("failed", "解压 c11d 失败：" + e);
-            return;
+            lastError = "解压 c11d 失败: " + e; logLine("extract failed: " + e);
+            setPhase("failed", "解压 c11d 失败：" + e); return;
         }
-
-        // 2) token：已有非空则用；否则生成 44 字符随机 token
         setPhase("token", "准备 c11d token…");
         String tok = readToken();
         if (tok == null || tok.isEmpty()) {
             tok = genToken();
             try {
                 FileOutputStream fos = new FileOutputStream(TOKEN_FILE);
-                fos.write(tok.getBytes("UTF-8"));
-                fos.close();
-                Log.i(TAG, "已生成 c11d token (" + tok.length() + " chars) -> " + TOKEN_FILE);
+                fos.write(tok.getBytes("UTF-8")); fos.close();
+                logLine("token generated len=" + tok.length());
             } catch (Throwable e) {
-                Log.w(TAG, "写 token 失败: " + e);
-                lastError = "写 token 失败: " + e;
-                setPhase("failed", "写 c11d token 失败：" + e);
-                return;
+                lastError = "写 token 失败: " + e; logLine("token write failed: " + e);
+                setPhase("failed", "写 c11d token 失败：" + e); return;
             }
-        }
+        } else logLine("existing token len=" + tok.length());
         C11dChannel.invalidateAvailabilityCache();
 
-        // 3) 有界重试：等待 pump 锁释放 → pump 部署+拉起 → 探活
-        String cmd = "cp " + LOCAL_BIN + " " + DEV_BIN
-                + " && chmod 755 " + DEV_BIN
+        String cmd = "cp " + LOCAL_BIN + " " + DEV_BIN + " && chmod 755 " + DEV_BIN
                 + " && exec " + DEV_BIN + " --port " + PORT + " --token-file " + TOKEN_FILE;
         for (int i = 1; i <= MAX_ATTEMPTS; i++) {
             attempt = i;
-            setPhase("wait_lock", "第 " + i + "/" + MAX_ATTEMPTS + " 次：等待特权通道空闲…");
-            sleep(2000L);
-            if (C11dChannel.isAvailable()) {
-                onReady(ctx, i);
-                return;
-            }
-            setPhase("pump_start", "第 " + i + "/" + MAX_ATTEMPTS + " 次：部署并拉起 c11d（pump/DF 约 15–25s）…");
+            if (i > 1) sleep(1800L);
+            setPhase("wait_lock", "第 " + i + "/" + MAX_ATTEMPTS + " 次：等待/申请 pump…（正常约 15–35s）");
+            sleep(i == 1 ? 1200L : 200L);
+            if (C11dChannel.isAvailable()) { onReady(ctx, i, "already_available"); return; }
+            setPhase("pump_start", "第 " + i + "/" + MAX_ATTEMPTS + " 次：pump 部署并拉起 c11d（预算最长 60s）…");
+            long t0 = System.currentTimeMillis();
             Sh.Result r = null;
-            try { r = Sh.run(cmd, 30000L); } catch (Throwable e) { Log.w(TAG, "pump 拉起异常: " + e); }
-            if (r != null) {
-                Log.i(TAG, "bootstrap attempt " + i + " channel=" + r.channel
-                        + " exit=" + r.exit + " failReason=" + r.failReason);
-            }
-            setPhase("probe", "第 " + i + "/" + MAX_ATTEMPTS + " 次：探活 c11d…");
-            for (int k = 0; k < 8; k++) {
+            try { r = Sh.run(cmd, PUMP_TIMEOUT_MS); } catch (Throwable e) { logLine("attempt " + i + " Sh.run exception: " + e); }
+            long dur = System.currentTimeMillis() - t0;
+            lastChannel = r == null ? "null" : (r.channel == null ? "?" : r.channel);
+            lastExit = r == null ? "?" : String.valueOf(r.exit);
+            lastFailReason = r == null ? "null_result" : (r.failReason == null ? "" : r.failReason);
+            lastDuration = String.format(Locale.US, "%.1fs", dur / 1000.0);
+            String out = r == null ? "" : tail((r.out == null ? "" : r.out) + " " + (r.err == null ? "" : r.err), 480);
+            lastOutput = out;
+            logLine("attempt " + i + "/" + MAX_ATTEMPTS + " ch=" + lastChannel + " exit=" + lastExit + " fail=" + lastFailReason
+                    + " dur=" + lastDuration + " out=[" + out + "]");
+            // 探活：给 pump 触发后的 c11d 最多 12s（pump 自身可能已等一部分）
+            setPhase("probe", "第 " + i + "/" + MAX_ATTEMPTS + " 次：探活 c11d（通道=" + lastChannel + " exit=" + lastExit + "）…");
+            boolean up = false;
+            for (int k = 0; k < 24; k++) {
                 sleep(500L);
                 C11dChannel.invalidateAvailabilityCache();
-                if (C11dChannel.isAvailable()) {
-                    onReady(ctx, i);
-                    return;
-                }
+                if (C11dChannel.isAvailable()) { up = true; break; }
             }
+            lastProbe = up ? "available" : "no_pong";
+            logLine("attempt " + i + " probe=" + lastProbe);
+            if (up) { onReady(ctx, i, lastChannel); return; }
+            boolean explicitFailure = r != null && !r.channelFailed && !r.timeout && !r.incomplete && r.failReason == null && r.exit > 0;
+            if (Sh.Result.FAIL_CHANNEL_BUSY.equals(lastFailReason)) {
+                lastError = "pump 被占用（其它程序/BootAdb/日志工具正在执行；本轮未真正执行）";
+            } else if (explicitFailure) {
+                lastError = "pump 命令执行失败 exit=" + r.exit + "：" + tail((r.out == null ? "" : r.out) + " " + (r.err == null ? "" : r.err), 300);
+                setPhase("failed", "c11d 启动命令失败（第 " + i + " 次，exit=" + r.exit + "）：" + tail(lastError, 140));
+                break; // 明确失败不再机械重试，保留现场供诊断
+            } else if (lastOutput.isEmpty()) {
+                lastError = "pump 无输出/未收到退出标记（可能未真正触发：被其它程序占用、DF/hook 未落、日志服务异常）";
+            } else if (lastFailReason.contains("timeout") || (r != null && r.incomplete)) {
+                lastError = "pump 已触发但超时/未收到退出标记（c11d 常驻属预期），探活 12s 仍无响应：可能 c11d 启动失败/崩溃、/dev 不可执行、SELinux 拒绝或旧进程 token 不一致；输出=" + tail(lastOutput, 200);
+            } else {
+                lastError = "第 " + i + " 次未成功（ch=" + lastChannel + " exit=" + lastExit + " fail=" + lastFailReason + "）：" + tail(lastOutput, 240);
+            }
+            setPhase("retry_wait", "第 " + i + "/" + MAX_ATTEMPTS + " 次未成功：" + tail(lastError, 100) + "；准备重试…");
         }
-        lastError = "c11d 预热未成功（" + MAX_ATTEMPTS + " 次后仍不可用）";
-        setPhase("failed", "c11d 预热未成功；仍可用 pump，可再点修复重试");
-        Log.w(TAG, "c11d bootstrap 未成功，保持/回退 pump 通道");
+        if (lastError == null || lastError.isEmpty()) lastError = "c11d 预热未成功（" + MAX_ATTEMPTS + " 次后仍不可用）";
+        logLine("bootstrap failed: " + lastError);
+        setPhase("failed", "c11d 预热未成功：" + tail(lastError, 130) + "（可复制诊断反馈/再点修复重试）");
+        Log.w(TAG, "c11d bootstrap failed: " + lastError);
     }
 
-    /** c11d 就绪：自动补齐底座权限/目录（高度自动化，无需用户点修复），再标记 ready。 */
-    private static void onReady(Context ctx, int atAttempt) {
-        ready = true;
-        phase = "heal_permissions";
-        message = "c11d 已就绪（第 " + atAttempt + " 次）；正在自动补齐底座权限…";
+    private static void onReady(Context ctx, int atAttempt, String via) {
+        ready = true; phase = "heal_permissions";
+        message = "c11d 已就绪（第 " + atAttempt + "/" + MAX_ATTEMPTS + " 次，通道=" + (via == null ? "" : via) + "）；正在自动补齐底座权限…";
         updatedAt = System.currentTimeMillis();
-        try {
-            JSONObject r = SelfCheck.repairPrivileged(ctx);
-            Log.i(TAG, "auto repair after c11d ready: " + r);
-        } catch (Throwable t) {
-            Log.w(TAG, "auto repair after c11d ready failed: " + t);
-        }
-        setPhase("ready", "c11d 常驻已就绪，权限已自动补齐");
-        Log.i(TAG, "c11d 启动成功（attempt " + atAttempt + "）并完成自动权限修复");
+        logLine("READY attempt=" + atAttempt + " channel=" + via + " len=" + String.format(Locale.US, "%.1fs", (System.currentTimeMillis() - startedAt) / 1000.0));
+        try { JSONObject r = SelfCheck.repairPrivileged(ctx); logLine("auto repair: " + tail(r.toString(), 200)); }
+        catch (Throwable t) { logLine("auto repair failed: " + t); }
+        setPhase("ready", "c11d 常驻已就绪（第 " + atAttempt + " 次，通道=" + (via == null ? "" : via) + "），权限已自动补齐");
+        Log.i(TAG, "c11d 启动成功（attempt " + atAttempt + " via " + via + "）并完成自动权限修复");
     }
 
     private static String readToken() {
         try { return Sh.readTextFile(TOKEN_FILE); } catch (Throwable ignored) { return ""; }
     }
-
     private static String genToken() {
-        byte[] b = new byte[22];
-        new SecureRandom().nextBytes(b);
+        byte[] b = new byte[22]; new SecureRandom().nextBytes(b);
         StringBuilder sb = new StringBuilder("c11d");
         for (byte x : b) sb.append(String.format("%02x", x & 0xff));
         return sb.toString();
     }
-
-    private static void sleep(long ms) {
-        try { Thread.sleep(ms); } catch (InterruptedException ignored) { }
-    }
+    private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignored) { } }
 }

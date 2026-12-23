@@ -172,3 +172,9 @@ link.start();
 ## 2026-12-23 15:30 H5 调试台占位（0.9.0-rc.7 / v14）
 - `/debug` 直接打开返回“正在开发中”占位页（路由提前到 token 校验之前）；仅 `/debug?embed=c11cartool` 且当日 token 有效才返回原调试台。CarTool 已移除 H5/调试入口。
 - APK **2,722,108 B / SHA-256 `c2446749097e202b5392a05401f258620e9110875f8a42be44b91a60b6495eaf`**；已内置助手 v4.9（21,920,303 B / `eb030eb7…`，哈希一致）；更新页/二维码指 v4.9。**未实车验证**。
+## 2026-12-23 17:10 c11d 自动预热修复 + 诊断（0.9.0-rc.8 / v15）+ 助手 v5.0
+- 根因：bootstrap 旧 `Sh.run(cmd, 30000L)` 让 pump 预算仅 30s，而 pump 内部含 df-run + logserver close(1.8s)/open(9s) + trigger + 最长 20s 轮询，30s 常未触发/刚触发即耗尽；旧代码丢弃 out/err，且 12 轮空等无反馈。
+- 修复：60s pump 预算、最多 6 轮、每轮后额外探活 12s、明确 exit>0 命令失败提前停、pump busy 单独标注；记录每轮 channel/exit/failReason/耗时/输出尾部/探活。
+- 主页自检新增“预热诊断”单行 + 【复制诊断】按钮（完整状态/token长度/c11d.bin大小/pumpBusy/最近轮详情/尝试日志/冲突提示，不含 token 明文）。
+- `LeapmotorBridge.setAmbientLight`：RGB/a 夹取 0..255；返回 accepted/effectConfirmed:false/note（transact 接受≠肉眼生效；status 仅参考）。
+- APK **2,730,932 B / SHA-256 `0da8acdd6e92006a2bd2f61cedfb081a4bf424950bedd61e131aebbbecc06b5f`**；助手 v5.0 **21,924,399 B / `9da83935…`**（v13，内置 rc.8 哈希一致）；15组离线测试过；**未实车验证**。

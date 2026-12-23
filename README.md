@@ -253,3 +253,7 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 ### 2026-12-23 15:50 CarTool v0.8.0-rc.2（1004/1005 配置 1=启动、0=恢复）
 - C11CarTool v0.8.0-rc.2（v69）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.2> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.2> — [说明](docs/releases/C11CarTool-v0.8.0-rc.2.md)
 - 修正：1004=仪表盘渲染内容避让、1005=仪表盘内容腾出位置；启动 event=1，新增【恢复原仪表（1004=0 / 1005=0）】；停止/退出自动归零；切换方式先旧=0再新=1。
+### 2026-12-23 17:10 修复：c11d 自动预热 60s 预算/6轮/诊断复制 + 氛围灯 16/24 色板与诊断
+- C11Privilege v0.9.0-rc.8（v15）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.8> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.8> — [说明](docs/releases/C11Privilege-v0.9.0-rc.8.md)
+- C11CarTool v0.8.0-rc.3（v70）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.3> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.3> — [说明](docs/releases/C11CarTool-v0.8.0-rc.3.md)
+- CarAdb 助手 v5.0（v13，内置 rc.8）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v5.0> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v5.0>

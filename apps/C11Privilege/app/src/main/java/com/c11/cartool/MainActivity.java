@@ -48,6 +48,7 @@ public final class MainActivity extends Activity {
     private TextView tokenView;
     private LinearLayout checkBox;
     private TextView checkSummary;
+    private TextView checkDiag;
     private static final int REQ_STORAGE = 7001;
     private boolean repairing = false;
     private final android.os.Handler healHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -268,6 +269,11 @@ public final class MainActivity extends Activity {
         });
         btns.addView(recheck);
         btns.addView(repairAll);
+        Button copyDiag = selfBtn("复制诊断", BLUE);
+        copyDiag.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { copyBootstrapDiagnostics(); }
+        });
+        btns.addView(copyDiag);
         card.addView(btns);
 
         checkSummary = new TextView(this);
@@ -276,6 +282,14 @@ public final class MainActivity extends Activity {
         checkSummary.setPadding(0, 4, 0, 8);
         checkSummary.setText("自检中…");
         card.addView(checkSummary);
+
+        checkDiag = new TextView(this);
+        checkDiag.setTextColor(0xFF94A3B8);
+        checkDiag.setTextSize(10);
+        checkDiag.setTypeface(android.graphics.Typeface.MONOSPACE);
+        checkDiag.setPadding(0, 0, 0, 8);
+        checkDiag.setText("预热诊断：等待自检/尝试绑定…（失败时点上方【复制诊断】发给开发者）");
+        card.addView(checkDiag);
 
         checkBox = new LinearLayout(this);
         checkBox.setOrientation(LinearLayout.VERTICAL);
@@ -371,8 +385,27 @@ public final class MainActivity extends Activity {
                 checkSummary.setTextColor(ready ? 0xFF34D399 : 0xFFFBBF24);
                 checkSummary.setText((ready ? "安装就绪 ✓  " : "建议先修复 ⚠  ") + res.optString("summary", ""));
             }
+            if (checkDiag != null) {
+                JSONObject bs = res.optJSONObject("bootstrap");
+                String last = C11dBootstrap.lastAttemptSummary();
+                String ph = bs == null ? "" : bs.optString("phase", "");
+                if (!last.isEmpty()) checkDiag.setText("预热诊断（" + ph + "）：" + last);
+                else if (bs != null && !"idle".equals(ph)) checkDiag.setText("预热诊断（" + ph + "）：" + bs.optString("message", ""));
+            }
         } catch (Throwable t) {
             checkSummary.setText("渲染自检失败：" + t);
+        }
+    }
+
+    private void copyBootstrapDiagnostics() {
+        try {
+            final String text = C11dBootstrap.diagnosticText(getApplicationContext());
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("C11Privilege bootstrap diag", text));
+            android.widget.Toast.makeText(this, "诊断信息已复制（含最近 6 轮详情、pump 输出、探活结果）；请粘贴到反馈群/发给开发者", android.widget.Toast.LENGTH_LONG).show();
+            if (checkDiag != null) checkDiag.setText("已复制诊断信息（" + text.length() + " 字符）：\n" + C11dBootstrap.lastAttemptSummary());
+        } catch (Throwable t) {
+            android.widget.Toast.makeText(this, "复制诊断失败：" + t, android.widget.Toast.LENGTH_LONG).show();
         }
     }
 
