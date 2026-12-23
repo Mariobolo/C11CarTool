@@ -169,3 +169,6 @@ link.start();
 - `PrivilegeService` 启动（HTTP 就绪+存储已授权）自动 `C11dBootstrap.requestAsync`；新装存储未授权等主页弹窗，授权后自动衔接。
 - 修复 `SelfCheck` 特权项 `fixAction="c11d"` 但 `onFixItem` 只认 `"privileged"` 的 bug；`runPrivilegedRepair` 等待式每 0.8s 刷新进度（预热第 N/12 次·阶段·秒数），就绪后才调用 `repairPrivileged`，不再中途误报“未完成”；主页 `onResume` 自动自检/自动衔接、每 1.2s 轮询刷新、修复中持续显示阶段/耗时；完成后自动刷新 LED/提示。
 - 构建：底座 rc.6 **2,720,272 B / SHA-256 `afe60d9e88eac418f5a09a8996886ac520da64451681dc16998f9d078059d8b8`**；助手 v4.8（v11）21,916,207 B / `0fb343e5…` 内置 rc.6 哈希一致；更新页二维码/URL 指 v4.8。**未实车验证**。
+## 2026-12-23 15:30 H5 调试台占位（0.9.0-rc.7 / v14）
+- `/debug` 直接打开返回“正在开发中”占位页（路由提前到 token 校验之前）；仅 `/debug?embed=c11cartool` 且当日 token 有效才返回原调试台。CarTool 已移除 H5/调试入口。
+- APK **2,722,108 B / SHA-256 `c2446749097e202b5392a05401f258620e9110875f8a42be44b91a60b6495eaf`**；已内置助手 v4.9（21,920,303 B / `eb030eb7…`，哈希一致）；更新页/二维码指 v4.9。**未实车验证**。

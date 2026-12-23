@@ -245,3 +245,8 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - C11CarTool v0.7.0-rc.1（v67，纯按钮/数值/图像、无输入框）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.7.0-rc.1> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.7.0-rc.1>
 - CarAdb 助手 v4.8（v11，内置底座 rc.6）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v4.8> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v4.8>
 - 底座启动自动预热常驻 c11d（真实进度/等待式修复/就绪后自动授权目录权限）；CarTool 删掉全部输入框，所有功能变成直观按钮+DriveView 仪表图+数值；详见 `docs/releases/C11Privilege-v0.9.0-rc.6.md` / `C11CarTool-v0.7.0-rc.1.md` / `CarAdbAssistant-v4.8.md`。
+### 2026-12-23 15:30 更新：CarTool 0.8.0-rc.1（7 页示例程序 + 全屏仪表盘 + 默认主题/预览）+ 底座 rc.7 + 助手 v4.9
+- C11Privilege v0.9.0-rc.7（v14）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.7> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.7> — [说明](docs/releases/C11Privilege-v0.9.0-rc.7.md)（H5 `/debug` 直接打开显示“正在开发中”）
+- C11CarTool v0.8.0-rc.1（v68）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.1> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.1> — [说明](docs/releases/C11CarTool-v0.8.0-rc.1.md)
+- CarAdb 助手 v4.9（v12，内置底座 rc.7）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v4.9> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v4.9>
+- 默认主题离线预览：[HTML](docs/previews/default_theme_preview.html) · [PNG 截图](docs/previews/default_theme_preview.png)；开源字体 Noto Sans SC（OFL 子集）+ Barlow Condensed（OFL）；完整说明见 release notes。

@@ -1,0 +1,127 @@
+package com.c11.cartool;
+
+import android.content.Context;
+
+import com.c11.base.BaseClient;
+import com.c11.linkclient.ActiveLinkClient;
+
+import org.json.JSONObject;
+
+/** ActiveLink 单连接监视器：语义 + 遥测 + 全量 raw 原始透传 + 回调，统一写入 CarStateStore。 */
+public final class ActiveLinkMonitor {
+    public static final String MODE_BOTH = "both", MODE_SEMANTIC = "semantic", MODE_RAW = "raw";
+    private static final ActiveLinkMonitor INST = new ActiveLinkMonitor();
+    public static ActiveLinkMonitor get() { return INST; }
+
+    private volatile ActiveLinkClient client;
+    private volatile Context app;
+    private volatile String activeMode = "";
+    private volatile boolean running = false, starting = false;
+
+    private final ActiveLinkClient.MessageHandler handler = new ActiveLinkClient.MessageHandler() {
+        @Override public void onMessage(String msg) { consume(msg); }
+    };
+
+    private ActiveLinkMonitor() { }
+
+    public boolean isRunning() { return running; }
+    public boolean isStarting() { return starting; }
+    public String activeMode() { return activeMode; }
+    public static String modeLabel(String mode) {
+        if (MODE_BOTH.equals(mode)) return "语义 + raw";
+        if (MODE_SEMANTIC.equals(mode)) return "仅语义/遥测";
+        if (MODE_RAW.equals(mode)) return "仅 raw 原始透传";
+        return "未启动";
+    }
+
+    public synchronized void start(Context ctx, String mode) {
+        if (ctx == null) return;
+        app = ctx.getApplicationContext();
+        final CarStateStore store = CarStateStore.get(app);
+        if (running || starting) stopInternal(false);
+        final String m = mode == null ? MODE_BOTH : mode;
+        starting = true;
+        activeMode = m;
+        store.monitorState = "启动中…"; store.monitorMode = modeLabel(m); store.monitorError = "";
+        store.addEvent("系统", "monitor 启动（" + modeLabel(m) + "）");
+        final Context c = app;
+        new Thread(new Runnable() { @Override public void run() {
+            try {
+                String token = BaseClient.currentToken();
+                if (token == null || token.isEmpty()) throw new Exception("无法获取 token（底座未运行？）");
+                ActiveLinkClient ac = new ActiveLinkClient(BaseClient.BASE, token, "com.c11.cartool",
+                        "C11 CarTool 示例程序", MainActivity.VERSION, handler);
+                if (MODE_BOTH.equals(m) || MODE_SEMANTIC.equals(m)) {
+                    ac.subscribeEdge("signal.*");
+                    ac.subscribeContinuous("telemetry.vehicle", 2);
+                    ac.callback("onTurn", "signal.turn");
+                }
+                if (MODE_BOTH.equals(m) || MODE_RAW.equals(m)) ac.subscribeRaw();
+                client = ac;
+                ac.start();
+                running = true;
+                store.monitorState = "监视中"; store.monitorMode = modeLabel(m);
+                store.addEvent("系统", "monitor started: " + modeLabel(m));
+            } catch (Throwable t) {
+                running = false;
+                store.monitorState = "启动失败"; store.monitorError = String.valueOf(t);
+                store.addEvent("系统", "monitor 启动失败: " + t);
+            } finally {
+                starting = false;
+                store.fireExternal();
+            }
+        }}, "cartool-link-start").start();
+    }
+
+    public synchronized void stop() { stopInternal(true); }
+
+    private void stopInternal(boolean log) {
+        final ActiveLinkClient c = client;
+        client = null; running = false;
+        activeMode = "";
+        if (app != null) {
+            CarStateStore s = CarStateStore.get(app);
+            s.monitorState = "未启动"; s.monitorMode = "";
+            if (log) s.addEvent("系统", "monitor stopped");
+            s.fireExternal();
+        }
+        if (c != null) {
+            new Thread(new Runnable() { @Override public void run() {
+                try { c.stop(); } catch (Throwable ignored) { }
+            }}, "cartool-link-stop").start();
+        }
+    }
+
+    private void consume(String msg) {
+        Context c = app;
+        if (c == null) return;
+        CarStateStore store = CarStateStore.get(c);
+        try {
+            JSONObject o = new JSONObject(msg);
+            String type = o.optString("type", "");
+            if ("telemetry".equals(type)) {
+                store.onTelemetry(o.optJSONObject("data"));
+            } else if ("event".equals(type)) {
+                String topic = o.optString("topic", "");
+                String value = o.optString("value", "");
+                JSONObject extra = o.optJSONObject("extra");
+                if (topic.startsWith("raw.someip.")) {
+                    int evt = -1;
+                    try { evt = Integer.parseInt(topic.substring("raw.someip.".length())); } catch (Throwable ignored) { }
+                    if (evt >= 0) store.onRaw(evt, value, extra);
+                } else {
+                    store.onSemanticEvent(topic, value, extra);
+                }
+            } else if ("invoke".equals(type)) {
+                store.addEvent("回调", "invoke " + o.optString("method") + " " + CarStateStore.compact(msg, 280));
+            } else if ("lease_expiring".equals(type) || "lease_expired".equals(type) || "overflow".equals(type)
+                    || "hello".equals(type) || "replay_gap".equals(type)) {
+                store.addEvent("系统", type + " " + CarStateStore.compact(msg, 220));
+            } else {
+                store.addEvent("系统", type + " " + CarStateStore.compact(msg, 260));
+            }
+        } catch (Throwable t) {
+            store.addEvent("系统", "无法解析帧: " + CarStateStore.compact(msg, 180));
+        }
+    }
+}

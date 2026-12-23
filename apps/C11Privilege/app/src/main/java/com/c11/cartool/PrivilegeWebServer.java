@@ -177,6 +177,13 @@ public final class PrivilegeWebServer {
                 handleActiveLink(sock, req);
                 return;
             }
+            // [2026-12-23 rc.7] H5 调试台仅内部调试：直接打开 /debug 显示“正在开发中”占位页；
+            // 仅带 embed=c11cartool 且持有当前每日 token 时返回真实调试页（不新增协议/不直连 c11d）。
+            if (path.equals("/debug") || path.startsWith("/debug?")) {
+                boolean embed = "c11cartool".equals(param(path, "embed")) && AuthToken.valid(tk);
+                sendWithType(sock, 200, embed ? debugHtml() : debugPlaceholderHtml(), "text/html; charset=utf-8");
+                return;
+            }
             // [2026-12-18 安全收口] 敏感/写入/执行接口统一强制当前每日 token；
             // 只读查询与 /api/info（token 引导）暂保持开放；白名单/调用方校验后续再加。
             boolean carPath = path.equals("/api/car") || path.startsWith("/api/car/");
@@ -194,12 +201,6 @@ public final class PrivilegeWebServer {
                         + (tk == null ? "no-token" : "bad-token") + ")");
                 send(sock, 401, "{\"success\":false,\"code\":401,"
                         + "\"error\":\"invalid token: pass current daily token as ?t=<token> (see /api/info)\"}");
-                return;
-            }
-
-            // [2026-12-22] 同源 H5 调试台：仅回环服务提供，页面只调现有 HTTP API（不新增协议/不直连 c11d）。
-            if (path.equals("/debug") || path.startsWith("/debug?")) {
-                sendWithType(sock, 200, debugHtml(), "text/html; charset=utf-8");
                 return;
             }
 
@@ -2325,6 +2326,30 @@ public final class PrivilegeWebServer {
     }
 
     /** [2026-12-22] 读取同源 H5 调试台页面（assets/debug.html）；失败返回最小错误页。 */
+    private String debugPlaceholderHtml() {
+        return "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
+                + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                + "<title>C11Privilege 调试台 · 正在开发中</title><style>"
+                + "html,body{height:100%;margin:0;background:#070b14;color:#e8eef9;"
+                + "font-family:'Noto Sans SC','Microsoft YaHei',system-ui,sans-serif}"
+                + "body{display:flex;align-items:center;justify-content:center}"
+                + ".card{max-width:560px;margin:24px;padding:44px 40px;border-radius:22px;"
+                + "background:linear-gradient(145deg,#111a2c,#0c1322);border:1px solid #24324a;"
+                + "box-shadow:0 24px 80px rgba(0,0,0,.55);text-align:center}"
+                + ".badge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;"
+                + "background:rgba(51,84,255,.14);border:1px solid rgba(51,84,255,.5);color:#8fa8ff;"
+                + "font-size:12px;letter-spacing:.12em}"
+                + ".dot{width:8px;height:8px;border-radius:50%;background:#fc6408;box-shadow:0 0 12px #fc6408}"
+                + "h1{margin:24px 0 12px;font-size:40px;letter-spacing:.06em;font-weight:700;color:#fff}"
+                + "p{margin:0;color:#8fa0b8;font-size:15px;line-height:1.9}"
+                + ".bar{height:4px;border-radius:4px;background:#172033;margin:28px auto 0;max-width:280px;overflow:hidden}"
+                + ".bar i{display:block;width:40%;height:100%;border-radius:4px;background:linear-gradient(90deg,#3354ff,#38bdf8)}"
+                + ".foot{margin-top:18px;font-size:12px;color:#52627a;letter-spacing:.08em}"
+                + "</style></head><body><main class=\"card\"><div class=\"badge\"><span class=\"dot\"></span>C11PRIVILEGE · H5 CONSOLE</div>"
+                + "<h1>正在开发中</h1><p>H5 调试台暂留作内部调试使用，当前版本未对外开放。<br>请通过 CarTool / ActiveLink / HTTP API 接入底座。</p>"
+                + "<div class=\"bar\"><i></i></div><div class=\"foot\">BUILDING · STAY TUNED</div></main></body></html>";
+    }
+
     private String debugHtml() {
         try {
             java.io.InputStream in = appCtx.getAssets().open("debug.html");

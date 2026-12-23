@@ -130,3 +130,14 @@ apps/C11CarTool/
 - 新增 `DriveView` Canvas 车辆仪表图（车体/轮/转向箭头/锁/车速/原始档位/电压条/方向盘/通道 chip），由 /api/info + live + ActiveLink 遥测刷新。
 - 8 页全部预设按钮：总览（刷新仪表/完整状态/Settings/H5/手机助手）；车辆状态（state/vehicle 9 get/catalog/wheel/record/acl/link/fuse/boot-adb）；车控（空调/风量1–7/主副驾22/24/26/28/循环/受限/氛围灯4色/演示位置地址/4 SDK开关/方控3模式4映射模拟清除）；通用通道（someip 原生1004/1005、UDP 1004/1005、采样4、daemon 预设、leap-bridge列表/sync、exec 5预设）；ActiveLink（语义+raw/仅语义/仅raw/停止 + 事件显示）；录像（状态/清理/目录水位 + 动态片段【标重要/取消/删除】按钮）；系统（grant×3/adb-tn/boot-adb/logserver/fuse/df/acl 全按钮确认）；安装/更新（update/preflight/status/modes/打开底座/更新中心/H5/助手v4.8二维码与下载）。
 - APK **110,842 B / SHA-256 `47bc409763f60a1b7bf91f1fc95fe09fb7b051062e76bcb3871af8f6fea0e16f`**；badging v67/0.7.0-rc.1；dex 核对 `EditText=False`、`DriveView=True`、`subscribeRaw=True`；说明 `docs/releases/C11CarTool-v0.7.0-rc.1.md`。**未实车验证/点检**。
+## 2026-12-23 15:30 重做：对接底座的 7 页示例程序 + 全屏仪表盘（0.8.0-rc.1 / v68）
+- 定位收口为示例/示范客户端：7 页 总览/车辆信息/能源·充电/车控/信号中心/实时事件/全屏仪表盘；移除录像（专门套件）、系统·权限运维、更新/安装/手机助手、H5 可见入口、任意 exec/调试表单；无 EditText（dex 核对 False）。
+- 新增 `CarStateStore` + `ActiveLinkMonitor`（单 SSE：signal.* / telemetry.vehicle / 全量 raw.* / onTurn 回调 / 操作结果）；右侧可折叠实时面板（实时数值 + 事件流筛选/暂停/清空，折叠状态持久化）。
+- 信号中心：内嵌 `signals_catalog.json`（351 CAN + 12 WHEEL 中文名/信号名/描述）；全量 363 行 raw 参考表（hex/u32/i32/double/时间/计数/等待上报，筛选 全部/CAN/WHEEL/已收到）。
+- 车控全部按钮/Spinner/+/− 步进：风量 1–7、主副驾 16–32℃、氛围灯预设+R/G/B 0–255、方控 12 键 + 3 动作下拉；写操作确认；受限项显式保留。
+- 全屏仪表盘页：第一步 仪表盘让位1004 / 仪表盘清空1005（二选一原生 SOME/IP）；第二步 投屏仪表盘 + 下方已保存主题（默认上次使用，否则内置“默认主题”）；导入 `.cpdash.json`（ACTION_OPEN_DOCUMENT、≤3MB、v1.16 校验）、主屏预览、移除、选择持久化、停止投屏并恢复原仪表。
+- 原生副屏：`DisplayManager.getDisplay(2)` + `ActivityOptions.setLaunchDisplayId(2)` 启动同 App `DashboardActivity`；不使用 ADB/am start/exec。
+- 字体：Noto Sans SC 子集（GB2312+ASCII，3.73MB，可变字重，OFL）+ Barlow Condensed Medium/SemiBold（OFL）打包 `assets/fonts`；原生引擎 condensed/digital 已接入 Barlow；许可文本同目录。
+- 默认主题：`assets/dashboards/default.cpdash.json`，显示名仅“**默认主题**”（无品牌名）；v1.16 / driving / 41 顶层 48 递归层 / 3 个 params；离线预览 `docs/previews/default_theme_preview.html` + PNG 截图（模拟数据）。套件 preview v1.16 校验通过。
+- 自研原生主题引擎 `com.c11.cartool.dashboard`（Expr/ThemeModel/ThemeRenderer/SvgPathParser）：v1.16 表达式/函数/颜色 token/params/图层/微件/动画覆盖；ThemeModel.parse 默认主题 + 5 个套件示例全部通过；近似项：fillGradientY 未做双轴合成、blur/glow/椭圆渐变/图片 hueRotate 近似、主题级 exit 不自动播、spring/lerp 指数缓动；未真机像素级验证。
+- APK **3,059,896 B / SHA-256 `bd599675f4240b2352d64ae6137d749bddc2369c82c7364edcfc2260c973a9d3`**；15 组离线测试全过；**未实车验证**（车锁/哨兵 ON）：7 页界面、363 raw 实时、1004/1005 恢复、display 2 投屏、主题实机渲染。
