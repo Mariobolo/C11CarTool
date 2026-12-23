@@ -250,3 +250,6 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - C11CarTool v0.8.0-rc.1（v68）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.1> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.1> — [说明](docs/releases/C11CarTool-v0.8.0-rc.1.md)
 - CarAdb 助手 v4.9（v12，内置底座 rc.7）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v4.9> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v4.9>
 - 默认主题离线预览：[HTML](docs/previews/default_theme_preview.html) · [PNG 截图](docs/previews/default_theme_preview.png)；开源字体 Noto Sans SC（OFL 子集）+ Barlow Condensed（OFL）；完整说明见 release notes。
+### 2026-12-23 15:50 CarTool v0.8.0-rc.2（1004/1005 配置 1=启动、0=恢复）
+- C11CarTool v0.8.0-rc.2（v69）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.2> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.2> — [说明](docs/releases/C11CarTool-v0.8.0-rc.2.md)
+- 修正：1004=仪表盘渲染内容避让、1005=仪表盘内容腾出位置；启动 event=1，新增【恢复原仪表（1004=0 / 1005=0）】；停止/退出自动归零；切换方式先旧=0再新=1。

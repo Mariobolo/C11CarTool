@@ -27,6 +27,7 @@ import android.widget.Toast;
 
 import com.c11.base.BaseClient;
 import com.c11.cartool.dashboard.DashboardController;
+import com.c11.cartool.dashboard.DashHandoff;
 import com.c11.cartool.dashboard.ThemeModel;
 import com.c11.cartool.dashboard.ThemeStore;
 
@@ -52,7 +53,7 @@ import java.util.concurrent.Executors;
  * 只有数值、图像、按钮、下拉与 +/− 步进；无输入框；不承担录像/系统运维/更新安装。
  */
 public final class MainActivity extends Activity {
-    public static final String VERSION = "0.8.0-rc.1";
+    public static final String VERSION = "0.8.0-rc.2";
     private static final int REQ_IMPORT_THEME = 4301;
     private static final String PREFS = "cartool_ui";
     private static final String[] PAGE_TITLES = {"总览", "车辆信息", "能源·充电", "车控", "信号中心", "实时事件", "全屏仪表盘"};
@@ -1134,10 +1135,11 @@ public final class MainActivity extends Activity {
         LinearLayout s1 = card("第一步 · 让出仪表盘空间（两种方式，用户自选其一）", "通过底座原生 SOME/IP 触发；需 c11d/pump 就绪（首次 pump 可能 15–25s）", UiKit.AMBER);
         addFlow(s1,
                 UiKit.btn(this, "仪表盘让位1004", UiKit.AMBER, new View.OnClickListener() { @Override public void onClick(View v) { confirmHandoff("1004"); } }),
-                UiKit.btn(this, "仪表盘清空1005", UiKit.BLUE, new View.OnClickListener() { @Override public void onClick(View v) { confirmHandoff("1005"); } }));
+                UiKit.btn(this, "仪表盘清空1005", UiKit.BLUE, new View.OnClickListener() { @Override public void onClick(View v) { confirmHandoff("1005"); } }),
+                UiKit.ghostBtn(this, "恢复原仪表（1004=0 / 1005=0）", UiKit.RED, new View.OnClickListener() { @Override public void onClick(View v) { confirmRestoreHandoff(); } }));
         handoffStatus = UiKit.tv(this, "当前方式：未选择", 12, UiKit.FG, false, true);
         handoffStatus.setPadding(dp(4), dp(6), 0, dp(2)); s1.addView(handoffStatus);
-        note(s1, "两种方式任选一种即可（不自动替用户选）。原生 SOME/IP 由底座执行：c11d 就绪毫秒级；否则回退 pump。请驻车/授权车辆研究。");
+        note(s1, "两种方式任选一种即可（不自动替用户选）：1004=仪表盘渲染内容避让，1005=仪表盘内容腾出位置；两者都是设置对应配置为 1 启动、0 恢复。\n点击启动只把所选 event 置 1；【恢复原仪表】与【停止投屏】会把 1004=0、1005=0 归零。原生 SOME/IP 由底座执行：c11d 就绪毫秒级，否则回退 pump。请驻车/授权车辆研究。");
         page.addView(s1);
 
         LinearLayout s2 = card("第二步 · 选择主题并投屏", "投屏按钮下方为已保存主题；默认选中上次使用的主题，无记录则内置“默认主题”", UiKit.GREEN);
@@ -1157,13 +1159,15 @@ public final class MainActivity extends Activity {
         themeSelectedInfo.setPadding(dp(4), dp(4), 0, dp(2)); s2.addView(themeSelectedInfo);
         dashStatus = UiKit.tv(this, "未投屏", 12, UiKit.FG, true, true);
         dashStatus.setPadding(dp(4), dp(4), 0, dp(2)); s2.addView(dashStatus);
-        addFlow(s2, UiKit.btn(this, "停止投屏并恢复原仪表", UiKit.RED, new View.OnClickListener() { @Override public void onClick(View v) {
+          addFlow(s2, UiKit.btn(this, "停止投屏并恢复原仪表", UiKit.RED, new View.OnClickListener() { @Override public void onClick(View v) {
+            DashboardController.suppressAutoRestore = true;
             DashboardController.stop();
             handoffDone = false; handoffMethod = "";
-            updateHandoffAndDashStatus();
             refreshDashboardStatus();
-            Toast.makeText(MainActivity.this, "已停止投屏。再次投屏请重新完成第一步", Toast.LENGTH_LONG).show();
-            store.addEvent("操作", "停止投屏 / 退出全屏仪表盘");
+            handoffStatus.setTextColor(UiKit.AMBER);
+            handoffStatus.setText("已停止投屏；正在恢复原仪表（1004=0 / 1005=0）…");
+            store.addEvent("操作", "停止投屏 / 退出全屏仪表盘，准备恢复 1004=0 / 1005=0");
+            ui.postDelayed(new Runnable() { @Override public void run() { restoreHandoff("停止投屏并恢复原仪表"); } }, 900L);
         }}));
         note(s2, "投屏实现：DisplayManager 获取 display 2 → ActivityOptions.setLaunchDisplayId(2) 启动 DashboardActivity；不使用 ADB/am start/exec。仪表屏若不可触控，请在 CarTool 本页点停止。所选主题自动记忆。");
         page.addView(s2);
@@ -1172,42 +1176,92 @@ public final class MainActivity extends Activity {
 
     private void confirmHandoff(final String evt) {
         final String label = "1004".equals(evt) ? "仪表盘让位1004" : "仪表盘清空1005";
+        final String meaning = "1004".equals(evt) ? "仪表盘渲染内容避让" : "仪表盘内容腾出位置";
         new AlertDialog.Builder(this)
-                .setTitle("确认：" + label)
-                .setMessage("将向底座发送原生 SOME/IP event=" + evt + "（service=36935, instance=36936, group=37168, app=meditation_pub, value=1）。\n\n原生发布需要 c11d/pump 就绪，首次可能 15–25s；仅驻车/授权研究使用。")
+                .setTitle("确认启动：" + label)
+                .setMessage(meaning + "：将向底座发送原生 SOME/IP event=" + evt + " value=1（service=36935, instance=36936, group=37168, app=meditation_pub）。\n\n对应配置=1 启动；之后用【恢复原仪表】或【停止投屏】设置 1004=0、1005=0 恢复。\n原生发布需要 c11d/pump 就绪，首次可能 15–25s；仅驻车/授权研究使用。")
                 .setPositiveButton("确认发送", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) { sendHandoff(evt, label); }
+                    @Override public void onClick(DialogInterface d, int w) { sendHandoff(evt, label, false); }
                 }).setNegativeButton("取消", null).show();
     }
 
-    private void sendHandoff(final String evt, final String label) {
-        handoffStatus.setText("执行中：" + label + " · 等待底座原生发布…（首次 pump 可能 15–25s，请稍候）");
+    private void confirmRestoreHandoff() {
+        new AlertDialog.Builder(this)
+                .setTitle("确认恢复原仪表")
+                .setMessage("将向底座发送原生 SOME/IP event=1004 value=0、event=1005 value=0，把对应配置归零并恢复原仪表显示。\n\n如果当前正在投屏，建议使用第二步的【停止投屏并恢复原仪表】。")
+                .setPositiveButton("确认恢复", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        DashboardController.suppressAutoRestore = true;
+                        DashboardController.stop();
+                        handoffDone = false; handoffMethod = "";
+                        refreshDashboardStatus();
+                        restoreHandoff("恢复原仪表");
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void sendHandoff(final String evt, final String label, final boolean oldRestored) {
+        // 切换方式：若之前已成功启动另一种方式，先把它归零，再启动新方式
+        if (!oldRestored && handoffDone && !evt.equals(handoffMethod) && !handoffMethod.isEmpty()) {
+            final String old = handoffMethod;
+            handoffDone = false; handoffMethod = "";
+            handoffStatus.setTextColor(UiKit.AMBER);
+            handoffStatus.setText("切换方式：先把 " + old + "=0 恢复…");
+            store.addEvent("操作", "切换方式：恢复 " + old + "=0 → 再启动 " + evt + "=1");
+            DashHandoff.sendAsync(this, old, "0", new DashHandoff.Callback() { @Override public void done(final boolean ok, final String detail) {
+                ui.post(new Runnable() { @Override public void run() {
+                    if (!alive) return;
+                    if (ok) sendHandoff(evt, label, true);
+                    else {
+                        handoffStatus.setTextColor(UiKit.RED);
+                        handoffStatus.setText("切换前恢复 " + old + "=0 未成功：" + detail + "；未启动新方式，请先点【恢复原仪表】");
+                        store.addEvent("操作", "切换前恢复 " + old + "=0 失败：" + CarStateStore.compact(detail, 150));
+                    }
+                }});
+            }});
+            return;
+        }
+        DashHandoff.resetRestoreGate();
         handoffStatus.setTextColor(UiKit.AMBER);
+        handoffStatus.setText("执行中：" + label + " · event=" + evt + " value=1 启动 · 等待底座原生发布…（首次 pump 可能 15–25s，请稍候）");
         handoffDone = false;
         resultMeta.setText(label + " · 执行中…"); resultMeta.setTextColor(UiKit.MUTED); resultBody.setText("…");
-        final String path = "/api/someip?native=1&service=36935&instance=36936&group=37168&app=meditation_pub&prestop=" + enc("com.leapmotor.meditation") + "&event=" + evt + "&value=1";
-        bg.execute(new Runnable() { @Override public void run() {
-            final long t0 = System.currentTimeMillis();
-            String body = null, err = null;
-            try { body = BaseClient.getApi(path, 60000); } catch (Throwable t) { err = String.valueOf(t); }
-            final long el = System.currentTimeMillis() - t0; final String b = body, e = err;
+        final long t0 = System.currentTimeMillis();
+        DashHandoff.sendAsync(this, evt, "1", new DashHandoff.Callback() { @Override public void done(final boolean ok, final String detail) {
+            final long el = System.currentTimeMillis() - t0;
             ui.post(new Runnable() { @Override public void run() {
                 if (!alive) return;
-                boolean ok = false; String detail = "";
-                if (e != null) detail = "异常：" + e;
-                else if (b == null) detail = "无响应";
-                else {
-                    try {
-                        JSONObject o = new JSONObject(b);
-                        ok = o.optBoolean("success", false);
-                        detail = "通道=" + o.optString("channel", o.optString("via", "?")) + " · " + CarStateStore.compact(b, 140);
-                    } catch (Throwable t) { detail = CarStateStore.compact(b, 140); }
-                }
                 handoffDone = ok;
-                if (ok) { handoffMethod = evt; handoffStatus.setTextColor(UiKit.GREEN); handoffStatus.setText("已选择 " + evt + " · 成功 · " + el + "ms · " + detail); }
-                else { handoffStatus.setTextColor(UiKit.RED); handoffStatus.setText("已选择 " + evt + " · 未成功 · " + el + "ms · " + detail + "（可稍后重试）"); }
-                setResult(label, b == null ? detail : pretty(b), el, ok);
+                if (ok) {
+                    handoffMethod = evt; handoffStatus.setTextColor(UiKit.GREEN);
+                    handoffStatus.setText("已选择 " + evt + " · value=1 已启动 · " + el + "ms · " + detail);
+                } else {
+                    handoffStatus.setTextColor(UiKit.RED);
+                    handoffStatus.setText("已选择 " + evt + " · value=1 未成功 · " + el + "ms · " + detail + "（可稍后重试；恢复请点 1004=0/1005=0）");
+                }
+                setResult(label, detail, el, ok);
                 store.addEvent("操作", label + (ok ? " ✓ " : " ✕ ") + " " + el + "ms " + CarStateStore.compact(detail, 160));
+            }});
+        }});
+    }
+
+    /** 恢复原仪表：原生 SOME/IP 1004=0 与 1005=0（一次）。 */
+    private void restoreHandoff(final String label) {
+        handoffDone = false; handoffMethod = "";
+        handoffStatus.setTextColor(UiKit.AMBER);
+        handoffStatus.setText("恢复原仪表：正在发送 1004=0 / 1005=0 …");
+        final long t0 = System.currentTimeMillis();
+        DashHandoff.restoreOnceAsync(this, new DashHandoff.Callback() { @Override public void done(final boolean ok, final String detail) {
+            final long el = System.currentTimeMillis() - t0;
+            ui.post(new Runnable() { @Override public void run() {
+                if (!alive) return;
+                handoffDone = false; handoffMethod = "";
+                handoffStatus.setTextColor(ok ? UiKit.GREEN : UiKit.RED);
+                handoffStatus.setText("当前方式：已恢复原仪表（" + label + "）· 1004=0 / 1005=0 " + (ok ? "成功" : "部分失败") + " · " + el + "ms · " + detail);
+                resultMeta.setText((ok ? "● " : "✕ ") + "恢复原仪表 · " + el + "ms");
+                resultMeta.setTextColor(ok ? UiKit.GREEN : UiKit.RED);
+                resultBody.setText("1004=0 / 1005=0 恢复结果：\n" + detail);
+                store.addEvent("操作", "恢复原仪表（1004=0 / 1005=0）" + (ok ? " ✓ " : " ✕ ") + " " + el + "ms " + CarStateStore.compact(detail, 160));
             }});
         }});
     }

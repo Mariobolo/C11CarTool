@@ -10,6 +10,8 @@ import android.view.Display;
 public final class DashboardController {
     public static final int INSTRUMENT_DISPLAY_ID = 2;
     public static volatile DashboardActivity current;
+    /** CarTool 页停止/恢复时由页面自己等待 1004=0/1005=0 结果；避免 Activity 销毁时重复触发导致提前显示成功。 */
+    public static volatile boolean suppressAutoRestore = false;
 
     private DashboardController() { }
 
@@ -25,6 +27,8 @@ public final class DashboardController {
     public static void launchOnInstrument(Context ctx, String themeId) throws Exception {
         Display d = instrumentDisplay(ctx);
         if (d == null) throw new Exception("未发现仪表副屏 display " + INSTRUMENT_DISPLAY_ID + "（请确认车机副屏已启用）");
+        DashHandoff.resetRestoreGate();
+        suppressAutoRestore = false;
         Intent i = new Intent(ctx, DashboardActivity.class);
         i.putExtra(DashboardActivity.EXTRA_THEME_ID, themeId);
         i.putExtra(DashboardActivity.EXTRA_PREVIEW_MAIN, false);

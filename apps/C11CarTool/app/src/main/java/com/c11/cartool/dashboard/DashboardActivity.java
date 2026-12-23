@@ -165,6 +165,10 @@ public final class DashboardActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (DashboardController.current == this) DashboardController.current = null;
+        // 离开仪表盘（返回/长按退出/CarTool 停止）→ 原生 SOME/IP 1004=0、1005=0 恢复原仪表（一次）
+        if (!previewMain && isFinishing() && !DashboardController.suppressAutoRestore) {
+            try { DashHandoff.restoreOnceAsync(getApplicationContext(), null); } catch (Throwable ignored) { }
+        }
         ui.removeCallbacks(invalidateTick);
         try { if (store != null) store.removeListener(storeTick); } catch (Throwable ignored) { }
         super.onDestroy();

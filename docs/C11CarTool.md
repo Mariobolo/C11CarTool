@@ -141,3 +141,9 @@ apps/C11CarTool/
 - 默认主题：`assets/dashboards/default.cpdash.json`，显示名仅“**默认主题**”（无品牌名）；v1.16 / driving / 41 顶层 48 递归层 / 3 个 params；离线预览 `docs/previews/default_theme_preview.html` + PNG 截图（模拟数据）。套件 preview v1.16 校验通过。
 - 自研原生主题引擎 `com.c11.cartool.dashboard`（Expr/ThemeModel/ThemeRenderer/SvgPathParser）：v1.16 表达式/函数/颜色 token/params/图层/微件/动画覆盖；ThemeModel.parse 默认主题 + 5 个套件示例全部通过；近似项：fillGradientY 未做双轴合成、blur/glow/椭圆渐变/图片 hueRotate 近似、主题级 exit 不自动播、spring/lerp 指数缓动；未真机像素级验证。
 - APK **3,059,896 B / SHA-256 `bd599675f4240b2352d64ae6137d749bddc2369c82c7364edcfc2260c973a9d3`**；15 组离线测试全过；**未实车验证**（车锁/哨兵 ON）：7 页界面、363 raw 实时、1004/1005 恢复、display 2 投屏、主题实机渲染。
+## 2026-12-23 15:50 全屏仪表盘 1004/1005 恢复逻辑补全（0.8.0-rc.2 / v69）
+- 车友确认：1004=仪表盘渲染内容避让、1005=仪表盘内容腾出位置；两者设置对应配置为 **1 启动、0 恢复**。
+- 新增 `DashHandoff`：启动只发所选 event=1004|1005 **value=1**；新增按钮【恢复原仪表（1004=0 / 1005=0）】依次发 1004=0、1005=0 并逐项显示结果/耗时；【停止投屏并恢复原仪表】停止 Activity 后自动归零；仪表盘长按/返回退出（非 CarTool 接管时）由 `DashboardActivity.onDestroy` 自动发 0（一次）；主屏预览不触碰配置。
+- 切换方式（1004↔1005）：先恢复旧方式 =0，成功后才启动新方式 =1；失败中止并提示。启动未成功不绑定投屏；恢复成功后需重新启动才能再投。
+- `DashboardController.suppressAutoRestore` 防重复/提前显示成功；`restoreOnceAsync` 一次恢复。
+- APK **3,069,412 B / SHA-256 `7b2e5ea86e221108fa8260f7d63ced5abf864a7480cb9658ee0067c3a7cd1258`**；dex 含 DashHandoff/恢复文案/无 EditText；clean 构建成功。**未实车验证**（车锁/哨兵 ON）：1004=1/1005=1 实际视觉、0 恢复、切换 0→1、退出长按归零需实车确认。
