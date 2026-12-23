@@ -128,7 +128,7 @@ public final class ExecChannels {
          * 高于上限时按 PumpBudget.MAX_MS 截断，并严格按预算放弃等待。
          * 计算集中在 PumpBudget.budgetMs()（纯 JVM 可单测）：正值夹到 [30s, 60s]，<=0 取 60s。
          */
-        private Sh.Result execLocked(String cmd, long start, long timeout) {
+        private Sh.Result execLockedInner(String cmd, long start, long timeout, StringBuilder diag) {
             final long budget = PumpBudget.budgetMs(timeout);
             final long deadlineAll = start + budget;
             // ★ 每次调用生成唯一文件名，彻底避免与其他 App 冲突
@@ -168,6 +168,7 @@ public final class ExecChannels {
                 String r1 = Sh.httpGetLocal(PORT, "/api/df-run?t=" + AuthToken.current(),
                         (int) Math.max(1000L, Math.min(90000L, deadlineAll - System.currentTimeMillis())));
                 Log.i(TAG, "pump[1] df-run -> " + trunc(r1));
+                diag.append("df-run=").append(trunc(r1)).append("; ");
 
                 /*
                  * 3. 重建 leap_logcat：close → 1.8s → open → 9s，让新进程加载 hook 后的库；
@@ -175,7 +176,8 @@ public final class ExecChannels {
                  *    （更早的“进程已在就跑”“只 open 不 close”“无条件重建”等策略已废弃，
                  *      当前实现全程在本锁内串行执行。）
                  */
-                Sh.httpGetLocal(PORT, "/api/logserver?op=close&t=" + AuthToken.current(), 15000);
+                String r2close = Sh.httpGetLocal(PORT, "/api/logserver?op=close&t=" + AuthToken.current(), 15000);
+                diag.append("close=").append(trunc(r2close)).append("; ");
                 Thread.sleep(1800);
                 if (System.currentTimeMillis() >= deadlineAll) {
                     return incompleteResult(outFile, start, null, false);
@@ -183,6 +185,7 @@ public final class ExecChannels {
                 String r3open = Sh.httpGetLocal(PORT, "/api/logserver?op=open&t=" + AuthToken.current(),
                         (int) Math.max(1000L, Math.min(30000L, deadlineAll - System.currentTimeMillis())));
                 Log.i(TAG, "pump[3] close+open -> " + trunc(r3open));
+                diag.append("open=").append(trunc(r3open)).append("; ");
                 Thread.sleep(9000);   // 等进程真正启动并加载 hook 后的库
 
                 // 4. 触发
@@ -193,6 +196,7 @@ public final class ExecChannels {
                         "/api/leap-bridge?sync=system_log_service&t=" + AuthToken.current(),
                         (int) Math.max(1000L, Math.min(60000L, deadlineAll - System.currentTimeMillis())));
                 Log.i(TAG, "pump[4] trigger -> " + trunc(r4));
+                diag.append("trigger=").append(trunc(r4)).append("; outFile=").append(id).append("; ");
 
                 // 5. 轮询输出：从触发完成起至少等 20 秒。
                 long triggerDone = System.currentTimeMillis();
@@ -215,6 +219,7 @@ public final class ExecChannels {
                                 out = out.substring(0, mp);
                                 markerFound = true;
                                 Log.i(TAG, "pump: 读到输出 " + out.length() + " 字符, exit=" + exitCode);
+                                diag.append("marker=").append(exitCode).append("; ");
                                 break;
                             } catch (Throwable bad) {
                                 // 标记尚未写完（半行）继续等
@@ -224,7 +229,9 @@ public final class ExecChannels {
                     Thread.sleep(400);
                 }
                 if (out == null) out = "";
+                diag.append("outLen=").append(out.length()).append("; ");
                 if (!markerFound) {
+                    diag.append("marker=none; ");
                     boolean hasOut = out.length() > 0;
                     boolean budgetSpent = System.currentTimeMillis() >= deadlineAll - 50;
                     if (budgetSpent) {
@@ -300,6 +307,16 @@ public final class ExecChannels {
         /** 当前是否有 pump 正在执行（诊断/测试用；不加锁读取）。 */
         public static boolean isBusy() {
             return EXEC_LOCK.isLocked();
+        }
+
+        /** [rc.8-hotfix] 最近一次 pump 内部阶段摘要：df-run / logserver close / open / trigger 返回 + out 文件/标记。 */
+        private static volatile String LAST_STAGE = "";
+        public static String lastStage() { return LAST_STAGE; }
+
+        private Sh.Result execLocked(String cmd, long start, long timeout) {
+            StringBuilder diag = new StringBuilder();
+            try { return execLockedInner(cmd, start, timeout, diag); }
+            finally { LAST_STAGE = diag.toString(); }
         }
 
         @Override

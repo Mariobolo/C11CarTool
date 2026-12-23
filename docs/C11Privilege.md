@@ -178,3 +178,7 @@ link.start();
 - 主页自检新增“预热诊断”单行 + 【复制诊断】按钮（完整状态/token长度/c11d.bin大小/pumpBusy/最近轮详情/尝试日志/冲突提示，不含 token 明文）。
 - `LeapmotorBridge.setAmbientLight`：RGB/a 夹取 0..255；返回 accepted/effectConfirmed:false/note（transact 接受≠肉眼生效；status 仅参考）。
 - APK **2,730,932 B / SHA-256 `0da8acdd6e92006a2bd2f61cedfb081a4bf424950bedd61e131aebbbecc06b5f`**；助手 v5.0 **21,924,399 B / `9da83935…`**（v13，内置 rc.8 哈希一致）；15组离线测试过；**未实车验证**。
+## 2026-12-23 17:45 c11d 诊断 hotfix（0.9.0-rc.9 / v16）+ 助手 v5.1
+- 车友 rc.8 日志：每轮 pump 31s、exit=-1、exit_code_unknown、out 空无 marker、no_pong；token len48 正常，c11d.bin=asset。
+- rc.9：`PumpChannel.lastStage()` 记录 df-run/close/open/trigger/outLen/marker；bootstrap 每轮日志与诊断追加 lastPumpStage；失败后 pump echo `C11_PUMP_PROBE_OK` 自检（echo 都失败→立即判 pump/DF/logserver 冲突）；`lastPingDetail` 记录 ping 具体错误（unauthorized/Connection refused/SocketTimeoutException 等）；lastPumpProbe；诊断文本/主页单行同步。
+- base **2,733,640 B / 69c7c95ba9eb0fab056477788e2fed16ef965fb7ba30be755e23df8e01e931c1**（SUMS 013ca00d…）；助手 v5.1 **21,924,399 B / d2c8fb93da0ad9ad94468ad165b8541b3725fb43f93b33096d1850c9c20d0409**（v14，内置 rc.9 哈希一致）。未实车验证。

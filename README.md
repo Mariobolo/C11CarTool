@@ -257,3 +257,7 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - C11Privilege v0.9.0-rc.8（v15）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.8> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.8> — [说明](docs/releases/C11Privilege-v0.9.0-rc.8.md)
 - C11CarTool v0.8.0-rc.3（v70）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.3> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.3> — [说明](docs/releases/C11CarTool-v0.8.0-rc.3.md)
 - CarAdb 助手 v5.0（v13，内置 rc.8）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v5.0> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v5.0>
+### 2026-12-23 17:45 c11d 诊断 hotfix：底座 v0.9.0-rc.9 + 助手 v5.1
+- C11Privilege v0.9.0-rc.9（v16）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.9> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.9> — [说明](docs/releases/C11Privilege-v0.9.0-rc.9.md)
+- CarAdb 助手 v5.1（v14，内置 rc.9）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v5.1> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v5.1>
+- rc.9 新增 pump 阶段返回（df-run/close/open/trigger/outLen/marker）、失败后 echo 自检、ping 具体错误（unauthorized/refused/timeout）；车友更新后再复制诊断即可判定冲突点。

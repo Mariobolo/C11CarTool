@@ -48,6 +48,7 @@ public final class C11dBootstrap {
     private static volatile boolean ready = false;
     private static volatile int attempt = 0;
     private static volatile String lastChannel = "", lastExit = "", lastFailReason = "", lastOutput = "", lastProbe = "", lastDuration = "";
+    private static volatile String lastPumpStage = "", lastPingDetail = "", lastPumpProbe = "";
     private static final List<String> LOGS = new ArrayList<String>();
 
     private C11dBootstrap() { }
@@ -89,6 +90,9 @@ public final class C11dBootstrap {
             o.put("lastDuration", lastDuration);
             o.put("lastOutput", lastOutput);
             o.put("lastProbe", lastProbe);
+            o.put("lastPumpStage", lastPumpStage);
+            o.put("lastPingDetail", lastPingDetail);
+            o.put("lastPumpProbe", lastPumpProbe);
         } catch (Throwable ignored) { }
         return o;
     }
@@ -108,7 +112,7 @@ public final class C11dBootstrap {
         try {
             sb.append("=== C11Privilege 底座诊断（复制给开发者） ===\n");
             sb.append("生成时间: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append('\n');
-            sb.append("baseVersion: ").append("0.9.0-rc.8").append('\n');
+            sb.append("baseVersion: ").append("0.9.0-rc.9").append('\n');
             JSONObject st = statusJson();
             sb.append("bootstrap: ").append(st.toString()).append('\n');
             String tok = "";
@@ -129,6 +133,9 @@ public final class C11dBootstrap {
                     .append(" failReason=").append(lastFailReason).append(" duration=").append(lastDuration)
                     .append(" lastProbe=").append(lastProbe).append('\n');
             sb.append("lastOutput=").append(lastOutput).append('\n');
+            sb.append("lastPingDetail=").append(lastPingDetail).append('\n');
+            sb.append("lastPumpStage=").append(lastPumpStage).append('\n');
+            sb.append("lastPumpProbe=").append(lastPumpProbe).append('\n');
             sb.append("--- attempt logs ---\n").append(attemptLogsText()).append('\n');
             sb.append("提示: pump 忙/无输出/无退出标记 可能由 BootAdb、日志工具或其它写 /sdcard/.c/run 的 App 冲突引起；\n");
             sb.append("      若 lastOutput 含 Permission denied/SELinux/cannot execute/Address already in use 请一并反馈。\n");
@@ -145,7 +152,7 @@ public final class C11dBootstrap {
         if (!RUNNING.compareAndSet(false, true)) return;
         final Context app = ctx.getApplicationContext();
         startedAt = System.currentTimeMillis(); updatedAt = startedAt; ready = false; attempt = 0; lastError = "";
-        lastChannel = lastExit = lastFailReason = lastOutput = lastProbe = lastDuration = "";
+        lastChannel = lastExit = lastFailReason = lastOutput = lastProbe = lastDuration = ""; lastPumpStage = lastPingDetail = lastPumpProbe = "";
         synchronized (C11dBootstrap.class) { LOGS.clear(); }
         logLine("requestAsync start");
         setPhase("queued", "已排队自动预热 c11d（每轮 pump 最长 60s，正常约 15–30s）…");
@@ -204,6 +211,7 @@ public final class C11dBootstrap {
 
         String cmd = "cp " + LOCAL_BIN + " " + DEV_BIN + " && chmod 755 " + DEV_BIN
                 + " && exec " + DEV_BIN + " --port " + PORT + " --token-file " + TOKEN_FILE;
+        boolean pumpProbeDone = false;
         for (int i = 1; i <= MAX_ATTEMPTS; i++) {
             attempt = i;
             if (i > 1) sleep(1800L);
@@ -215,6 +223,7 @@ public final class C11dBootstrap {
             Sh.Result r = null;
             try { r = Sh.run(cmd, PUMP_TIMEOUT_MS); } catch (Throwable e) { logLine("attempt " + i + " Sh.run exception: " + e); }
             long dur = System.currentTimeMillis() - t0;
+            lastPumpStage = tail(ExecChannels.PumpChannel.lastStage(), 420);
             lastChannel = r == null ? "null" : (r.channel == null ? "?" : r.channel);
             lastExit = r == null ? "?" : String.valueOf(r.exit);
             lastFailReason = r == null ? "null_result" : (r.failReason == null ? "" : r.failReason);
@@ -222,7 +231,7 @@ public final class C11dBootstrap {
             String out = r == null ? "" : tail((r.out == null ? "" : r.out) + " " + (r.err == null ? "" : r.err), 480);
             lastOutput = out;
             logLine("attempt " + i + "/" + MAX_ATTEMPTS + " ch=" + lastChannel + " exit=" + lastExit + " fail=" + lastFailReason
-                    + " dur=" + lastDuration + " out=[" + out + "]");
+                    + " dur=" + lastDuration + " out=[" + out + "] stage=[" + lastPumpStage + "]");
             // 探活：给 pump 触发后的 c11d 最多 12s（pump 自身可能已等一部分）
             setPhase("probe", "第 " + i + "/" + MAX_ATTEMPTS + " 次：探活 c11d（通道=" + lastChannel + " exit=" + lastExit + "）…");
             boolean up = false;
@@ -231,9 +240,28 @@ public final class C11dBootstrap {
                 C11dChannel.invalidateAvailabilityCache();
                 if (C11dChannel.isAvailable()) { up = true; break; }
             }
-            lastProbe = up ? "available" : "no_pong";
+            if (up) { lastProbe = "available"; lastPingDetail = "pong"; }
+            else { lastPingDetail = pingDetail(tok); lastProbe = "no_pong(" + lastPingDetail + ")"; }
             logLine("attempt " + i + " probe=" + lastProbe);
             if (up) { onReady(ctx, i, lastChannel); return; }
+            // [rc.8-hotfix] 失败后做一次 pump echo 自检：区分“pump 本身没执行命令”与“c11d 启动/认证问题”
+            if (!pumpProbeDone) {
+                pumpProbeDone = true;
+                setPhase("pump_probe", "第 " + i + " 次失败后：pump 自检（echo C11_PUMP_PROBE_OK）…");
+                Sh.Result pr = null;
+                try { pr = Sh.run("echo C11_PUMP_PROBE_OK", PUMP_TIMEOUT_MS); } catch (Throwable t) { logLine("pump preflight exception: " + t); }
+                String pout = pr == null ? "" : tail((pr.out == null ? "" : pr.out) + " " + (pr.err == null ? "" : pr.err), 200);
+                lastPumpProbe = "ch=" + (pr == null ? "null" : pr.channel) + " exit=" + (pr == null ? "?" : pr.exit)
+                        + " fail=" + (pr == null ? "" : pr.failReason) + " dur=" + (pr == null ? "?" : (System.currentTimeMillis() - t0 - dur) + "ms")
+                        + " out=[" + pout + "] stage=[" + tail(ExecChannels.PumpChannel.lastStage(), 320) + "]";
+                logLine("pump preflight: " + lastPumpProbe);
+                boolean probeOk = pr != null && pr.ok() && pr.out != null && pr.out.contains("C11_PUMP_PROBE_OK");
+                if (!probeOk) {
+                    lastError = "pump 通道自检失败（连 echo 都没有正常返回）：pump 本身未真正执行命令；可能 DF/hook 未落、logserver 重建/trigger 失败，或被其它程序占用/覆盖 /sdcard/.c/run；" + lastPumpProbe;
+                    setPhase("failed", "pump 通道自检失败：echo 未返回（DF/trigger 冲突或外部占用）；请复制诊断反馈");
+                    break;
+                }
+            }
             boolean explicitFailure = r != null && !r.channelFailed && !r.timeout && !r.incomplete && r.failReason == null && r.exit > 0;
             if (Sh.Result.FAIL_CHANNEL_BUSY.equals(lastFailReason)) {
                 lastError = "pump 被占用（其它程序/BootAdb/日志工具正在执行；本轮未真正执行）";
@@ -265,6 +293,16 @@ public final class C11dBootstrap {
         catch (Throwable t) { logLine("auto repair failed: " + t); }
         setPhase("ready", "c11d 常驻已就绪（第 " + atAttempt + " 次，通道=" + (via == null ? "" : via) + "），权限已自动补齐");
         Log.i(TAG, "c11d 启动成功（attempt " + atAttempt + " via " + via + "）并完成自动权限修复");
+    }
+
+    private static String pingDetail(String tok) {
+        try {
+            C11dClient.Result pr = new C11dClient("127.0.0.1", PORT, tok == null ? "" : tok, 800).ping();
+            if (pr == null) return "null";
+            if (pr.ok && pr.pong) return "pong";
+            String e = pr.error == null || pr.error.isEmpty() ? pr.raw : pr.error;
+            return "error=" + tail(e, 100);
+        } catch (Throwable t) { return "exception=" + t; }
     }
 
     private static String readToken() {

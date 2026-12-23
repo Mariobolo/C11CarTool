@@ -1,18 +1,18 @@
-# CarAdb 车机助手 v5.0（手机端推荐下载 / 内置底座 rc.8）
+# CarAdb 车机助手 v5.1（手机端推荐下载 / 内置底座 rc.9）
 
-> 给车友**手机端**使用的 CarAdb 车机助手成品客户端（`com.car.adb`，v5.0 / versionCode 13），连接车机 WiFi ADB、安装/管理应用、白名单/Dock 快捷功能，并内置最新修复版 C11Privilege 底座。
+> 给车友**手机端**使用的 CarAdb 车机助手成品客户端（`com.car.adb`，v5.1 / versionCode 14），连接车机 WiFi ADB、安装/管理应用、白名单/Dock 快捷功能，并内置最新修复版 C11Privilege 底座。
 
 ## 下载
-- **GitHub Release v4.7**：https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v5.0
-- **GitHub APK 直连**：https://github.com/Mariobolo/C11CarTool/releases/download/car-adb-assistant-v5.0/car-adb-assistant.apk
-- **Gitee Release v4.7**：https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v5.0
-- 文件：`car-adb-assistant.apk`，**21,924,399 B**，SHA-256 `9da83935a572add9de0e7a46d864d330d2efa5008e6170e7cdc89b5564469adf`
-- 内置底座：**C11Privilege 0.9.0-rc.8 / versionCode 15**（2,730,932 B / `0da8acdd6e92006a2bd2f61cedfb081a4bf424950bedd61e131aebbbecc06b5f`）
+- **GitHub Release v4.7**：https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v5.1
+- **GitHub APK 直连**：https://github.com/Mariobolo/C11CarTool/releases/download/car-adb-assistant-v5.1/car-adb-assistant.apk
+- **Gitee Release v4.7**：https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v5.1
+- 文件：`car-adb-assistant.apk`，**21,924,399 B**，SHA-256 `d2c8fb93da0ad9ad94468ad165b8541b3725fb43f93b33096d1850c9c20d0409`
+- 内置底座：**C11Privilege 0.9.0-rc.9 / versionCode 16**（2,733,640 B / `69c7c95ba9eb0fab056477788e2fed16ef965fb7ba30be755e23df8e01e931c1`）
 - 历史：v4.5（`68C10938…`）、v4.6（`432e26ab…`）保留在各自 Release。
 
 ![CarAdb 车机助手 v4.7 下载二维码](assets/phone_assistant_qr.png)
 
-## v5.0 更新要点
+## v5.1 更新要点
 - **内置底座升级 rc.8（c11d 自动预热 60s 预算/6轮/诊断复制；氛围灯返回透明化；H5 占位保留）**：新增全量 SOME/IP 原始事件透传 `raw.someip.<evt>`（351 CAN + WHEEL 12 键；订阅 `raw.*`/`raw.someip.*`；`/api/state?source=raw` 快照；不污染 `signal.*`/telemetry/replay）；保留 rc.4 的权限自检 LED/一键修复、InstallEngine 缓存优先/系统兜底。
 - 助手 v4.6 修复继续保留：修复 `shareApk` 的 `Uri.fromFile`（新增只读 `C11FileProvider`，分享/系统安装 `content://` + 临时授权）；非 root 可直接唤起安装内置底座、root 安装失败回退；pm reason64 任何失败都回退 `shellinstall.dex(0x40)`；提权页显示内置底座版本。
 - 版本/关于页 v4.7 (versionCode 10)。
