@@ -51,7 +51,14 @@ public final class DashboardData {
         m.put("vehicle.speedText1", hasSpeed ? f1(speed) : "--");
 
         // 档位：底座仅给出原始枚举，PRND 映射未实车确认 → 主题统一显示 "--"
-        m.put("vehicle.gearText", "--");
+        // [0.8.0-rc.8] 已实车确认：raw=2→N、raw=3→D；P/R 原始值尚未标定，保留 "--" 占位
+        String gearText = "--";
+        Object rawGearObj = tel.get("gear");
+        if (isNum(rawGearObj)) {
+            double rg = num(rawGearObj, -1);
+            if (rg == 2) gearText = "N"; else if (rg == 3) gearText = "D";
+        }
+        m.put("vehicle.gearText", gearText);
         m.put("vehicle.isGearP", false);
         m.put("vehicle.rawGear", tel.get("gear")); // 扩展字段（非规范，仅供我们引擎调试；默认主题不依赖）
 
@@ -159,6 +166,42 @@ public final class DashboardData {
         m.put("vehicle.odoText", "--"); m.put("vehicle.pedestrianAlertState", -1);
         m.put("vehicle.pedestrianAlertKnown", false); m.put("vehicle.pedestrianAlertOff", false);
         m.put("vehicle.energyRecoveryMode", tel.get("energyRecoveryMode"));
+
+        // [0.8.0-rc.8] 行驶识别只读遥测 → 主题可用字段（未标定/未收到保持 "--" 占位）
+        String[] kpaKeys = {"tirePressurePos0KpaRaw", "tirePressurePos1KpaRaw", "tirePressurePos2KpaRaw", "tirePressurePos3KpaRaw"};
+        String[] tempKeys = {"tireTempPos0CRaw", "tireTempPos1CRaw", "tireTempPos2CRaw", "tireTempPos3CRaw"};
+        String[] kpaFields = {"tireFl", "tireFr", "tireRl", "tireRr"};
+        String[] wheelNames = {"左前", "右前", "左后", "右后"};
+        for (int wi = 0; wi < 4; wi++) {
+            Object kv = tel.get(kpaKeys[wi]); boolean hasK = isNum(kv);
+            double k = hasK ? num(kv, 0) : 0;
+            m.put("vehicle." + kpaFields[wi] + "Kpa", hasK ? k : null);
+            m.put("vehicle." + kpaFields[wi] + "KpaText", hasK ? i0(k) : "--");
+            m.put("vehicle." + kpaFields[wi] + "BarText", hasK ? String.format(Locale.US, "%.2f", k / 100.0) : "--");
+            Object tv = tel.get(tempKeys[wi]); boolean hasT = isNum(tv);
+            double tc = hasT ? num(tv, 0) : 0;
+            m.put("vehicle." + kpaFields[wi] + "TempText", hasT ? (i0(tc) + "°C") : "--");
+            m.put("vehicle." + kpaFields[wi] + "Summary", hasK || hasT ? (wheelNames[wi] + " " + (hasK ? i0(k) + "kPa" : "--") + " · " + (hasT ? i0(tc) + "°C" : "--")) : (wheelNames[wi] + " -- kPa · --°C"));
+        }
+        Object ot = tel.get("outsideTempC");
+        if (isNum(ot)) { double d = num(ot, 0); m.put("vehicle.outsideTempC", d); m.put("vehicle.outsideTempText", String.format(Locale.US, "%.1f°C", d)); }
+        Object it = tel.get("insideTempC");
+        if (isNum(it)) { double d = num(it, 0); m.put("vehicle.insideTempC", d); m.put("vehicle.insideTempText", String.format(Locale.US, "%.1f°C", d)); }
+        Object odo = tel.get("odometerKm");
+        if (isNum(odo)) m.put("vehicle.odoText", i0(num(odo, 0)));
+        Object thr = tel.get("throttlePositionRaw");
+        m.put("vehicle.throttleText", isNum(thr) ? (i0(num(thr, 0)) + "%") : "--");
+        Object ptc = tel.get("ptcOutletTempRaw");
+        m.put("vehicle.ptcTempText", isNum(ptc) ? (i0(num(ptc, 0)) + "°C") : "--");
+        Object bl = tel.get("brakeLampCtrlRaw");
+        m.put("vehicle.brakeLampText", isNum(bl) ? (num(bl, 0) != 0 ? "开" : "关") : "--");
+        Object aeb = tel.get("adasAebModeRaw");
+        m.put("vehicle.adasAebModeText", isNum(aeb) ? i0(num(aeb, 0)) : "--");
+        Object lka = tel.get("adasLkaModeRaw");
+        m.put("vehicle.adasLkaModeText", isNum(lka) ? i0(num(lka, 0)) : "--");
+        Object lk = tel.get("locked");
+        m.put("vehicle.lockText", (lk instanceof Boolean) ? (((Boolean) lk) ? "已锁" : "未锁") : "--");
+        m.put("vehicle.faultSummary", m.get("vehicle.faultCount") + " 项");
 
         // 导航/媒体：底座不提供
         m.put("navi.active", false); m.put("navi.showCard", false);

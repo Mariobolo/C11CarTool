@@ -110,11 +110,15 @@ public final class DashboardOverlay {
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
+        final boolean clear = themeId != null && themeId.endsWith("_clear");
+        o.clearBg = clear;
         int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN
                 | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        // [0.8.0-rc.8] 留空主题：透明背景，中部触摸穿透给下方飞屏地图；overlay 仍为顶层 TYPE_APPLICATION_OVERLAY，不被地图覆盖
+        if (clear) flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 type, flags, PixelFormat.RGBA_8888);
@@ -138,13 +142,14 @@ public final class DashboardOverlay {
     }
 
     private CarStateStore store;
+    private boolean clearBg = false;
 
     private static final class OverlayView extends View {
         private final DashboardOverlay o;
         OverlayView(DashboardOverlay o) {
             super(o.displayCtx);
             this.o = o;
-            setBackgroundColor(Color.BLACK);
+            setBackgroundColor(o.clearBg ? Color.TRANSPARENT : Color.BLACK);
             setKeepScreenOn(true);
         }
         @Override protected void onDraw(Canvas canvas) {

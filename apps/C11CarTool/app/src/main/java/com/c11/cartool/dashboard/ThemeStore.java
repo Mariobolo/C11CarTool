@@ -19,6 +19,9 @@ import java.util.List;
  */
 public final class ThemeStore {
     public static final String BUILTIN_ID = "default";
+    /** [0.8.0-rc.8] 内置多主题：默认=简约车速；备选=留空背景/全量信息/全量留空 */
+    public static final String[] BUILTIN_IDS = {"default", "minimal_clear", "full", "full_clear"};
+    public static final String[] BUILTIN_ASSETS = {"dashboards/default.cpdash.json", "dashboards/minimal_clear.cpdash.json", "dashboards/full.cpdash.json", "dashboards/full_clear.cpdash.json"};
     public static final int MAX_THEME_BYTES = 3 * 1024 * 1024;
     private static final String PREF = "c11_dashboard";
     private static final String KEY_LAST = "last_theme_id";
@@ -67,13 +70,18 @@ public final class ThemeStore {
     }
 
     private static void fillInfo(ThemeInfo info, String json, boolean builtin) {
+        fillInfo(info, json, builtin, builtin ? BUILTIN_ID : info.id);
+    }
+
+    private static void fillInfo(ThemeInfo info, String json, boolean builtin, String builtinId) {
         info.builtin = builtin;
-        info.id = builtin ? BUILTIN_ID : info.id;
+        info.id = builtin ? builtinId : info.id;
         info.size = json == null ? 0 : json.getBytes(java.nio.charset.Charset.forName("UTF-8")).length;
         try {
             ThemeModel m = ThemeModel.parse(json);
             info.name = m.name; info.author = m.author; info.version = m.version; info.minEngineVersion = m.minEngineVersion;
             if (!builtin) info.id = m.id;
+            if (builtin && (m.id == null || !m.id.equals(builtinId))) info.id = builtinId;
             info.valid = true; info.error = null;
         } catch (Throwable t) {
             info.valid = false; info.error = String.valueOf(t.getMessage() == null ? t.toString() : t.getMessage());
@@ -81,14 +89,16 @@ public final class ThemeStore {
         }
     }
 
-    /** 内置默认主题 + filesDir/themes/*.cpdash.json；内置永远排第一。 */
+    /** 内置主题（简约车速/留空/全量/全量留空）+ filesDir/themes/*.cpdash.json；内置排最前。 */
     public static List<ThemeInfo> list(Context ctx) {
         List<ThemeInfo> out = new ArrayList<>();
-        ThemeInfo def = new ThemeInfo(); def.id = BUILTIN_ID;
-        try { fillInfo(def, readAsset(ctx, "dashboards/default.cpdash.json"), true); }
-        catch (Throwable t) { def.builtin = true; def.valid = false; def.name = "默认主题"; def.error = "内置主题缺失: " + t; }
-        if (def.name == null || def.name.isEmpty()) def.name = "默认主题";
-        out.add(def);
+        for (int bi = 0; bi < BUILTIN_IDS.length; bi++) {
+            ThemeInfo def = new ThemeInfo(); def.id = BUILTIN_IDS[bi];
+            try { fillInfo(def, readAsset(ctx, BUILTIN_ASSETS[bi]), true, BUILTIN_IDS[bi]); }
+            catch (Throwable t) { def.builtin = true; def.valid = false; def.name = bi == 0 ? "简约车速" : BUILTIN_IDS[bi]; def.error = "内置主题缺失: " + t; }
+            if (def.name == null || def.name.isEmpty()) def.name = bi == 0 ? "简约车速" : BUILTIN_IDS[bi];
+            out.add(def);
+        }
         File[] fs = themesDir(ctx).listFiles();
         if (fs != null) {
             Arrays.sort(fs, new Comparator<File>() { @Override public int compare(File a, File b) { return a.getName().compareToIgnoreCase(b.getName()); }});
@@ -112,7 +122,10 @@ public final class ThemeStore {
     }
 
     public static ThemeModel load(Context ctx, String id) throws Exception {
-        if (id == null || id.isEmpty() || BUILTIN_ID.equals(id)) return ThemeModel.parse(readAsset(ctx, "dashboards/default.cpdash.json"));
+        if (id == null || id.isEmpty()) id = BUILTIN_ID;
+        for (int bi = 0; bi < BUILTIN_IDS.length; bi++) {
+            if (BUILTIN_IDS[bi].equals(id)) return ThemeModel.parse(readAsset(ctx, BUILTIN_ASSETS[bi]));
+        }
         File f = new File(themesDir(ctx), id + ".cpdash.json");
         if (!f.exists()) throw new Exception("主题不存在: " + id);
         return ThemeModel.parse(readFile(f));
@@ -133,7 +146,7 @@ public final class ThemeStore {
         } finally { try { in.close(); } catch (Throwable ignored) { } }
         String json = new String(bos.toByteArray(), "UTF-8");
         ThemeModel m = ThemeModel.parse(json); // throws with Chinese reason
-        if (BUILTIN_ID.equals(m.id)) throw new Exception("meta.id 不能使用内置保留 id: default");
+        for (String bid : BUILTIN_IDS) if (bid.equals(m.id)) throw new Exception("meta.id 不能使用内置保留 id: " + bid);
         if (m.id == null || !m.id.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,63}")) throw new Exception("meta.id 不合法（字母数字开头，仅字母数字_-, ≤64）");
         File f = new File(themesDir(ctx), m.id + ".cpdash.json");
         File tmp = new File(themesDir(ctx), m.id + ".tmp");

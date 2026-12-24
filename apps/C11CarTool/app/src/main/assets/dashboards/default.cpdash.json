@@ -1,809 +1,582 @@
 {
-  "schemaVersion": 1,
-  "minEngineVersion": "1.16",
-  "meta": {
-    "id": "default",
-    "name": "默认主题",
-    "author": "C11Suite",
-    "version": "1.0.0",
-    "description": "极简纯黑全液晶行车仪表：中央大号车速，左右对称刻度弧线围合，右侧能量卡整合电量、续航、功率与电压电流；仅以强调色与安全橙作小面积点亮。",
-    "scene": "driving"
+ "schemaVersion": 1,
+ "minEngineVersion": "1.16",
+ "meta": {
+  "id": "default",
+  "name": "简约车速",
+  "author": "C11Suite",
+  "version": "1.0.0",
+  "description": "极简深色车速仪表：中央大号车速、左侧挡位、右侧能量卡；仅以冰蓝与安全橙小面积点亮。",
+  "scene": "driving"
+ },
+ "params": [],
+ "tokens": {
+  "dark": {
+   "bg": "#FF070A10",
+   "bgDeep": "#FF04060A",
+   "bg2": "#FF0B1220",
+   "surface": "#D90D1522",
+   "surfaceHi": "#F2141F30",
+   "stroke": "#334A6386",
+   "strokeSoft": "#1F385070",
+   "textPrimary": "#FFF4F8FF",
+   "textSecondary": "#FFA7B8CC",
+   "textMuted": "#FF6A7E96",
+   "accent": "#FF4D9BFF",
+   "accent2": "#FF4CE0FF",
+   "accentDim": "#334D9BFF",
+   "ambientAccent": "#244D9BFF",
+   "ambientZero": "#004D9BFF",
+   "ok": "#FF28D987",
+   "safety": "#FFFF9E3D",
+   "warn": "#FFFFC14A",
+   "error": "#FFFF6666",
+   "errorFill": "#26FF6666",
+   "errorBorder": "#88FF6666",
+   "track": "#283A4E66",
+   "transparent": "#00000000",
+   "white": "#FFFFFFFF"
   },
-  "params": [
-    {
-      "key": "color",
-      "label": "强调色",
-      "type": "color",
-      "default": "blue",
-      "options": [
-        {
-          "value": "blue",
-          "label": "蓝",
-          "swatch": "#FF3354FF",
-          "tokens": {
-            "accent": "#FF3354FF",
-            "ambientAccent": "#293354FF",
-            "ambientZero": "#003354FF"
-          }
-        },
-        {
-          "value": "orange",
-          "label": "橙",
-          "swatch": "#FFFC6408",
-          "tokens": {
-            "accent": "#FFFC6408",
-            "ambientAccent": "#24FC6408",
-            "ambientZero": "#00FC6408"
-          }
-        },
-        {
-          "value": "green",
-          "label": "绿",
-          "swatch": "#FF07CA31",
-          "tokens": {
-            "accent": "#FF07CA31",
-            "ambientAccent": "#2407CA31",
-            "ambientZero": "#0007CA31"
-          }
-        }
-      ]
-    },
-    {
-      "key": "showPower",
-      "label": "显示功率信息",
-      "type": "bool",
-      "default": true
-    },
-    {
-      "key": "panelAlpha",
-      "label": "面板不透明度",
-      "type": "number",
-      "min": 0.4,
-      "max": 1.0,
-      "step": 0.05,
-      "default": 0.9
-    }
-  ],
-  "tokens": {
-    "dark": {
-      "bg": "#FF000000",
-      "surface": "#FF171717",
-      "surfaceRaised": "#FF242424",
-      "stroke": "#FF3B3B3B",
-      "textPrimary": "#FFFFFFFF",
-      "textSecondary": "#FF969696",
-      "textMuted": "#FF787878",
-      "accent": "#FF3354FF",
-      "ambientAccent": "#293354FF",
-      "ambientZero": "#003354FF",
-      "ok": "#FF07CA31",
-      "safety": "#FFFC6408",
-      "warn": "#FFFF9933",
-      "warnDeep": "#FFCE6700",
-      "error": "#FFEF6658",
-      "errorDeep": "#FFE52715",
-      "track": "#FF242424",
-      "transparent": "#00000000",
-      "faultFill": "#29E52715",
-      "faultBorder": "#8CEF6658"
-    },
-    "light": {
-      "bg": "#FF000000",
-      "surface": "#FF171717",
-      "surfaceRaised": "#FF242424",
-      "stroke": "#FF3B3B3B",
-      "textPrimary": "#FFFFFFFF",
-      "textSecondary": "#FF969696",
-      "textMuted": "#FF787878",
-      "accent": "#FF3354FF",
-      "ambientAccent": "#293354FF",
-      "ambientZero": "#003354FF",
-      "ok": "#FF07CA31",
-      "safety": "#FFFC6408",
-      "warn": "#FFFF9933",
-      "warnDeep": "#FFCE6700",
-      "error": "#FFEF6658",
-      "errorDeep": "#FFE52715",
-      "track": "#FF242424",
-      "transparent": "#00000000",
-      "faultFill": "#29E52715",
-      "faultBorder": "#8CEF6658"
-    }
+  "light": {
+   "bg": "#FF070A10",
+   "bgDeep": "#FF04060A",
+   "bg2": "#FF0B1220",
+   "surface": "#D90D1522",
+   "surfaceHi": "#F2141F30",
+   "stroke": "#334A6386",
+   "strokeSoft": "#1F385070",
+   "textPrimary": "#FFF4F8FF",
+   "textSecondary": "#FFA7B8CC",
+   "textMuted": "#FF6A7E96",
+   "accent": "#FF4D9BFF",
+   "accent2": "#FF4CE0FF",
+   "accentDim": "#334D9BFF",
+   "ambientAccent": "#244D9BFF",
+   "ambientZero": "#004D9BFF",
+   "ok": "#FF28D987",
+   "safety": "#FFFF9E3D",
+   "warn": "#FFFFC14A",
+   "error": "#FFFF6666",
+   "errorFill": "#26FF6666",
+   "errorBorder": "#88FF6666",
+   "track": "#283A4E66",
+   "transparent": "#00000000",
+   "white": "#FFFFFFFF"
+  }
+ },
+ "layers": [
+  {
+   "id": "bg",
+   "type": "rect",
+   "x": 0,
+   "y": 0,
+   "w": 2048,
+   "h": 768,
+   "fill": "@bg"
   },
-  "layers": [
+  {
+   "id": "bg_core",
+   "type": "radial_gradient",
+   "x": 0,
+   "y": 0,
+   "w": 2048,
+   "h": 768,
+   "cx": 1024,
+   "cy": 390,
+   "radius": 760,
+   "colors": [
+    "@bg2",
+    "@bg",
+    "@bg"
+   ],
+   "stops": [
+    0,
+    0.58,
+    1
+   ]
+  },
+  {
+   "id": "bg_floor",
+   "type": "radial_gradient",
+   "x": 0,
+   "y": 400,
+   "w": 2048,
+   "h": 368,
+   "cx": 1024,
+   "cy": 790,
+   "radius": 680,
+   "colors": [
+    "@ambientAccent",
+    "@ambientZero"
+   ],
+   "stops": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": "top_time",
+   "type": "text",
+   "x": 96,
+   "y": 92,
+   "size": 38,
+   "weight": "bold",
+   "font": "condensed",
+   "align": "left",
+   "color": "@textPrimary",
+   "text": "{{empty(sys.timeHHmm) ? '--:--' : sys.timeHHmm}}"
+  },
+  {
+   "id": "top_date",
+   "type": "text",
+   "x": 96,
+   "y": 124,
+   "size": 20,
+   "weight": "medium",
+   "font": "sans",
+   "align": "left",
+   "color": "@textMuted",
+   "text": "{{empty(sys.dateYmd) ? '' : sys.dateYmd}}",
+   "letterSpacing": 0.05
+  },
+  {
+   "id": "top_outside",
+   "type": "text",
+   "x": 1952,
+   "y": 88,
+   "size": 28,
+   "weight": "medium",
+   "font": "condensed",
+   "align": "right",
+   "color": "@textSecondary",
+   "text": "{{empty(vehicle.outsideTempText) ? '--°C' : vehicle.outsideTempText}}"
+  },
+  {
+   "id": "top_lock",
+   "type": "text",
+   "x": 1952,
+   "y": 122,
+   "size": 22,
+   "weight": "medium",
+   "font": "sans",
+   "align": "right",
+   "color": "@textMuted",
+   "text": "{{empty(vehicle.lockText) ? '--' : vehicle.lockText}}"
+  },
+  {
+   "id": "turn_label",
+   "type": "text",
+   "x": 1024,
+   "y": 132,
+   "size": 20,
+   "weight": "medium",
+   "font": "sans",
+   "align": "center",
+   "color": "@textMuted",
+   "text": "转向",
+   "letterSpacing": 0.12
+  },
+  {
+   "id": "turn_left",
+   "type": "polygon",
+   "points": [
+    [
+     934,
+     146
+    ],
+    [
+     892,
+     164
+    ],
+    [
+     934,
+     182
+    ]
+   ],
+   "fill": "@ok",
+   "visible": "{{vehicle.leftTurnOn || vehicle.hazardOn}}"
+  },
+  {
+   "id": "turn_right",
+   "type": "polygon",
+   "points": [
+    [
+     1114,
+     146
+    ],
+    [
+     1156,
+     164
+    ],
+    [
+     1114,
+     182
+    ]
+   ],
+   "fill": "@ok",
+   "visible": "{{vehicle.rightTurnOn || vehicle.hazardOn}}"
+  },
+  {
+   "id": "turn_hazard",
+   "type": "circle",
+   "cx": 1024,
+   "cy": 164,
+   "radius": 10,
+   "fill": "@safety",
+   "visible": "{{vehicle.hazardOn}}"
+  },
+  {
+   "id": "gear_label",
+   "type": "text",
+   "x": 300,
+   "y": 300,
+   "size": 24,
+   "weight": "medium",
+   "font": "sans",
+   "align": "center",
+   "color": "@textMuted",
+   "text": "挡 位",
+   "letterSpacing": 0.12
+  },
+  {
+   "id": "gear_value",
+   "type": "text",
+   "x": 300,
+   "y": 505,
+   "size": 196,
+   "weight": "bold",
+   "font": "condensed",
+   "align": "center",
+   "color": "@textPrimary",
+   "text": "{{empty(vehicle.gearText) ? '--' : vehicle.gearText}}"
+  },
+  {
+   "id": "ready_dot",
+   "type": "circle",
+   "cx": 248,
+   "cy": 566,
+   "radius": 5,
+   "fill": "{{vehicle.isReady ? '@ok' : '@textMuted'}}"
+  },
+  {
+   "id": "ready_text",
+   "type": "text",
+   "x": 266,
+   "y": 575,
+   "size": 24,
+   "weight": "medium",
+   "font": "condensed",
+   "align": "left",
+   "color": "{{vehicle.isReady ? '@ok' : '@textMuted'}}",
+   "text": "READY",
+   "letterSpacing": 0.16
+  },
+  {
+   "id": "brand",
+   "type": "text",
+   "x": 300,
+   "y": 656,
+   "size": 18,
+   "weight": "medium",
+   "font": "condensed",
+   "align": "center",
+   "color": "@textMuted",
+   "text": "C11  ·  PURE DRIVE",
+   "letterSpacing": 0.22
+  },
+  {
+   "id": "speed_value",
+   "type": "text",
+   "x": 1024,
+   "y": 490,
+   "size": 360,
+   "weight": "bold",
+   "font": "condensed",
+   "align": "center",
+   "color": "@textPrimary",
+   "text": "{{empty(vehicle.speedText) ? '--' : vehicle.speedText}}"
+  },
+  {
+   "id": "unit_speed",
+   "type": "text",
+   "x": 1024,
+   "y": 558,
+   "size": 32,
+   "weight": "medium",
+   "font": "condensed",
+   "align": "center",
+   "color": "@textSecondary",
+   "letterSpacing": 0.12,
+   "text": "km/h"
+  },
+  {
+   "id": "card",
+   "type": "rect",
+   "x": 1510,
+   "y": 118,
+   "w": 430,
+   "h": 540,
+   "fill": "@surface",
+   "cornerRadius": 36,
+   "stroke": "@stroke",
+   "strokeWidth": 1.2
+  },
+  {
+   "id": "soc_label",
+   "type": "text",
+   "x": 1552,
+   "y": 190,
+   "size": 24,
+   "weight": "medium",
+   "font": "sans",
+   "align": "left",
+   "color": "@textSecondary",
+   "text": "电量",
+   "letterSpacing": 0.07
+  },
+  {
+   "id": "batt_body",
+   "type": "rect",
+   "x": 1848,
+   "y": 166,
+   "w": 44,
+   "h": 24,
+   "fill": "@transparent",
+   "cornerRadius": 6,
+   "stroke": "@textSecondary",
+   "strokeWidth": 2.0
+  },
+  {
+   "id": "batt_cap",
+   "type": "rect",
+   "x": 1894,
+   "y": 174,
+   "w": 5,
+   "h": 8,
+   "fill": "@textSecondary",
+   "cornerRadius": 2
+  },
+  {
+   "id": "batt_fill",
+   "type": "rect",
+   "x": 1854,
+   "y": 172,
+   "w": 32,
+   "h": 12,
+   "fill": "@accent",
+   "cornerRadius": 3
+  },
+  {
+   "id": "soc_value",
+   "type": "text",
+   "x": 1560,
+   "y": 332,
+   "size": 138,
+   "weight": "bold",
+   "font": "condensed",
+   "align": "left",
+   "color": "@textPrimary",
+   "text": "{{vehicle.socPercent == null ? '--' : round(vehicle.socPercent)}}"
+  },
+  {
+   "id": "soc_unit",
+   "type": "text",
+   "x": 1744,
+   "y": 332,
+   "size": 44,
+   "weight": "medium",
+   "font": "condensed",
+   "align": "left",
+   "color": "@textSecondary",
+   "text": "%"
+  },
+  {
+   "id": "soc_bar",
+   "type": "progress_bar",
+   "x": 1560,
+   "y": 356,
+   "w": 330,
+   "h": 6,
+   "cornerRadius": 3.0,
+   "direction": "right",
+   "value": "{{vehicle.socPercent == null ? 0 : clamp(vehicle.socPercent, 0, 100)}}",
+   "min": 0,
+   "max": 100,
+   "trackColor": "@track",
+   "posColor": "@accent"
+  },
+  {
+   "id": "div1",
+   "type": "line",
+   "x": 1560,
+   "y": 402,
+   "x2": 1890,
+   "y2": 402,
+   "stroke": "@stroke",
+   "strokeWidth": 1.0,
+   "strokeCap": "butt"
+  },
+  {
+   "id": "range_label",
+   "type": "text",
+   "x": 1552,
+   "y": 462,
+   "size": 22,
+   "weight": "medium",
+   "font": "sans",
+   "align": "left",
+   "color": "@textMuted",
+   "text": "续航 · km",
+   "letterSpacing": 0.05
+  },
+  {
+   "id": "range_value",
+   "type": "text",
+   "x": 1890,
+   "y": 516,
+   "size": 62,
+   "weight": "bold",
+   "font": "condensed",
+   "align": "right",
+   "color": "@textPrimary",
+   "text": "{{empty(vehicle.rangeText) ? '--' : vehicle.rangeText}}"
+  },
+  {
+   "id": "div2",
+   "type": "line",
+   "x": 1560,
+   "y": 548,
+   "x2": 1890,
+   "y2": 548,
+   "stroke": "@stroke",
+   "strokeWidth": 1.0,
+   "strokeCap": "butt"
+  },
+  {
+   "id": "power_label",
+   "type": "text",
+   "x": 1552,
+   "y": 596,
+   "size": 22,
+   "weight": "medium",
+   "font": "sans",
+   "align": "left",
+   "color": "@textMuted",
+   "text": "功率"
+  },
+  {
+   "id": "power_value",
+   "type": "text",
+   "x": 1890,
+   "y": 596,
+   "size": 34,
+   "weight": "bold",
+   "font": "condensed",
+   "align": "right",
+   "color": "@textPrimary",
+   "text": "{{vehicle.powerValue == null ? '--' : format(vehicle.powerValue, '%.1f')}} kW"
+  },
+  {
+   "id": "va_label",
+   "type": "text",
+   "x": 1552,
+   "y": 638,
+   "size": 19,
+   "weight": "medium",
+   "font": "sans",
+   "align": "left",
+   "color": "@textMuted",
+   "text": "电压 / 电流"
+  },
+  {
+   "id": "va_value",
+   "type": "text",
+   "x": 1890,
+   "y": 638,
+   "size": 25,
+   "weight": "bold",
+   "font": "condensed",
+   "align": "right",
+   "color": "@textPrimary",
+   "text": "{{vehicle.battVoltV == null ? '--' : format(vehicle.battVoltV, '%.1f')}} V  ·  {{vehicle.battCurrAbsA == null ? '--' : format(vehicle.battCurrAbsA, '%.1f')}} A"
+  },
+  {
+   "id": "rail",
+   "type": "line",
+   "x": 96,
+   "y": 716,
+   "x2": 1952,
+   "y2": 716,
+   "stroke": "@strokeSoft",
+   "strokeWidth": 1.2,
+   "strokeCap": "butt"
+  },
+  {
+   "id": "rail_dash",
+   "type": "rect",
+   "x": 984,
+   "y": 714,
+   "w": 80,
+   "h": 3,
+   "fill": "@accent",
+   "cornerRadius": 1.5
+  },
+  {
+   "id": "footer_l",
+   "type": "text",
+   "x": 96,
+   "y": 744,
+   "size": 18,
+   "weight": "medium",
+   "font": "sans",
+   "align": "left",
+   "color": "@textMuted",
+   "text": "C11  ·  简约车速",
+   "letterSpacing": 0.08
+  },
+  {
+   "id": "footer_r",
+   "type": "text",
+   "x": 1952,
+   "y": 744,
+   "size": 18,
+   "weight": "medium",
+   "font": "condensed",
+   "align": "right",
+   "color": "@textMuted",
+   "text": "PURE DRIVE",
+   "letterSpacing": 0.22
+  },
+  {
+   "id": "fault_group",
+   "type": "group",
+   "visible": "vehicle.faultCount > 0",
+   "layers": [
     {
-      "id": "bg_base",
-      "type": "rect",
-      "x": 0,
-      "y": 0,
-      "w": 2048,
-      "h": 768,
-      "fill": "@bg"
+     "id": "fault_pill",
+     "type": "rect",
+     "x": 884,
+     "y": 650,
+     "w": 280,
+     "h": 46,
+     "fill": "@errorFill",
+     "cornerRadius": 23,
+     "stroke": "@errorBorder",
+     "strokeWidth": 1.2
     },
     {
-      "id": "bg_ambient_core",
-      "type": "radial_gradient",
-      "x": 0,
-      "y": 0,
-      "w": 2048,
-      "h": 768,
-      "cx": 1024,
-      "cy": 392,
-      "radius": 700,
-      "colors": [
-        "#FF111113",
-        "#FF070708",
-        "#FF000000"
-      ],
-      "stops": [
-        0,
-        0.55,
-        1
-      ]
-    },
-    {
-      "id": "bg_floor_accent",
-      "type": "radial_gradient",
-      "x": 0,
-      "y": 0,
-      "w": 2048,
-      "h": 768,
-      "cx": 1024,
-      "cy": 790,
-      "radius": 640,
-      "colors": [
-        "@ambientAccent",
-        "@ambientZero"
-      ],
-      "stops": [
-        0,
-        1
-      ]
-    },
-    {
-      "id": "halo_ticks_left",
-      "type": "tick_ring",
-      "cx": 1024,
-      "cy": 396,
-      "radius": 486,
-      "startAngle": 143,
-      "sweepAngle": 74,
-      "count": 16,
-      "majorEvery": 4,
-      "majorLen": 14,
-      "minorLen": 7,
-      "majorWidth": 2.2,
-      "minorWidth": 1.2,
-      "majorColor": "@stroke",
-      "minorColor": "@track",
-      "showLabels": false
-    },
-    {
-      "id": "halo_ticks_right",
-      "type": "tick_ring",
-      "cx": 1024,
-      "cy": 396,
-      "radius": 486,
-      "startAngle": 323,
-      "sweepAngle": 74,
-      "count": 16,
-      "majorEvery": 4,
-      "majorLen": 14,
-      "minorLen": 7,
-      "majorWidth": 2.2,
-      "minorWidth": 1.2,
-      "majorColor": "@stroke",
-      "minorColor": "@track",
-      "showLabels": false
-    },
-    {
-      "id": "halo_hairline_left",
-      "type": "arc_gauge",
-      "cx": 1024,
-      "cy": 396,
-      "radius": 456,
-      "startAngle": 140,
-      "sweepAngle": 80,
-      "value": 0,
-      "min": 0,
-      "max": 100,
-      "strokeWidth": 1.5,
-      "strokeCap": "round",
-      "trackColor": "@stroke",
-      "posColor": "@stroke"
-    },
-    {
-      "id": "halo_hairline_right",
-      "type": "arc_gauge",
-      "cx": 1024,
-      "cy": 396,
-      "radius": 456,
-      "startAngle": 320,
-      "sweepAngle": 80,
-      "value": 0,
-      "min": 0,
-      "max": 100,
-      "strokeWidth": 1.5,
-      "strokeCap": "round",
-      "trackColor": "@stroke",
-      "posColor": "@stroke"
-    },
-    {
-      "id": "halo_accent_left",
-      "type": "arc_gauge",
-      "cx": 1024,
-      "cy": 396,
-      "radius": 430,
-      "startAngle": 141,
-      "sweepAngle": 78,
-      "value": 100,
-      "min": 0,
-      "max": 100,
-      "strokeWidth": 6,
-      "strokeCap": "round",
-      "trackColor": "@surfaceRaised",
-      "posColor": "@accent"
-    },
-    {
-      "id": "halo_accent_right",
-      "type": "arc_gauge",
-      "cx": 1024,
-      "cy": 396,
-      "radius": 430,
-      "startAngle": 321,
-      "sweepAngle": 78,
-      "value": 100,
-      "min": 0,
-      "max": 100,
-      "strokeWidth": 6,
-      "strokeCap": "round",
-      "trackColor": "@surfaceRaised",
-      "posColor": "@accent"
-    },
-    {
-      "id": "topbar_divider",
-      "type": "line",
-      "x": 204,
-      "y": 61,
-      "x2": 204,
-      "y2": 91,
-      "stroke": "@stroke",
-      "strokeWidth": 1.2,
-      "strokeCap": "round"
-    },
-    {
-      "id": "card_surface",
-      "type": "rect",
-      "x": 1540,
-      "y": 124,
-      "w": 396,
-      "h": 530,
-      "cornerRadius": 40,
-      "fill": "@surface",
-      "stroke": "@stroke",
-      "strokeWidth": 1.5,
-      "alpha": "param.panelAlpha"
-    },
-    {
-      "id": "card_divider",
-      "type": "line",
-      "x": 1582,
-      "y": 382,
-      "x2": 1894,
-      "y2": 382,
-      "stroke": "@track",
-      "strokeWidth": 1.5,
-      "strokeCap": "butt"
-    },
-    {
-      "id": "battery_outline",
-      "type": "rect",
-      "x": 1834,
-      "y": 162,
-      "w": 50,
-      "h": 26,
-      "cornerRadius": 8,
-      "fill": "@transparent",
-      "stroke": "@textSecondary",
-      "strokeWidth": 2.2
-    },
-    {
-      "id": "battery_terminal",
-      "type": "rect",
-      "x": 1886,
-      "y": 171,
-      "w": 5,
-      "h": 8,
-      "cornerRadius": 2,
-      "fill": "@textSecondary"
-    },
-    {
-      "id": "rail_hairline",
-      "type": "line",
-      "x": 112,
-      "y": 716,
-      "x2": 1936,
-      "y2": 716,
-      "stroke": "@surfaceRaised",
-      "strokeWidth": 1.5,
-      "strokeCap": "butt"
-    },
-    {
-      "id": "rail_accent_dash",
-      "type": "rect",
-      "x": 984,
-      "y": 714,
-      "w": 80,
-      "h": 3,
-      "cornerRadius": 1.5,
-      "fill": "@accent"
-    },
-    {
-      "id": "label_gear",
-      "type": "text",
-      "x": 310,
-      "y": 294,
-      "size": 24,
-      "weight": "medium",
-      "font": "sans",
-      "align": "center",
-      "color": "@textMuted",
-      "letterSpacing": 0.09,
-      "text": "挡位"
-    },
-    {
-      "id": "label_soc",
-      "type": "text",
-      "x": 1582,
-      "y": 186,
-      "size": 26,
-      "weight": "medium",
-      "font": "sans",
-      "align": "left",
-      "color": "@textSecondary",
-      "letterSpacing": 0.077,
-      "text": "电量"
-    },
-    {
-      "id": "label_range",
-      "type": "text",
-      "x": 1582,
-      "y": 442,
-      "size": 24,
-      "weight": "medium",
-      "font": "sans",
-      "align": "left",
-      "color": "@textMuted",
-      "letterSpacing": 0.067,
-      "text": "续航"
-    },
-    {
-      "id": "label_voltage",
-      "type": "text",
-      "x": 1582,
-      "y": 588,
-      "size": 20,
-      "weight": "medium",
-      "font": "sans",
-      "align": "left",
-      "color": "@textMuted",
-      "letterSpacing": 0.07,
-      "text": "电压"
-    },
-    {
-      "id": "label_current",
-      "type": "text",
-      "x": 1894,
-      "y": 588,
-      "size": 20,
-      "weight": "medium",
-      "font": "sans",
-      "align": "right",
-      "color": "@textMuted",
-      "letterSpacing": 0.07,
-      "text": "电流"
-    },
-    {
-      "id": "unit_speed",
-      "type": "text",
-      "x": 1024,
-      "y": 552,
-      "size": 30,
-      "weight": "medium",
-      "font": "condensed",
-      "align": "center",
-      "color": "@textSecondary",
-      "letterSpacing": 0.12,
-      "text": "km/h"
-    },
-    {
-      "id": "top_time",
-      "type": "text",
-      "x": 112,
-      "y": 88,
-      "size": 38,
-      "weight": "bold",
-      "font": "condensed",
-      "align": "left",
-      "color": "@textPrimary",
-      "text": "{{empty(sys.timeHHmm) ? '--:--' : sys.timeHHmm}}"
-    },
-    {
-      "id": "top_date",
-      "type": "text",
-      "x": 226,
-      "y": 88,
-      "size": 22,
-      "weight": "medium",
-      "font": "condensed",
-      "align": "left",
-      "color": "@textSecondary",
-      "letterSpacing": 0.04,
-      "text": "{{empty(sys.dateYmd) ? '' : sys.dateYmd}}"
-    },
-    {
-      "id": "slot_cruise_status",
-      "type": "widget_cruise_status",
-      "cx": 1024,
-      "cy": 76,
-      "w": 164,
-      "h": 42,
-      "accentColor": "@ok",
-      "mutedColor": "@textMuted"
-    },
-    {
-      "id": "slot_light_bar_gb",
-      "type": "widget_light_bar",
-      "variant": "gb",
-      "x": 1936,
-      "y": 75,
-      "h": 32,
-      "align": "right"
-    },
-    {
-      "id": "speed_value",
-      "type": "text",
-      "x": 1024,
-      "y": 490,
-      "size": 360,
-      "weight": "bold",
-      "font": "condensed",
-      "align": "center",
-      "color": "@textPrimary",
-      "text": "{{empty(vehicle.speedText) ? '--' : vehicle.speedText}}"
-    },
-    {
-      "id": "indicator_left_turn",
-      "type": "svg_path",
-      "x": 788,
-      "y": 148,
-      "w": 54,
-      "h": 45,
-      "viewBoxW": 48,
-      "viewBoxH": 40,
-      "path": "M46 5 H16 L2 20 L16 35 H46 L32 20 Z",
-      "fill": "@ok",
-      "visible": "vehicle.leftTurnOn || vehicle.hazardOn",
-      "anim": {
-        "type": "blink",
-        "periodMs": 640
-      }
-    },
-    {
-      "id": "indicator_right_turn",
-      "type": "svg_path",
-      "x": 1206,
-      "y": 148,
-      "w": 54,
-      "h": 45,
-      "viewBoxW": 48,
-      "viewBoxH": 40,
-      "path": "M2 5 H32 L46 20 L32 35 H2 L16 20 Z",
-      "fill": "@ok",
-      "visible": "vehicle.rightTurnOn || vehicle.hazardOn",
-      "anim": {
-        "type": "blink",
-        "periodMs": 640
-      }
-    },
-    {
-      "id": "indicator_hazard",
-      "type": "svg_path",
-      "x": 1000,
-      "y": 163,
-      "w": 48,
-      "h": 42,
-      "viewBoxW": 48,
-      "viewBoxH": 42,
-      "path": "M22.6 5.2 C23.6 3.4 24.4 3.4 25.4 5.2 L45.1 38.3 C46.1 40.1 45.1 41.4 43 41.4 H5 C2.9 41.4 1.9 40.1 2.9 38.3 Z",
-      "fill": "@safety",
-      "visible": "vehicle.hazardOn"
-    },
-    {
-      "id": "gear_value",
-      "type": "text",
-      "x": 310,
-      "y": 480,
-      "size": 240,
-      "weight": "bold",
-      "font": "condensed",
-      "align": "center",
-      "color": "{{empty(vehicle.gearText) || vehicle.gearText == '--' ? '@textMuted' : (vehicle.gearText == 'R' ? '@warn' : '@textPrimary')}}",
-      "text": "{{empty(vehicle.gearText) ? '--' : vehicle.gearText}}"
-    },
-    {
-      "id": "ready_dot",
-      "type": "circle",
-      "cx": 267,
-      "cy": 540,
-      "radius": 5,
-      "fill": "{{vehicle.isReady ? '@ok' : '@textMuted'}}"
-    },
-    {
-      "id": "ready_text",
-      "type": "text",
-      "x": 284,
-      "y": 549,
-      "size": 26,
-      "weight": "medium",
-      "font": "condensed",
-      "align": "left",
-      "color": "{{vehicle.isReady ? '@ok' : '@textMuted'}}",
-      "letterSpacing": 0.16,
-      "text": "READY"
-    },
-    {
-      "id": "battery_level",
-      "type": "progress_bar",
-      "x": 1841,
-      "y": 168,
-      "w": 38,
-      "h": 14,
-      "cornerRadius": 3,
-      "direction": "right",
-      "value": "{{vehicle.socPercent == null ? 0 : clamp(vehicle.socPercent, 0, 100)}}",
-      "min": 0,
-      "max": 100,
-      "posColor": "{{vehicle.socPercent != null && vehicle.socPercent <= 10 ? '@error' : (vehicle.socPercent != null && vehicle.socPercent <= 20 ? '@warn' : '@accent')}}"
-    },
-    {
-      "id": "soc_value",
-      "type": "text",
-      "x": 1580,
-      "y": 322,
-      "size": 156,
-      "weight": "bold",
-      "font": "condensed",
-      "align": "left",
-      "color": "{{vehicle.socPercent != null && vehicle.socPercent <= 20 ? '@warn' : '@textPrimary'}}",
-      "spans": [
-        {
-          "text": "{{vehicle.socPercent == null ? '--' : round(vehicle.socPercent)}}",
-          "size": 156,
-          "weight": "bold",
-          "color": "{{vehicle.socPercent != null && vehicle.socPercent <= 20 ? '@warn' : '@textPrimary'}}"
-        },
-        {
-          "text": "%",
-          "size": 54,
-          "weight": "medium",
-          "color": "@textSecondary",
-          "gap": 6
-        }
-      ]
-    },
-    {
-      "id": "soc_progress",
-      "type": "progress_bar",
-      "x": 1582,
-      "y": 346,
-      "w": 312,
-      "h": 6,
-      "cornerRadius": 3,
-      "direction": "right",
-      "value": "{{vehicle.socPercent == null ? 0 : clamp(vehicle.socPercent, 0, 100)}}",
-      "min": 0,
-      "max": 100,
-      "trackColor": "@track",
-      "posColor": "{{vehicle.socPercent != null && vehicle.socPercent <= 10 ? '@error' : (vehicle.socPercent != null && vehicle.socPercent <= 20 ? '@warn' : '@accent')}}"
-    },
-    {
-      "id": "range_value",
-      "type": "text",
-      "x": 1894,
-      "y": 452,
-      "size": 60,
-      "weight": "bold",
-      "font": "condensed",
-      "align": "right",
-      "color": "@textPrimary",
-      "spans": [
-        {
-          "text": "{{empty(vehicle.rangeText) ? '--' : vehicle.rangeText}}",
-          "size": 60,
-          "weight": "bold",
-          "color": "@textPrimary"
-        },
-        {
-          "text": "km",
-          "size": 28,
-          "weight": "medium",
-          "color": "@textSecondary",
-          "gap": 10
-        }
-      ]
-    },
-    {
-      "id": "power_module",
-      "type": "group",
-      "visible": "param.showPower",
-      "layers": [
-        {
-          "id": "power_label",
-          "type": "text",
-          "x": 1582,
-          "y": 514,
-          "size": 24,
-          "weight": "medium",
-          "font": "sans",
-          "align": "left",
-          "letterSpacing": 0.067,
-          "color": "{{vehicle.hasPower && !vehicle.isCharging && vehicle.powerValue < -0.5 ? '@ok' : '@textMuted'}}",
-          "text": "{{!vehicle.hasPower ? '功率' : (vehicle.isCharging ? '充电功率' : (vehicle.powerValue < -0.5 ? '动能回收' : '功率'))}}"
-        },
-        {
-          "id": "power_value",
-          "type": "text",
-          "x": 1894,
-          "y": 524,
-          "size": 60,
-          "weight": "bold",
-          "font": "condensed",
-          "align": "right",
-          "color": "{{!vehicle.hasPower ? '@textMuted' : (vehicle.isCharging ? '@accent' : (vehicle.powerValue < -0.5 ? '@ok' : '@textPrimary'))}}",
-          "spans": [
-            {
-              "text": "{{vehicle.hasPower && vehicle.powerAbsText ? vehicle.powerAbsText : '--'}}",
-              "size": 60,
-              "weight": "bold",
-              "color": "{{!vehicle.hasPower ? '@textMuted' : (vehicle.isCharging ? '@accent' : (vehicle.powerValue < -0.5 ? '@ok' : '@textPrimary'))}}"
-            },
-            {
-              "text": "kW",
-              "size": 28,
-              "weight": "medium",
-              "color": "@textSecondary",
-              "gap": 10
-            }
-          ]
-        },
-        {
-          "id": "power_progress",
-          "type": "progress_bar",
-          "x": 1582,
-          "y": 548,
-          "w": 312,
-          "h": 6,
-          "cornerRadius": 3,
-          "direction": "right",
-          "value": "{{vehicle.hasPower ? clamp(abs(vehicle.powerValue), 0, 160) : 0}}",
-          "min": 0,
-          "max": 160,
-          "trackColor": "@track",
-          "posColor": "{{vehicle.isCharging ? '@accent' : (vehicle.hasPower && vehicle.powerValue < -0.5 ? '@ok' : '@accent')}}",
-          "tipLine": {
-            "color": "@safety",
-            "width": 4,
-            "glow": false,
-            "pulse": false
-          }
-        },
-        {
-          "id": "power_band_marker",
-          "type": "rect",
-          "x": 1814.5,
-          "y": 544.5,
-          "w": 3,
-          "h": 13,
-          "cornerRadius": 1.5,
-          "fill": "@safety"
-        }
-      ]
-    },
-    {
-      "id": "volt_value",
-      "type": "text",
-      "x": 1582,
-      "y": 624,
-      "size": 34,
-      "weight": "medium",
-      "font": "condensed",
-      "align": "left",
-      "color": "@textPrimary",
-      "spans": [
-        {
-          "text": "{{vehicle.battVoltV == null ? '--' : format(vehicle.battVoltV, '%.1f')}}",
-          "size": 34,
-          "weight": "medium",
-          "color": "@textPrimary"
-        },
-        {
-          "text": "V",
-          "size": 22,
-          "weight": "medium",
-          "color": "@textSecondary",
-          "gap": 5
-        }
-      ]
-    },
-    {
-      "id": "curr_value",
-      "type": "text",
-      "x": 1894,
-      "y": 624,
-      "size": 34,
-      "weight": "medium",
-      "font": "condensed",
-      "align": "right",
-      "color": "@textPrimary",
-      "spans": [
-        {
-          "text": "{{vehicle.battCurrAbsA == null ? '--' : format(vehicle.battCurrAbsA, '%.1f')}}",
-          "size": 34,
-          "weight": "medium",
-          "color": "@textPrimary"
-        },
-        {
-          "text": "A",
-          "size": 22,
-          "weight": "medium",
-          "color": "@textSecondary",
-          "gap": 5
-        }
-      ]
-    },
-    {
-      "id": "fault_notice",
-      "type": "group",
-      "visible": "vehicle.faultCount > 0",
-      "layers": [
-        {
-          "id": "fault_pill",
-          "type": "rect",
-          "x": 888,
-          "y": 650,
-          "w": 272,
-          "h": 48,
-          "cornerRadius": 24,
-          "fill": "@faultFill",
-          "stroke": "@faultBorder",
-          "strokeWidth": 1.5
-        },
-        {
-          "id": "fault_icon",
-          "type": "svg_path",
-          "x": 920.1,
-          "y": 663.5,
-          "w": 26.4,
-          "h": 21.7,
-          "viewBoxW": 26.4,
-          "viewBoxH": 21.7,
-          "path": "M13.2 0 L26.4 21.7 H0 Z",
-          "fill": "@error"
-        },
-        {
-          "id": "fault_text",
-          "type": "text",
-          "x": 954.1,
-          "y": 682,
-          "size": 24,
-          "weight": "medium",
-          "font": "sans",
-          "align": "left",
-          "color": "@error",
-          "text": "车辆故障 · {{vehicle.faultCount}} 项"
-        }
-      ]
+     "id": "fault_text",
+     "type": "text",
+     "x": 1024,
+     "y": 680,
+     "size": 24,
+     "weight": "medium",
+     "font": "sans",
+     "align": "center",
+     "color": "@safety",
+     "text": "请检查车辆 · {{vehicle.faultCount}} 项"
     }
-  ]
+   ]
+  }
+ ]
 }

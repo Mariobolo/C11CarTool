@@ -1,0 +1,437 @@
+{
+ "schemaVersion": 1,
+ "minEngineVersion": "1.16",
+ "meta": {
+  "id": "minimal_clear",
+  "name": "简约车速-留空背景",
+  "author": "C11Suite",
+  "version": "1.0.0",
+  "description": "简约车速的留空背景版：移除中央车速，两侧窄栏信息+大面积羽化透明，为飞屏地图让出视野。",
+  "scene": "driving"
+ },
+ "params": [],
+ "tokens": {
+  "dark": {
+   "bg": "#FF070A10",
+   "bgDeep": "#FF04060A",
+   "bg2": "#FF0B1220",
+   "surface": "#D90D1522",
+   "surfaceHi": "#F2141F30",
+   "stroke": "#334A6386",
+   "strokeSoft": "#1F385070",
+   "textPrimary": "#FFF4F8FF",
+   "textSecondary": "#FFA7B8CC",
+   "textMuted": "#FF6A7E96",
+   "accent": "#FF4D9BFF",
+   "accent2": "#FF4CE0FF",
+   "accentDim": "#334D9BFF",
+   "ambientAccent": "#244D9BFF",
+   "ambientZero": "#004D9BFF",
+   "ok": "#FF28D987",
+   "safety": "#FFFF9E3D",
+   "warn": "#FFFFC14A",
+   "error": "#FFFF6666",
+   "errorFill": "#26FF6666",
+   "errorBorder": "#88FF6666",
+   "track": "#283A4E66",
+   "transparent": "#00000000",
+   "white": "#FFFFFFFF"
+  },
+  "light": {
+   "bg": "#FF070A10",
+   "bgDeep": "#FF04060A",
+   "bg2": "#FF0B1220",
+   "surface": "#D90D1522",
+   "surfaceHi": "#F2141F30",
+   "stroke": "#334A6386",
+   "strokeSoft": "#1F385070",
+   "textPrimary": "#FFF4F8FF",
+   "textSecondary": "#FFA7B8CC",
+   "textMuted": "#FF6A7E96",
+   "accent": "#FF4D9BFF",
+   "accent2": "#FF4CE0FF",
+   "accentDim": "#334D9BFF",
+   "ambientAccent": "#244D9BFF",
+   "ambientZero": "#004D9BFF",
+   "ok": "#FF28D987",
+   "safety": "#FFFF9E3D",
+   "warn": "#FFFFC14A",
+   "error": "#FFFF6666",
+   "errorFill": "#26FF6666",
+   "errorBorder": "#88FF6666",
+   "track": "#283A4E66",
+   "transparent": "#00000000",
+   "white": "#FFFFFFFF"
+  }
+ },
+ "layers": [
+  {
+   "id": "gl",
+   "type": "linear_gradient",
+   "x": 0,
+   "y": 0,
+   "w": 560,
+   "h": 768,
+   "x2": 560,
+   "y2": 0,
+   "colors": [
+    "#FA070A10",
+    "#E0070A10",
+    "#00070A10"
+   ],
+   "stops": [
+    0,
+    0.42,
+    1
+   ]
+  },
+  {
+   "id": "gr",
+   "type": "linear_gradient",
+   "x": 1488,
+   "y": 0,
+   "w": 560,
+   "h": 768,
+   "x2": 2048,
+   "y2": 0,
+   "colors": [
+    "#00070A10",
+    "#E0070A10",
+    "#FA070A10"
+   ],
+   "stops": [
+    0,
+    0.58,
+    1
+   ]
+  },
+  {
+   "id": "glow_l",
+   "type": "radial_gradient",
+   "x": 0,
+   "y": 120,
+   "w": 420,
+   "h": 520,
+   "cx": 80,
+   "cy": 380,
+   "radius": 360,
+   "colors": [
+    "#3332A4FF",
+    "#0032A4FF"
+   ],
+   "stops": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": "glow_r",
+   "type": "radial_gradient",
+   "x": 1628,
+   "y": 120,
+   "w": 420,
+   "h": 520,
+   "cx": 1968,
+   "cy": 380,
+   "radius": 360,
+   "colors": [
+    "#3332A4FF",
+    "#0032A4FF"
+   ],
+   "stops": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": "time",
+   "type": "text",
+   "x": 72,
+   "y": 96,
+   "size": 42,
+   "weight": "bold",
+   "font": "condensed",
+   "align": "left",
+   "color": "@textPrimary",
+   "text": "{{empty(sys.timeHHmm) ? '--:--' : sys.timeHHmm}}"
+  },
+  {
+   "id": "date",
+   "type": "text",
+   "x": 72,
+   "y": 130,
+   "size": 19,
+   "weight": "medium",
+   "font": "sans",
+   "align": "left",
+   "color": "@textSecondary",
+   "text": "{{empty(sys.weekdayText) ? '' : sys.weekdayText}}  {{empty(sys.dateYmd) ? '' : sys.dateYmd}}",
+   "letterSpacing": 0.02
+  },
+  {
+   "id": "brand",
+   "type": "text",
+   "x": 72,
+   "y": 174,
+   "size": 17,
+   "weight": "medium",
+   "font": "condensed",
+   "align": "left",
+   "color": "@textMuted",
+   "text": "C11  ·  CLEAR VIEW",
+   "letterSpacing": 0.22
+  },
+  {
+   "id": "soc_label",
+   "type": "text",
+   "x": 72,
+   "y": 268,
+   "size": 22,
+   "weight": "medium",
+   "font": "sans",
+   "align": "left",
+   "color": "@textSecondary",
+   "text": "电量",
+   "letterSpacing": 0.08
+  },
+  {
+   "id": "soc_value",
+   "type": "text",
+   "x": 72,
+   "y": 366,
+   "size": 108,
+   "weight": "bold",
+   "font": "condensed",
+   "align": "left",
+   "color": "@textPrimary",
+   "text": "{{vehicle.socPercent == null ? '--' : round(vehicle.socPercent)}}"
+  },
+  {
+   "id": "soc_unit",
+   "type": "text",
+   "x": 196,
+   "y": 366,
+   "size": 34,
+   "weight": "medium",
+   "font": "condensed",
+   "align": "left",
+   "color": "@textSecondary",
+   "text": "%"
+  },
+  {
+   "id": "soc_bar",
+   "type": "progress_bar",
+   "x": 72,
+   "y": 392,
+   "w": 190,
+   "h": 6,
+   "cornerRadius": 3.0,
+   "direction": "right",
+   "value": "{{vehicle.socPercent == null ? 0 : clamp(vehicle.socPercent, 0, 100)}}",
+   "min": 0,
+   "max": 100,
+   "trackColor": "@track",
+   "posColor": "@accent"
+  },
+  {
+   "id": "range_label",
+   "type": "text",
+   "x": 72,
+   "y": 486,
+   "size": 22,
+   "weight": "medium",
+   "font": "sans",
+   "align": "left",
+   "color": "@textSecondary",
+   "text": "续航 · km",
+   "letterSpacing": 0.06
+  },
+  {
+   "id": "range_value",
+   "type": "text",
+   "x": 72,
+   "y": 552,
+   "size": 58,
+   "weight": "bold",
+   "font": "condensed",
+   "align": "left",
+   "color": "@textPrimary",
+   "text": "{{empty(vehicle.rangeText) ? '--' : vehicle.rangeText}}"
+  },
+  {
+   "id": "temp_out",
+   "type": "text",
+   "x": 72,
+   "y": 642,
+   "size": 26,
+   "weight": "medium",
+   "font": "condensed",
+   "align": "left",
+   "color": "@textSecondary",
+   "text": "{{empty(vehicle.outsideTempText) ? '--°C' : vehicle.outsideTempText}}"
+  },
+  {
+   "id": "out_label",
+   "type": "text",
+   "x": 72,
+   "y": 670,
+   "size": 18,
+   "weight": "medium",
+   "font": "sans",
+   "align": "left",
+   "color": "@textMuted",
+   "text": "车外温度",
+   "letterSpacing": 0.06
+  },
+  {
+   "id": "gear_label",
+   "type": "text",
+   "x": 1976,
+   "y": 190,
+   "size": 22,
+   "weight": "medium",
+   "font": "sans",
+   "align": "right",
+   "color": "@textSecondary",
+   "text": "挡 位",
+   "letterSpacing": 0.12
+  },
+  {
+   "id": "gear_value",
+   "type": "text",
+   "x": 1976,
+   "y": 332,
+   "size": 132,
+   "weight": "bold",
+   "font": "condensed",
+   "align": "right",
+   "color": "@textPrimary",
+   "text": "{{empty(vehicle.gearText) ? '--' : vehicle.gearText}}"
+  },
+  {
+   "id": "ready",
+   "type": "text",
+   "x": 1976,
+   "y": 376,
+   "size": 21,
+   "weight": "medium",
+   "font": "condensed",
+   "align": "right",
+   "color": "{{vehicle.isReady ? '@ok' : '@textMuted'}}",
+   "text": "{{vehicle.isReady ? 'READY' : 'STANDBY'}}",
+   "letterSpacing": 0.16
+  },
+  {
+   "id": "turn_l_label",
+   "type": "text",
+   "x": 1758,
+   "y": 446,
+   "size": 18,
+   "weight": "medium",
+   "font": "sans",
+   "align": "left",
+   "color": "@textMuted",
+   "text": "转向",
+   "letterSpacing": 0.1
+  },
+  {
+   "id": "turn_left",
+   "type": "polygon",
+   "points": [
+    [
+     1846,
+     438
+    ],
+    [
+     1826,
+     450
+    ],
+    [
+     1846,
+     462
+    ]
+   ],
+   "fill": "@ok",
+   "visible": "{{vehicle.leftTurnOn || vehicle.hazardOn}}"
+  },
+  {
+   "id": "turn_right",
+   "type": "polygon",
+   "points": [
+    [
+     1910,
+     438
+    ],
+    [
+     1930,
+     450
+    ],
+    [
+     1910,
+     462
+    ]
+   ],
+   "fill": "@ok",
+   "visible": "{{vehicle.rightTurnOn || vehicle.hazardOn}}"
+  },
+  {
+   "id": "turn_hazard",
+   "type": "circle",
+   "cx": 1936,
+   "cy": 506,
+   "radius": 7,
+   "fill": "@safety",
+   "visible": "{{vehicle.hazardOn}}"
+  },
+  {
+   "id": "lock",
+   "type": "text",
+   "x": 1976,
+   "y": 556,
+   "size": 30,
+   "weight": "medium",
+   "font": "condensed",
+   "align": "right",
+   "color": "@textSecondary",
+   "text": "{{empty(vehicle.lockText) ? '--' : vehicle.lockText}}"
+  },
+  {
+   "id": "lock_label",
+   "type": "text",
+   "x": 1976,
+   "y": 584,
+   "size": 18,
+   "weight": "medium",
+   "font": "sans",
+   "align": "right",
+   "color": "@textMuted",
+   "text": "车锁状态",
+   "letterSpacing": 0.04
+  },
+  {
+   "id": "fault",
+   "type": "text",
+   "x": 1976,
+   "y": 660,
+   "size": 24,
+   "weight": "medium",
+   "font": "sans",
+   "align": "right",
+   "color": "@textSecondary",
+   "text": "告警 {{vehicle.faultCount == null ? '--' : vehicle.faultCount}} 项"
+  },
+  {
+   "id": "hint",
+   "type": "text",
+   "x": 1976,
+   "y": 720,
+   "size": 16,
+   "weight": "medium",
+   "font": "sans",
+   "align": "right",
+   "color": "@textMuted",
+   "text": "留空背景 · 飞屏地图",
+   "letterSpacing": 0.04
+  }
+ ]
+}

@@ -275,3 +275,10 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - CarAdb 助手 v5.3（v16，去手工输入化重构，内置 rc.12）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v5.3> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v5.3> — [说明](docs/releases/CarAdbAssistant-v5.3.md)
 - 标定进展：两轮实车行驶采集 + 手机胎压核对，确认 TPMS pos2=左后(214)、pos3=右后(225)、pos0/1=前轴(222)；胎温原始值比手机高约 1°C；详见 [DRIVE_SIGNAL_CALIBRATION_20261224.md](docs/reference/DRIVE_SIGNAL_CALIBRATION_20261224.md)。
 - 1004/1005 发送失败根因=CarTool BaseClient `!contains("t=")` 被 `event=1004` 误触发 → 不带 token → 401；已修复并实车验证（native 全部 success、CarTool UI 1004 成功、display2 Activity 启动）。display2 层级问题改 overlay（TYPE_APPLICATION_OVERLAY，SYSTEM_ALERT_WINDOW）；车机 ADB 掉线，overlay 视觉待复测。待办：冷启动复测、1004/1005 视觉、overlay 实车验证、氛围灯 16/24 实测、TPMS 前轴 0/1 左右单侧对照。
+
+### 2026-12-24 10:00 CarTool rc.8（待验证/预览）：四款新仪表主题 + 离线预览台
+- 默认主题改为 **简约车速**；新增 **简约车速-留空背景**、**全量信息**、**全量信息-留空背景**（`ThemeStore` 支持多内置主题；`.cpdash.json` 在 `apps/C11CarTool/app/src/main/assets/dashboards/`）。
+- 留空版：左右羽化窄栏 + 中央 >70% 透明，为飞屏地图留空间；`DashboardOverlay` 对留空主题透明清屏 + `FLAG_NOT_TOUCHABLE`，仍保持顶层 `TYPE_APPLICATION_OVERLAY`。
+- `DashboardData` 映射四轮 TPMS（左前/右前/左后/右后）、车内外温度、里程、油门、PTC、刹车灯、AEB/LKA 原始、锁车、告警；档位 raw2=N/raw3=D，P/R 与续航等未标定项 `--` 占位；`normalizer` 不变。
+- **预览台**：`docs/previews/dashboard_theme_studio.html`（离线 HTML，右侧一键模拟驾驶/滑杆/8 预设/飞屏地图背景开关，可单款或四款总览）；预览图 `docs/previews/theme_studio_*.png`。
+- CarTool rc.8 已构建并 stage：**3,094,975 B / `2a1f026382a7ace2cfd083270895c4902f3115f11681a378648aa0983cf14345`**；**未发布 Release、未装车验证**（车机 ADB 离线；overlay 顶层与主题视觉效果待实车确认）。说明见 `docs/releases/C11CarTool-v0.8.0-rc.8.md`。
