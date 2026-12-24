@@ -289,3 +289,10 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - 预览台已加 PNG 保存+5秒 WebM 动态录制（提交 6a8fa19）。
 - 最终 CarTool rc.8：**3,094,907 B / `ca1314b2a3e625ef85dcaa0ed4d712919a1b23ad0ab8c71c291957e2d97d1a86`**（SUMS `f2151a5e…`）；已推送 prerelease（GitHub/Gitee tag `c11cartool-v0.8.0-rc.8`）。车机 ADB 仍离线，overlay 顶层/四主题实车视觉待复测。
 - 待标定清单与车友配合方式见 `docs/reference/DRIVE_SIGNAL_CALIBRATION_20261224.md`。
+
+
+### 2026-12-24 18:45 CarTool rc.9：1004→1005自动、TRANSLUCENT透视修复、主题实时切换
+- 实车反馈 rc.8：1004 让位被 Kanzi 原仪表遮挡；1005 可显示但留空不透视；主题列表不实时。
+- rc.9：① 投屏自动 1004=0→1005=1 后启动，移除 1004 按钮；② overlay 窗口格式 RGBA_8888→**TRANSLUCENT**（透视关键），保留 clear 透明清屏+NOT_TOUCHABLE；③ 运行中点击主题列表立即重建 overlay 切换。
+- 已装车（v76/0.8.0-rc.9）自动验证：自动 1005 成功 1986ms；窗口 mt=TRANSLUCENT fl=NOT_TOUCHABLE display2 1920×720；运行中切换窗口 handle/Surface 即时变化；恢复 1004=0/1005=0 成功、overlay 移除。**留空+真实飞屏地图透视仍待确认**（百度修改版未安装；车内充电中未做档位/TPMS）。
+- 资产：C11CarTool-v0.8.0-rc.9.apk **3098695 B / $h**，SUMS $hs；stage RC_20261223\C11CarTool_v0.8.0-rc.9\。

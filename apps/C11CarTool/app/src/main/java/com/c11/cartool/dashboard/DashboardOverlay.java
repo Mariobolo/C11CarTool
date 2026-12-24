@@ -117,11 +117,11 @@ public final class DashboardOverlay {
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN
                 | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
-        // [0.8.0-rc.8] 留空主题：透明背景，中部触摸穿透给下方飞屏地图；overlay 仍为顶层 TYPE_APPLICATION_OVERLAY，不被地图覆盖
+        // [0.8.0-rc.9] 留空主题：透明背景 + 触摸穿透；窗口必须用 TRANSLUCENT（RGBA_8888 会被系统当作不透明黑底，导致没有透视）
         if (clear) flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                type, flags, PixelFormat.RGBA_8888);
+                type, flags, PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = 0; lp.y = 0;
         lp.setTitle("C11CarTool-Dashboard");

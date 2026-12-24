@@ -28,6 +28,7 @@ import android.widget.Toast;
 import com.c11.base.BaseClient;
 import com.c11.cartool.dashboard.DashboardController;
 import com.c11.cartool.dashboard.DashHandoff;
+import com.c11.cartool.dashboard.DashboardOverlay;
 import com.c11.cartool.dashboard.ThemeModel;
 import com.c11.cartool.dashboard.ThemeStore;
 
@@ -53,7 +54,7 @@ import java.util.concurrent.Executors;
  * 只有数值、图像、按钮、下拉与 +/− 步进；无输入框；不承担录像/系统运维/更新安装。
  */
 public final class MainActivity extends Activity {
-    public static final String VERSION = "0.8.0-rc.8";
+    public static final String VERSION = "0.8.0-rc.9";
     private static final int REQ_IMPORT_THEME = 4301;
     private static final String PREFS = "cartool_ui";
     private static final String[] PAGE_TITLES = {"总览", "车辆信息", "能源·充电", "车控", "信号中心", "实时事件", "全屏仪表盘"};
@@ -1172,24 +1173,23 @@ public final class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout intro = card("全屏仪表盘（示例）", "使用底座原生 SOME/IP 让出空间 + Android 原生副屏管理（display 2）+ .cpdash.json 主题；不依赖 ADB", UiKit.BLUE);
-        note(intro, "第一步先二选一让出仪表盘空间；第二步选择已保存主题（默认上次使用，无记录则内置“默认主题”）并点“投屏仪表盘”。主题格式兼容车友自定义仪表创作套件 1.16（.cpdash.json，≤3MB）。");
+        note(intro, "第一步清空仪表盘（实测仅 1005 有效；1004 会让原仪表 Kanzi 层遮挡我们的 overlay，已不再使用）；第二步选择已保存主题并点“投屏仪表盘”。点投屏会自动先发送 1004=0 → 1005=1 再启动，无需手动点第一步。主题格式兼容车友自定义仪表创作套件 1.16（.cpdash.json，≤3MB）。");
         page.addView(intro);
 
-        LinearLayout s1 = card("第一步 · 让出仪表盘空间（两种方式，用户自选其一）", "通过底座原生 SOME/IP 触发；需 c11d/pump 就绪（首次 pump 可能 15–25s）", UiKit.AMBER);
+        LinearLayout s1 = card("第一步 · 清空仪表盘（1005，实测有效）", "点“投屏仪表盘”会自动执行；也可手动点一次；需 c11d/pump 就绪", UiKit.AMBER);
         addFlow(s1,
-                UiKit.btn(this, "仪表盘让位1004", UiKit.AMBER, new View.OnClickListener() { @Override public void onClick(View v) { confirmHandoff("1004"); } }),
                 UiKit.btn(this, "仪表盘清空1005", UiKit.BLUE, new View.OnClickListener() { @Override public void onClick(View v) { confirmHandoff("1005"); } }),
                 UiKit.ghostBtn(this, "恢复原仪表（1004=0 / 1005=0）", UiKit.RED, new View.OnClickListener() { @Override public void onClick(View v) { confirmRestoreHandoff(); } }));
         handoffStatus = UiKit.tv(this, "当前方式：未选择", 12, UiKit.FG, false, true);
         handoffStatus.setPadding(dp(4), dp(6), 0, dp(2)); s1.addView(handoffStatus);
-        note(s1, "两种方式任选一种即可（不自动替用户选）：1004=仪表盘渲染内容避让，1005=仪表盘内容腾出位置；两者都是设置对应配置为 1 启动、0 恢复。\n点击启动只把所选 event 置 1；【恢复原仪表】与【停止投屏】会把 1004=0、1005=0 归零。原生 SOME/IP 由底座执行：c11d 就绪毫秒级，否则回退 pump。请驻车/授权车辆研究。");
+        note(s1, "1005=仪表盘内容腾出位置（实测可让我们 overlay 正常显示）；1004=仪表盘渲染内容避让（实测原 Kanzi 层仍压住我们的 overlay，已不采用）。\n点“投屏仪表盘”会自动发送 1004=0 → 1005=1 后启动；【恢复原仪表】与【停止投屏】会把 1004=0、1005=0 归零。原生 SOME/IP 由底座执行：c11d 就绪毫秒级，否则回退 pump。请驻车/授权车辆研究。");
         page.addView(s1);
 
         LinearLayout s2 = card("第二步 · 选择主题并投屏", "投屏按钮下方为已保存主题；默认选中上次使用的主题，无记录则内置“默认主题”", UiKit.GREEN);
-        Button cast = UiKit.btn(this, "投屏仪表盘", UiKit.GREEN, new View.OnClickListener() { @Override public void onClick(View v) { launchDashboard(false); } });
+        Button cast = UiKit.btn(this, "投屏仪表盘", UiKit.GREEN, new View.OnClickListener() { @Override public void onClick(View v) { castDashboard(); } });
         Button preview = UiKit.ghostBtn(this, "先在主屏预览选中主题", UiKit.BLUE, new View.OnClickListener() { @Override public void onClick(View v) { launchDashboard(true); } });
         addFlow(s2, cast, preview);
-        TextView listHint = UiKit.tv(this, "已保存主题（点击选择）", 11, UiKit.MUTED, true, false);
+        TextView listHint = UiKit.tv(this, "已保存主题（点击选择；投屏中点击即实时切换）", 11, UiKit.MUTED, true, false);
         listHint.setPadding(0, dp(4), 0, dp(2)); s2.addView(listHint);
         themeBox = new LinearLayout(this);
         themeBox.setOrientation(LinearLayout.VERTICAL);
@@ -1212,7 +1212,7 @@ public final class MainActivity extends Activity {
             store.addEvent("操作", "停止投屏 / 退出全屏仪表盘，准备恢复 1004=0 / 1005=0");
             ui.postDelayed(new Runnable() { @Override public void run() { restoreHandoff("停止投屏并恢复原仪表"); } }, 900L);
         }}));
-        note(s2, "投屏实现：display 2 优先使用顶层悬浮窗 overlay（TYPE_APPLICATION_OVERLAY，需允许“显示在其他应用上层”，与车友旧仪表接管同思路，可盖在 Kanzi 原生层上）；未授权时回退 Activity。不使用 ADB/am start/exec。停止请点本页按钮；所选主题自动记忆。。");
+        note(s2, "投屏实现：display 2 顶层悬浮窗 overlay（TYPE_APPLICATION_OVERLAY，需允许“显示在其他应用上层”）；留空主题用 TRANSLUCENT 透明窗口 + 透明清屏 + NOT_TOUCHABLE，可透视下方内容。运行中点击主题列表会实时重建 overlay 切换（无需再点投屏）；停止请点本页按钮；所选主题自动记忆。");
         page.addView(s2);
         return page;
     }
@@ -1346,6 +1346,67 @@ public final class MainActivity extends Activity {
         refreshThemeList();
         ThemeStore.ThemeInfo ti = ThemeStore.find(this, id);
         if (ti != null) store.addEvent("操作", "选择主题：" + ti.displayName());
+        // [0.8.0-rc.9] 运行中点击主题列表 → 立即重建 overlay 并切换（含留空/普通格式切换）
+        if (DashboardOverlay.isShowing()) {
+            try {
+                DashboardOverlay.show(this, id);
+                refreshDashboardStatus();
+                store.addEvent("操作", "运行中实时切换主题 → " + (ti == null ? id : ti.displayName()));
+                ui.postDelayed(new Runnable() { @Override public void run() { refreshDashboardStatus(); } }, 400L);
+            } catch (Throwable t) {
+                String msg = String.valueOf(t.getMessage() == null ? t.toString() : t.getMessage());
+                Toast.makeText(this, "实时切换失败：" + msg, Toast.LENGTH_LONG).show();
+                store.addEvent("操作", "实时切换主题失败：" + msg);
+            }
+        }
+    }
+
+    /**
+     * [0.8.0-rc.9] 投屏一键准备：先确保 1004=0（避免原仪表遮挡），再发送 1005=1，成功后立即启动 overlay。
+     * 实测：1004 让位时我们的 overlay 仍被 Kanzi 遮挡；1005 清空可正常显示。
+     */
+    private void castDashboard() {
+        final ThemeStore.ThemeInfo ti = ThemeStore.find(this, selectedThemeId);
+        if (ti == null || !ti.valid) {
+            Toast.makeText(this, "所选主题不可用：" + (ti == null ? "不存在" : ti.error), Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (handoffDone && "1005".equals(handoffMethod)) { launchDashboard(false); return; }
+        handoffDone = false; handoffMethod = "";
+        handoffStatus.setTextColor(UiKit.AMBER);
+        handoffStatus.setText("正在自动准备：1004=0 → 1005=1 清空仪表盘…");
+        final long t0 = System.currentTimeMillis();
+        store.addEvent("操作", "自动准备仪表盘：1004=0 → 1005=1 → 投屏");
+        DashHandoff.sendAsync(this, "1004", "0", new DashHandoff.Callback() { @Override public void done(final boolean ok, final String detail) {
+            ui.post(new Runnable() { @Override public void run() {
+                if (!alive) return;
+                if (!ok) {
+                    handoffStatus.setTextColor(UiKit.RED);
+                    handoffStatus.setText("自动准备失败（1004=0）：" + detail);
+                    store.addEvent("操作", "自动准备失败 1004=0：" + CarStateStore.compact(detail, 150));
+                    return;
+                }
+                handoffStatus.setText("已确保 1004=0；正在发送 1005=1 清空仪表盘…");
+                DashHandoff.sendAsync(MainActivity.this, "1005", "1", new DashHandoff.Callback() { @Override public void done(final boolean ok2, final String d2) {
+                    final long el = System.currentTimeMillis() - t0;
+                    ui.post(new Runnable() { @Override public void run() {
+                        if (!alive) return;
+                        if (ok2) {
+                            handoffDone = true; handoffMethod = "1005";
+                            handoffStatus.setTextColor(UiKit.GREEN);
+                            handoffStatus.setText("已自动清空仪表盘 1005（并确保 1004=0）· " + el + "ms · " + d2);
+                            setResult("仪表盘清空1005", d2, el, true);
+                            store.addEvent("操作", "自动清空仪表盘 1005 ✓ " + el + "ms " + CarStateStore.compact(d2, 140));
+                            launchDashboard(false);
+                        } else {
+                            handoffStatus.setTextColor(UiKit.RED);
+                            handoffStatus.setText("自动清空失败 1005：" + d2);
+                            store.addEvent("操作", "自动清空 1005 ✕：" + CarStateStore.compact(d2, 150));
+                        }
+                    }});
+                }});
+            }});
+        }});
     }
 
     private void launchDashboard(boolean preview) {
