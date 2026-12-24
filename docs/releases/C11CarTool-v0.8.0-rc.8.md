@@ -1,11 +1,11 @@
-# C11CarTool v0.8.0-rc.8（待实车验证）· 四款新仪表主题 + 主题预览台
+# C11CarTool v0.8.0-rc.8（已推送 prerelease · 待实车验证）· 四款新仪表主题 + 主题预览台
 
 <!-- c11-release {"schema":1,"module":"cartool","versionName":"0.8.0-rc.8","versionCode":75,"rc":8,"pending":true} -->
 
-> 配套底座 rc.12（按轮位 TPMS）。在 rc.7（1004/1005 token 修复 + display2 顶层 overlay）基础上新增四主题与预览台；**车机 ADB 离线，overlay/主题实车视觉尚未复测，暂不发布 Release，先本地预览确认**。
+> 配套底座 rc.12（按轮位 TPMS）。在 rc.7（1004/1005 token 修复 + display2 顶层 overlay）基础上新增四主题与预览台；**车机 ADB 离线，overlay/主题实车视觉尚未复测，已按预览确认推送 prerelease，实车视觉待车机上线复测**。
 
 ## 资产
-- `C11CarTool-v0.8.0-rc.8.apk`：**3,094,975 B** / SHA-256 `2a1f026382a7ace2cfd083270895c4902f3115f11681a378648aa0983cf14345`（stage：`RC_20261223\C11CarTool_v0.8.0-rc.8\`）
+- `C11CarTool-v0.8.0-rc.8.apk`：**3,094,907 B** / SHA-256 `ca1314b2a3e625ef85dcaa0ed4d712919a1b23ad0ab8c71c291957e2d97d1a86`；`SHA256SUMS.txt` 93 B / `f2151a5e35450a5f1e5b1e5d3ba6f88f22aa5cebf4aab4ea4048f79860cc6b27`（stage：`RC_20261223\C11CarTool_v0.8.0-rc.8\`）
 - 预览台：`docs/previews/dashboard_theme_studio.html`（离线 HTML，双击即可；右侧一键模拟驾驶/手动滑杆/预设/模拟飞屏地图背景开关；支持单款大图和四款总览）
 - 预览图：`theme_studio_default.png`、`theme_studio_minimal_clear.png`、`theme_studio_full.png`、`theme_studio_full_clear.png`、`theme_studio_all.png`
 

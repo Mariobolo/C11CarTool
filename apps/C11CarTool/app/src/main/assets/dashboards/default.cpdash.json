@@ -481,19 +481,19 @@
    "type": "text",
    "x": 1552,
    "y": 638,
-   "size": 19,
+   "size": 18,
    "weight": "medium",
    "font": "sans",
    "align": "left",
    "color": "@textMuted",
-   "text": "电压 / 电流"
+   "text": "电压·电流"
   },
   {
    "id": "va_value",
    "type": "text",
    "x": 1890,
    "y": 638,
-   "size": 25,
+   "size": 23,
    "weight": "bold",
    "font": "condensed",
    "align": "right",
