@@ -1,0 +1,180 @@
+package com.c11.cartool.dashboard;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.hardware.display.DisplayManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+
+import com.c11.cartool.CarStateStore;
+
+import java.util.Map;
+
+/**
+ * [0.8.0-rc.7] display 2 顶层仪表盘：车友旧「仪表接管」(CastTest) 的实车验证做法 ——
+ * createDisplayContext(display2) + WindowManager.addView + TYPE_APPLICATION_OVERLAY (2038)。
+ *
+ * <p>背景：本机 display 2 由 Rightware Kanzi (com.rightware.kanzi.c11carcontrol202008) 等原生图层占据；
+ * 普通 Activity（setLaunchDisplayId(2)）即使拿到焦点仍被压在底层，1004 让位后只能露出底部背景。
+ * 旧车友工具用系统悬浮窗 overlay 盖在上层并成功显示；这里复用同一思路，绘制仍用 CarTool 的
+ * ThemeRenderer / DashboardData / .cpdash.json 主题，不依赖 ADB 或 root。</p>
+ *
+ * <p>需要用户授予「显示在其他应用上层」(SYSTEM_ALERT_WINDOW)。不加该权限时保持旧 Activity 回退。</p>
+ */
+public final class DashboardOverlay {
+    private static DashboardOverlay INST;
+
+    private final Context app;
+    private final Context displayCtx;
+    private final WindowManager wm;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final String themeId;
+    private ThemeModel model;
+    private ThemeRenderer renderer;
+    private View view;
+    private volatile boolean shown = true;
+    private Runnable tick;
+
+    private DashboardOverlay(Context app, Context displayCtx, WindowManager wm, String themeId) {
+        this.app = app;
+        this.displayCtx = displayCtx;
+        this.wm = wm;
+        this.themeId = themeId;
+    }
+
+    /** 是否已授予「显示在其他应用上层」。 */
+    public static boolean canDrawOverlays(Context ctx) {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+            return Settings.canDrawOverlays(ctx.getApplicationContext());
+        } catch (Throwable t) { return false; }
+    }
+
+    public static boolean isShowing() {
+        DashboardOverlay o = INST;
+        return o != null && o.shown;
+    }
+
+    public static String currentThemeId() {
+        DashboardOverlay o = INST;
+        return o == null ? "" : o.themeId;
+    }
+
+    public static String currentThemeName(Context ctx) {
+        DashboardOverlay o = INST;
+        if (o == null) return "";
+        if (o.model != null) return o.model.name;
+        for (ThemeStore.ThemeInfo ti : ThemeStore.list(ctx)) if (o.themeId.equals(ti.id)) return ti.displayName();
+        return o.themeId;
+    }
+
+    /** 在 display 2 增加全屏 overlay；必须在主线程调用。 */
+    public static void show(Context ctx, String themeId) throws Exception {
+        if (!canDrawOverlays(ctx)) {
+            throw new Exception("需要悬浮窗权限：请允许 CarTool「显示在其他应用上层」后重试（否则普通 Activity 会被车机 Kanzi 层遮挡）");
+        }
+        hideSync();
+        Context app = ctx.getApplicationContext();
+        DisplayManager dm = (DisplayManager) app.getSystemService(Context.DISPLAY_SERVICE);
+        Display d = dm == null ? null : dm.getDisplay(DashboardController.INSTRUMENT_DISPLAY_ID);
+        if (d == null) throw new Exception("未发现仪表副屏 display " + DashboardController.INSTRUMENT_DISPLAY_ID);
+        final Context displayCtx = app.createDisplayContext(d);
+        final WindowManager wm = (WindowManager) displayCtx.getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null) throw new Exception("display 2 WindowManager 不可用");
+
+        CarStateStore store = CarStateStore.get(app);
+        try { ThemeRenderer.setCondensedTypeface(Typeface.createFromAsset(app.getAssets(), "fonts/BarlowCondensed-SemiBold.ttf")); }
+        catch (Throwable ignored) { }
+        final DashboardOverlay o = new DashboardOverlay(app, displayCtx, wm, themeId);
+        o.store = store;
+        try {
+            o.model = ThemeStore.load(app, themeId);
+            final ThemeRenderer.DataSource ds = new ThemeRenderer.DataSource() {
+                @Override public Map<String, Object> snapshot() { return DashboardData.build(store); }
+            };
+            o.renderer = new ThemeRenderer(o.model, ds);
+        } catch (Throwable t) {
+            throw new Exception("主题无法加载：" + (t.getMessage() == null ? t.toString() : t.getMessage()));
+        }
+        o.view = new OverlayView(o);
+        int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
+        int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_FULLSCREEN
+                | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                type, flags, PixelFormat.RGBA_8888);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = 0; lp.y = 0;
+        lp.setTitle("C11CarTool-Dashboard");
+        try {
+            wm.addView(o.view, lp);
+        } catch (Throwable t) {
+            throw new Exception("悬浮窗添加失败：" + t);
+        }
+        o.tick = new Runnable() {
+            @Override public void run() {
+                if (!o.shown) return;
+                if (o.view != null) o.view.invalidate();
+                o.ui.postDelayed(this, 400L);
+            }
+        };
+        o.ui.postDelayed(o.tick, 100L);
+        INST = o;
+    }
+
+    private CarStateStore store;
+
+    private static final class OverlayView extends View {
+        private final DashboardOverlay o;
+        OverlayView(DashboardOverlay o) {
+            super(o.displayCtx);
+            this.o = o;
+            setBackgroundColor(Color.BLACK);
+            setKeepScreenOn(true);
+        }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (o.renderer == null) return;
+            long now = SystemClock.uptimeMillis();
+            try { o.renderer.draw(canvas, now); } catch (Throwable ignored) { }
+            if (o.renderer.needsAnimation(now)) postInvalidateOnAnimation();
+        }
+    }
+
+    /** 停止 overlay；可在任意线程调用。 */
+    public static void hide() {
+        DashboardOverlay o = INST;
+        if (o == null) return;
+        o.shown = false;
+        if (Looper.myLooper() == Looper.getMainLooper()) o.hideOnMain();
+        else o.ui.post(new Runnable() { @Override public void run() { o.hideOnMain(); } });
+    }
+
+    private static void hideSync() {
+        DashboardOverlay o = INST;
+        if (o != null) { o.shown = false; if (Looper.myLooper() == Looper.getMainLooper()) o.hideOnMain(); }
+    }
+
+    private void hideOnMain() {
+        shown = false;
+        try { if (tick != null) ui.removeCallbacks(tick); } catch (Throwable ignored) { }
+        try { if (wm != null && view != null) wm.removeViewImmediate(view); } catch (Throwable ignored) { }
+        view = null;
+        if (INST == this) INST = null;
+    }
+}

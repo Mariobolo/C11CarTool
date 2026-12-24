@@ -268,3 +268,10 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - 实车验证：连续 5 次 `/api/exec` 全走 c11d（31–43ms），c11d 进程不再被后续 pump 杀死；新增 11 个只读遥测字段（油门/总里程/车内外温度/TPMS 原始值/刹车灯/AEB-LKA 原始值）已在车机出现。
 - 未完成：冷启动完整复测；1004/1005 让位→display2→0 恢复；氛围灯 16/24 色板实测（均需停车）。
 - 数据信号标定分享：[DRIVE_SIGNAL_CALIBRATION_20261224.md](docs/reference/DRIVE_SIGNAL_CALIBRATION_20261224.md)（两轮实车只读采集：油门/总里程/车内外温度/TPMS/刹车灯/AEB-LKA 原始值 + 复现与对照方法）
+
+### 2026-12-24 09:15 整套发布：base rc.12（TPMS 按轮位）+ CarTool rc.7（1004/1005 修复 + overlay）+ 助手 v5.3
+- C11Privilege v0.9.0-rc.12（v19）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.12> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11privilege-v0.9.0-rc.12> — [说明](docs/releases/C11Privilege-v0.9.0-rc.12.md)
+- C11CarTool v0.8.0-rc.7（v74）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.7> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/c11cartool-v0.8.0-rc.7> — [说明](docs/releases/C11CarTool-v0.8.0-rc.7.md)
+- CarAdb 助手 v5.3（v16，去手工输入化重构，内置 rc.12）：GitHub <https://github.com/Mariobolo/C11CarTool/releases/tag/car-adb-assistant-v5.3> ｜ Gitee <https://gitee.com/MarioBolo/C11CarTool/releases/tag/car-adb-assistant-v5.3> — [说明](docs/releases/CarAdbAssistant-v5.3.md)
+- 标定进展：两轮实车行驶采集 + 手机胎压核对，确认 TPMS pos2=左后(214)、pos3=右后(225)、pos0/1=前轴(222)；胎温原始值比手机高约 1°C；详见 [DRIVE_SIGNAL_CALIBRATION_20261224.md](docs/reference/DRIVE_SIGNAL_CALIBRATION_20261224.md)。
+- 1004/1005 发送失败根因=CarTool BaseClient `!contains("t=")` 被 `event=1004` 误触发 → 不带 token → 401；已修复并实车验证（native 全部 success、CarTool UI 1004 成功、display2 Activity 启动）。display2 层级问题改 overlay（TYPE_APPLICATION_OVERLAY，SYSTEM_ALERT_WINDOW）；车机 ADB 掉线，overlay 视觉待复测。待办：冷启动复测、1004/1005 视觉、overlay 实车验证、氛围灯 16/24 实测、TPMS 前轴 0/1 左右单侧对照。

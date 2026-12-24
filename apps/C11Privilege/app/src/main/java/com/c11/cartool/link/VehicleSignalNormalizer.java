@@ -38,6 +38,8 @@ public final class VehicleSignalNormalizer {
     private double lastBatteryCurrent;
     /** 上一首/下一首共用 evt4112（raw31=上一首、raw32=下一首、raw30=释放），释放帧沿用最近一次按键名。 */
     private String lastWheelKeyName;
+    /** [rc.12] TPMS 轮位轮播游标：22100 到达后，紧随的 22107/22109 归到该轮位（0..3）。 */
+    private int lastTirePos = -1;
     private final Map<String, Long> lastFault = new LinkedHashMap<>();
 
     public VehicleSignalNormalizer(ActiveLinkManager manager) {
@@ -167,9 +169,28 @@ public final class VehicleSignalNormalizer {
              * 因此这里只更新遥测，不编造四轮归属、不派生控制量。 */
             case 1108:  // VCU_THROTTLEPOSITION, double；实测 0..33.41（未踩满），与电流/功率/车速同步；油门踏板位置原始值
                 manager.updateTelemetry(single("throttlePositionRaw", round(dbl(data), 2))); break;
-            case 22100: manager.updateTelemetry(single("tirePositionRaw", u32(data))); break;       // TPMS_TIREPOSITION 0..3 轮播
-            case 22107: manager.updateTelemetry(single("tirePressureKpaRaw", u32(data))); break;    // TPMS_SINGLETIREPRESS 实测 220/225/228，量级 kPa
-            case 22109: manager.updateTelemetry(single("tireTempCRaw", u32(data))); break;          // TPMS_SINGLETIRETEMP 实测 10..12，量级 °C
+            case 22100: { // TPMS_TIREPOSITION 0..3 轮播；记录当前轮位，供紧随的 22107/22109 归位
+                long pos = u32(data);
+                if (pos >= 0 && pos <= 3) lastTirePos = (int) pos;
+                manager.updateTelemetry(single("tirePositionRaw", pos));
+                break;
+            }
+            case 22107: { // TPMS_SINGLETIREPRESS 实测 209..228，量级 kPa；按轮位保存稳定值（2026-12-24 手机核对：2=左后、3=右后，0/1=前轴）
+                long p = u32(data);
+                manager.updateTelemetry(single("tirePressureKpaRaw", p));
+                if (lastTirePos >= 0 && lastTirePos <= 3) {
+                    manager.updateTelemetry(single("tirePressurePos" + lastTirePos + "KpaRaw", p));
+                }
+                break;
+            }
+            case 22109: { // TPMS_SINGLETIRETEMP 实测 0..12，量级 °C；按轮位保存稳定值
+                long t = u32(data);
+                manager.updateTelemetry(single("tireTempCRaw", t));
+                if (lastTirePos >= 0 && lastTirePos <= 3) {
+                    manager.updateTelemetry(single("tireTempPos" + lastTirePos + "CRaw", t));
+                }
+                break;
+            }
             case 28110: manager.updateTelemetry(single("outsideTempC", round(dbl(data), 1))); break; // HVAC_OUTSIDETEMP 实测 4..5.5
             case 28158: manager.updateTelemetry(single("insideTempC", round(dbl(data), 1))); break;  // HVAC_INSIDETEMP 实测 19.5..20.5
             case 33110: manager.updateTelemetry(single("ptcOutletTempRaw", u32(data))); break;      // PTC_OUTTEMP 实测 34..37

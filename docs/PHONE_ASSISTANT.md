@@ -31,3 +31,9 @@
 - 权限页、仪表全屏让位（经底座 SOME/IP）、快捷工具等
 
 > 仅本人授权车辆、驻车研究；OTA/厂商策略可能变化，风险自担。
+
+## 2026-12-24 09:15：助手 v5.3（去手工输入化重构 + 内置底座 rc.12）
+- CarAdb 助手 **v5.3 / versionCode 16**：`21,928,495 B / SHA-256 498f7b6ed6ac043d778b329b7c4d251433fbef26b35df79a5dac5b95217f5ee9`；内置 **C11Privilege 0.9.0-rc.12 / v19**（`7bbad7cb…`，哈希核对一致）。
+- 交互重构：白名单多选器（全选/反选/搜索/自动填包名应用名）；包名全局共享选择器；导航免坐标（geo:0,0?q=）；versionCode 16。
+- Release：GitHub/Gitee tag `car-adb-assistant-v5.3`；底座更新页/QR 指向 v5.3。
+- 说明见 `docs/releases/CarAdbAssistant-v5.3.md`。

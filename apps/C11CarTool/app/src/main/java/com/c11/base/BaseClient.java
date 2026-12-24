@@ -414,7 +414,10 @@ public final class BaseClient {
         for (int attempt = 0; attempt < 2; attempt++) {
             String tk = token();
             String p = path;
-            if (tk != null && !tk.isEmpty() && !p.contains("t=")) {
+            // [rc.5 修复] 不能用 contains("t=")：/api/someip?...&event=1004 的 event= 尾部正好是 "t="，
+            // 会误判为已带 token 而不追加 &t=，导致底座写接口 401、1004/1005 发送“无响应/失败”。
+            // 只认查询参数边界 [?&]t=。
+            if (tk != null && !tk.isEmpty() && !java.util.regex.Pattern.compile("(?:[?&])t=").matcher(p).find()) {
                 p = p + (p.indexOf('?') >= 0 ? "&" : "?") + "t=" + enc(tk);
             }
             HttpResult r = httpGet(p, timeoutMs);

@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 参考客户端只需要访问本机底座 HTTP 的普通网络权限；没有任何 root/DF/ADB/悬浮窗/无障碍等权限 -->
+    <!-- 参考客户端只访问本机底座 HTTP；display2 顶层仪表盘 overlay 需要 SYSTEM_ALERT_WINDOW（车友旧仪表接管同思路），无 root/DF/ADB/无障碍权限 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="false"

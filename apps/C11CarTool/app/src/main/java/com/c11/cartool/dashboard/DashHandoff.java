@@ -46,7 +46,7 @@ public final class DashHandoff {
                     try {
                         JSONObject o = new JSONObject(body);
                         ok = o.optBoolean("success", false);
-                        detail = "通道=" + o.optString("channel", o.optString("via", "?")) + " · " + squash(body, 140);
+                        detail = "通道=" + o.optString("channel", o.optString("via", o.optString("mode", "?"))) + " · " + squash(body, 140);
                     } catch (Throwable t) { detail = squash(body, 140); }
                 }
             } catch (Throwable t) { detail = "异常: " + t; }

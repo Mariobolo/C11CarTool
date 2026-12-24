@@ -23,12 +23,21 @@ public final class DashboardController {
         } catch (Throwable t) { return null; }
     }
 
-    /** 投屏到 display 2（原生副屏管理）。返回 null 表示已发起；抛异常给出可读原因。 */
+    /**
+     * 投屏到 display 2。
+     * [0.8.0-rc.7] 优先使用「显示在其他应用上层」overlay（TYPE_APPLICATION_OVERLAY，2038）——
+     * 本机 display 2 被 Rightware Kanzi 原生图层占据，普通 Activity 会被压在底层；
+     * 车友旧「仪表接管」工具即用 overlay 盖在上层。未授予悬浮窗权限时回退旧 Activity 方式。
+     */
     public static void launchOnInstrument(Context ctx, String themeId) throws Exception {
         Display d = instrumentDisplay(ctx);
         if (d == null) throw new Exception("未发现仪表副屏 display " + INSTRUMENT_DISPLAY_ID + "（请确认车机副屏已启用）");
         DashHandoff.resetRestoreGate();
         suppressAutoRestore = false;
+        if (DashboardOverlay.canDrawOverlays(ctx)) {
+            DashboardOverlay.show(ctx, themeId);
+            return;
+        }
         Intent i = new Intent(ctx, DashboardActivity.class);
         i.putExtra(DashboardActivity.EXTRA_THEME_ID, themeId);
         i.putExtra(DashboardActivity.EXTRA_PREVIEW_MAIN, false);
@@ -48,16 +57,26 @@ public final class DashboardController {
     }
 
     public static boolean isShowing() {
+        if (DashboardOverlay.isShowing()) return true;
         DashboardActivity a = current;
         return a != null && !a.isFinishing();
     }
 
     public static String currentThemeId() {
+        if (DashboardOverlay.isShowing()) return DashboardOverlay.currentThemeId();
         DashboardActivity a = current;
         return a == null ? "" : a.themeIdForStatus();
     }
 
+    public static String currentThemeName(Context ctx) {
+        if (DashboardOverlay.isShowing()) return DashboardOverlay.currentThemeName(ctx);
+        DashboardActivity a = current;
+        if (a == null) return "";
+        return a.themeNameForStatus();
+    }
+
     public static void stop() {
+        try { DashboardOverlay.hide(); } catch (Throwable ignored) { }
         DashboardActivity a = current;
         if (a != null) {
             try { a.finish(); } catch (Throwable ignored) { }

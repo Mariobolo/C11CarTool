@@ -121,7 +121,7 @@ public final class C11dBootstrap {
         try {
             sb.append("=== C11Privilege 底座诊断（复制给开发者） ===\n");
             sb.append("生成时间: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append('\n');
-            sb.append("baseVersion: ").append("0.9.0-rc.11").append('\n');
+            sb.append("baseVersion: ").append("0.9.0-rc.12").append('\n');
             JSONObject st = statusJson();
             sb.append("bootstrap: ").append(st.toString()).append('\n');
             String tok = "";

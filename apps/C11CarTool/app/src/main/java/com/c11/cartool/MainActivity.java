@@ -53,14 +53,14 @@ import java.util.concurrent.Executors;
  * 只有数值、图像、按钮、下拉与 +/− 步进；无输入框；不承担录像/系统运维/更新安装。
  */
 public final class MainActivity extends Activity {
-    public static final String VERSION = "0.8.0-rc.4";
+    public static final String VERSION = "0.8.0-rc.7";
     private static final int REQ_IMPORT_THEME = 4301;
     private static final String PREFS = "cartool_ui";
     private static final String[] PAGE_TITLES = {"总览", "车辆信息", "能源·充电", "车控", "信号中心", "实时事件", "全屏仪表盘"};
     private static final String[] PAGE_SUBS = {
             "示例接口：GET /api/info · /api/state?source=live · ActiveLink 语义/遥测/raw（右侧面板实时刷新）",
             "示例接口：GET /api/vehicle?get=… · /api/state?source=settings · /api/car/catalog · /api/wheel（全部只读按钮）",
-            "示例：ActiveLink telemetry.vehicle 34 项遥测——电池 / 充电 / 电机 / 行驶识别只读字段（Raw=原始值，未标定不猜）",
+            "示例：ActiveLink telemetry.vehicle 42 项遥测——电池 / 充电 / 电机 / 行驶识别 + TPMS 四轮位只读字段（Raw=原始值，未标定不猜）",
             "示例接口：/api/car/control · /api/state?light= · /api/vehicle?set/op= · /api/wheel（按钮/下拉/步进 + 确认）",
             "示例：ActiveLink signal.* + telemetry.vehicle + raw.someip.<evt>；全量 351 CAN + 12 WHEEL 供车友参考",
             "示例：ActiveLink SSE 全部被动帧 + 本程序操作结果（语义/遥测/raw/回调/系统/操作）",
@@ -91,7 +91,12 @@ public final class MainActivity extends Activity {
             {"outsideTempC", "车外温度", "°C"}, {"insideTempC", "车内温度", "°C"},
             {"tirePositionRaw", "胎压轮位（轮播原始 0..3）", ""}, {"tirePressureKpaRaw", "单轮胎压（原始，量级kPa）", ""}, {"tireTempCRaw", "单轮胎温（原始，量级°C）", ""},
             {"ptcOutletTempRaw", "PTC 出口温度（原始）", ""},
-            {"brakeLampCtrlRaw", "刹车灯控制（原始 0/1）", ""}, {"adasAebModeRaw", "AEB 模式（原始）", ""}, {"adasLkaModeRaw", "LKA 模式（原始）", ""}
+            {"brakeLampCtrlRaw", "刹车灯控制（原始 0/1）", ""}, {"adasAebModeRaw", "AEB 模式（原始）", ""}, {"adasLkaModeRaw", "LKA 模式（原始）", ""},
+            // [rc.6 实车 TPMS 轮位标定] 2026-12-24 手机读数核对：pos2=左后(214)、pos3=右后(225)；pos0/pos1=前轴(222)；前轴左右待单侧对照
+            {"tirePressurePos0KpaRaw", "胎压·前轴轮位0（原始kPa）", ""}, {"tireTempPos0CRaw", "胎温·前轴轮位0（原始°C）", ""},
+            {"tirePressurePos1KpaRaw", "胎压·前轴轮位1（原始kPa）", ""}, {"tireTempPos1CRaw", "胎温·前轴轮位1（原始°C）", ""},
+            {"tirePressurePos2KpaRaw", "胎压·左后（轮位2，原始kPa）", ""}, {"tireTempPos2CRaw", "胎温·左后（轮位2，原始°C）", ""},
+            {"tirePressurePos3KpaRaw", "胎压·右后（轮位3，原始kPa）", ""}, {"tireTempPos3CRaw", "胎温·右后（轮位3，原始°C）", ""}
     };
 
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
@@ -854,7 +859,7 @@ public final class MainActivity extends Activity {
     }
 
     // ══════════════════════════════════════════════════════════════
-    // 页面 2：能源·充电（34 遥测全量，随 store 实时更新）
+    // 页面 2：能源·充电（42 遥测全量，随 store 实时更新）
     // ══════════════════════════════════════════════════════════════
     private View buildEnergyPage() {
         LinearLayout page = new LinearLayout(this);
@@ -862,10 +867,10 @@ public final class MainActivity extends Activity {
         LinearLayout top = card("能源 · 充电 遥测（ActiveLink telemetry.vehicle）", "数值随被动遥测刷新；Raw 字段 = 原始枚举/数值，不标定不猜测", UiKit.GREEN);
         addFlow(top, UiKit.btn(this, "刷新快照", UiKit.GREEN, new View.OnClickListener() { @Override public void onClick(View v) { refreshSnapshot(true); } }),
                 b("读取 live", UiKit.GREEN, "/api/state?source=live", 10000));
-        note(top, "字段来自 VehicleSignalNormalizer（底座实际提供 34 项）。确认单位：V/A/kW/km/h/°C/km；带 Raw 后缀为实车行驶识别的原始量/未完全标定语义，只读、不参与任何控制。");
+        note(top, "字段来自 VehicleSignalNormalizer（底座实际提供 42 项）。确认单位：V/A/kW/km/h/°C/km；带 Raw 后缀为实车行驶识别的原始量/未完全标定语义，只读、不参与任何控制。");
         page.addView(top);
 
-        LinearLayout grid = card("遥测数值表", "34 项全部展示；未收到显示“—”，随调用/被动推送填充", UiKit.BLUE);
+        LinearLayout grid = card("遥测数值表", "42 项全部展示；未收到显示“—”，随调用/被动推送填充", UiKit.BLUE);
         for (String[] f : ENERGY_FIELDS) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1039,7 +1044,7 @@ public final class MainActivity extends Activity {
     private View buildSignalCenterPage() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout top = card("全量信号参考（方便车友对照）", "语义 signal.*（ActiveLink event） + telemetry.vehicle（34 项） + raw.someip.<evt>（351 CAN + 12 WHEEL 全量）", UiKit.VIOLET);
+        LinearLayout top = card("全量信号参考（方便车友对照）", "语义 signal.*（ActiveLink event） + telemetry.vehicle（42 项） + raw.someip.<evt>（351 CAN + 12 WHEEL 全量）", UiKit.VIOLET);
         addFlow(top, UiKit.btn(this, "刷新快照", UiKit.VIOLET, new View.OnClickListener() { @Override public void onClick(View v) { refreshSnapshot(true); } }),
                 g("读取 live 语义/遥测", UiKit.VIOLET, "/api/state?source=live", 10000),
                 g("读取 raw 快照", UiKit.VIOLET, "/api/state?source=raw", 10000));
@@ -1054,7 +1059,7 @@ public final class MainActivity extends Activity {
         semBox = valueBox("暂无（等待 ActiveLink 事件；点上方开始监视或读取 live 快照）");
         sem.addView(semBox); page.addView(sem);
 
-        LinearLayout tel = card("遥测 telemetry.vehicle", "34 字段全部数值；未收到 = —", UiKit.GREEN);
+        LinearLayout tel = card("遥测 telemetry.vehicle", "42 字段全部数值；未收到 = —", UiKit.GREEN);
         telBox = valueBox("暂无（等待遥测；点开始监视或读取 live 快照）");
         tel.addView(telBox); page.addView(tel);
 
@@ -1207,7 +1212,7 @@ public final class MainActivity extends Activity {
             store.addEvent("操作", "停止投屏 / 退出全屏仪表盘，准备恢复 1004=0 / 1005=0");
             ui.postDelayed(new Runnable() { @Override public void run() { restoreHandoff("停止投屏并恢复原仪表"); } }, 900L);
         }}));
-        note(s2, "投屏实现：DisplayManager 获取 display 2 → ActivityOptions.setLaunchDisplayId(2) 启动 DashboardActivity；不使用 ADB/am start/exec。仪表屏若不可触控，请在 CarTool 本页点停止。所选主题自动记忆。");
+        note(s2, "投屏实现：display 2 优先使用顶层悬浮窗 overlay（TYPE_APPLICATION_OVERLAY，需允许“显示在其他应用上层”，与车友旧仪表接管同思路，可盖在 Kanzi 原生层上）；未授权时回退 Activity。不使用 ADB/am start/exec。停止请点本页按钮；所选主题自动记忆。。");
         page.addView(s2);
         return page;
     }
@@ -1378,7 +1383,7 @@ public final class MainActivity extends Activity {
         android.view.Display d = DashboardController.instrumentDisplay(this);
         String disp = d != null ? ("display 2 可用") : "未发现 display 2";
         if (DashboardController.isShowing()) {
-            String name = DashboardController.current.themeNameForStatus();
+            String name = DashboardController.currentThemeName(this);
             dashStatus.setText("● 投屏中：" + name + " · display 2 · " + disp);
             dashStatus.setTextColor(UiKit.GREEN);
         } else {
