@@ -282,3 +282,10 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - `DashboardData` 映射四轮 TPMS（左前/右前/左后/右后）、车内外温度、里程、油门、PTC、刹车灯、AEB/LKA 原始、锁车、告警；档位 raw2=N/raw3=D，P/R 与续航等未标定项 `--` 占位；`normalizer` 不变。
 - **预览台**：`docs/previews/dashboard_theme_studio.html`（离线 HTML，右侧一键模拟驾驶/滑杆/8 预设/飞屏地图背景开关，可单款或四款总览）；预览图 `docs/previews/theme_studio_*.png`。
 - CarTool rc.8 已构建并 stage：**3,094,975 B / `2a1f026382a7ace2cfd083270895c4902f3115f11681a378648aa0983cf14345`**；**未发布 Release、未装车验证**（车机 ADB 离线；overlay 顶层与主题视觉效果待实车确认）。说明见 `docs/releases/C11CarTool-v0.8.0-rc.8.md`。
+
+
+### 2026-12-24 10:25 CarTool rc.8 预览修正并推送 prerelease
+- 修复预览重叠：全量信息四轮卡胎压改单行 `222 kPa`、胎温下移；简约车速电压/电流标签缩短缩小；预览台右栏电压/电流保留 1 位小数，窄屏（≤1360px）右栏自适应。
+- 预览台已加 PNG 保存+5秒 WebM 动态录制（提交 6a8fa19）。
+- 最终 CarTool rc.8：**3,094,907 B / `ca1314b2a3e625ef85dcaa0ed4d712919a1b23ad0ab8c71c291957e2d97d1a86`**（SUMS `f2151a5e…`）；已推送 prerelease（GitHub/Gitee tag `c11cartool-v0.8.0-rc.8`）。车机 ADB 仍离线，overlay 顶层/四主题实车视觉待复测。
+- 待标定清单与车友配合方式见 `docs/reference/DRIVE_SIGNAL_CALIBRATION_20261224.md`。
