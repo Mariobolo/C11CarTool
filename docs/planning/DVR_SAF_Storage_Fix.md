@@ -32,3 +32,7 @@
 
 ## 4. 验证点（A 完成后）
 - 用户选 SAF 目录 → 录制 5min → SAF 内出现 `.mp4` 可播；切段/停止/强杀后 `.tmp` 隔离/清理正确；存储满/移除时失败不崩、不写内部；回放/导出可读取 SAF 文件。
+
+## 5. 实施进展（rc.10）
+- 已实现 SAF 直写核心（SafTarget/SafeMp4Writer SAF/MediaCodecFrameSink FileDescriptor muxer/RecordService SAF 分支/RecordingActivity SAF 按钮）。
+- 未实车验证；SAF 目录的列表/回放/配额清理/自动清理仍待适配（当前只保证录制落盘）。

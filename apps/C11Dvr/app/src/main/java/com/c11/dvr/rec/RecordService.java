@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -372,8 +373,20 @@ public final class RecordService extends Service {
     private void startRecording() {
         if (running || stopping) return;
         sRunning = false;
+        // [0.1.0-rc.10 SAF] 用户显式选择 SAF tree 时优先直写 SAF；否则走外置卷 File 自动探测
+        Uri safUri = null;
+        try {
+            RecordingSettings rs0 = new RecordingStore(this).load();
+            if (rs0 != null && rs0.hasDir()) {
+                Uri u = Uri.parse(rs0.dirUri());
+                if (SafTarget.canWrite(this, u)) safUri = u;
+                else Log.w(TAG, "SAF 目录不可写/权限失效: " + rs0.dirUri());
+            }
+        } catch (Throwable t) { Log.w(TAG, "SAF 检测异常: " + t); }
+        if (safUri != null) { sLastStorageError = ""; sRecordDir = safUri.toString(); recDir = null; Log.i(TAG, "SAF 存储模式: " + safUri); }
         // [2026-12-17 存储安全修复] 只允许外置可移除卷（U盘/SD）；绝不使用内部共享存储
         // /storage/emulated/0（它在 /data 上，和 system_server/所有 App 共用同一分区）。
+        if (safUri == null) {
         StorageLocator.Report st = StorageLocator.probe(this);
         Log.i(TAG, "存储探测: found=" + st.found + " usable=" + st.usable + " dir=" + st.dir
                 + " avail=" + st.availBytes + " total=" + st.totalBytes
@@ -407,11 +420,14 @@ public final class RecordService extends Service {
         pendingAutoBoot = false;
         Log.i(TAG, "存储策略 OK: 外置-only dir=" + recDir + " (" + st.source + ") 可用="
                 + StoragePolicy.fmtBytes(st.availBytes) + "/" + StoragePolicy.fmtBytes(st.totalBytes));
+        } // end safUri == null (File storage probe)
 
-        // 启动前：扫描旧成品重建历史 + 清残留孤儿
-        controller.refreshStorage(recDir);
-        controller.rebuildHistoryFromDir(recDir);
-        try { SafeMp4Writer.sweepOrphans(recDir); } catch (Throwable t) { Log.w(TAG, "sweepOrphans 异常: " + t); }
+        // 启动前：扫描旧成品重建历史 + 清残留孤儿（SAF 模式跳过 File 历史/清理）
+        if (safUri == null) {
+            controller.refreshStorage(recDir);
+            controller.rebuildHistoryFromDir(recDir);
+            try { SafeMp4Writer.sweepOrphans(recDir); } catch (Throwable t) { Log.w(TAG, "sweepOrphans 异常: " + t); }
+        }
 
         RecordingSettings rs = null;
         try {
@@ -463,10 +479,12 @@ public final class RecordService extends Service {
             }
         }
 
-        // 周期清理：先建线程并立即跑一次
-        startJanitor();
-        Handler jh = janitorHandler;
-        if (jh != null) jh.post(janitorTick);
+        // 周期清理：File 模式才启用（SAF 模式不跑 File janitor）
+        if (safUri == null) {
+            startJanitor();
+            Handler jh = janitorHandler;
+            if (jh != null) jh.post(janitorTick);
+        }
 
         controller.resetFrameSinks();
         // [D1] 直写模式开关（默认开；direct=0 走旧 byte[] 路径用于 A/B 实测）
@@ -474,7 +492,7 @@ public final class RecordService extends Service {
         String libDir = new File(getFilesDir(), RecordConfig.LIB_SUBDIR).getAbsolutePath();
 
         if (ids.length > 1) {
-            for (int id : ids) controller.setFrameSinkFor(id, new MediaCodecFrameSink(recDir));
+            for (int id : ids) controller.setFrameSinkFor(id, safUri != null ? new MediaCodecFrameSink(this, safUri) : new MediaCodecFrameSink(recDir));
             int n;
             try {
                 n = controller.startMulti(libDir, ids, RecordConfig.BUFFER_COUNT);
@@ -486,7 +504,7 @@ public final class RecordService extends Service {
             sRunning = running;
             if (running) {
                 Log.i(TAG, "多路录制启动 OK: " + n + " 路 fps=" + useFps + " bitrate=" + useBitrate
-                        + " segMs=" + segMs + " direct=" + controller.isUsingDirect() + " dir=" + recDir);
+                        + " segMs=" + segMs + " direct=" + controller.isUsingDirect() + " dir=" + (safUri != null ? safUri : recDir));
                 powerHandler.post(powerPoll);
                 armWatchdog();
             } else {
@@ -495,7 +513,7 @@ public final class RecordService extends Service {
             return;
         }
 
-        controller.setFrameSink(new MediaCodecFrameSink(recDir));
+        controller.setFrameSink(safUri != null ? new MediaCodecFrameSink(this, safUri) : new MediaCodecFrameSink(recDir));
         boolean ok;
         try {
             ok = controller.start(libDir, ids[0], RecordConfig.BUFFER_COUNT);
@@ -508,7 +526,7 @@ public final class RecordService extends Service {
         if (ok) {
             Log.i(TAG, "录制启动 OK: cam=" + RecordConfig.camName(ids[0]) + " fps=" + useFps
                     + " bitrate=" + useBitrate + " segMs=" + segMs
-                    + " direct=" + controller.isUsingDirect() + " dir=" + recDir);
+                    + " direct=" + controller.isUsingDirect() + " dir=" + (safUri != null ? safUri : recDir));
             powerHandler.post(powerPoll);
             armWatchdog();
         } else {

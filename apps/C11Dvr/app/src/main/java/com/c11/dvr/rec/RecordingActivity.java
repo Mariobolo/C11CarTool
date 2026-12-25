@@ -157,6 +157,13 @@ public class RecordingActivity extends Activity {
         scanBtn.setOnClickListener(v -> refreshAll());
         root.addView(scanBtn, btnLp());
 
+        // [0.1.0-rc.10 SAF] 用户显式选择外置 SAF 目录（ROM 未暴露 /storage/<uuid> 时使用）
+        Button safBtn = new Button(this);
+        safBtn.setText("选择外置目录（SAF）");
+        safBtn.setAllCaps(false);
+        safBtn.setOnClickListener(v -> pickDirectory());
+        root.addView(safBtn, btnLp());
+
         // ── 录制控制 ──
         root.addView(sectionTitle("录制控制"));
         statusText = new TextView(this);
@@ -462,23 +469,30 @@ public class RecordingActivity extends Activity {
 
     private void refreshAll() {
         StorageLocator.Report st = null;
-        try { st = StorageLocator.probe(this); } catch (Throwable t) { /* 下面按不可用处理 */ }
-        if (st != null && st.usable) {
-            dirText.setText("保存位置：外置存储（自动检测）\n" + StorageLocator.uiText(this, st)
-                    + "\n仅写外置卷；内部共享存储 /data 不写录像");
+        boolean saf = settings != null && settings.hasDir();
+        if (saf) {
+            dirText.setText("保存位置：SAF 用户选择目录\n" + settings.dirName()
+                    + "\n录制直接写入该 SAF 目录（不写内部缓存）；如目录失效请重新选择");
             dirText.setTextColor(GREEN);
         } else {
-            String why = (st == null) ? "存储探测异常" : st.reason;
-            dirText.setText("外置存储不可用 — 录制已禁用\n" + why
-                    + "\n不会回退到内部共享存储；请接入/检查 U盘或外置SD，然后点下方重新检测");
-            dirText.setTextColor(RED);
+            try { st = StorageLocator.probe(this); } catch (Throwable t) { /* 下面按不可用处理 */ }
+            if (st != null && st.usable) {
+                dirText.setText("保存位置：外置存储（自动检测）\n" + StorageLocator.uiText(this, st)
+                        + "\n仅写外置卷；内部共享存储 /data 不写录像");
+                dirText.setTextColor(GREEN);
+            } else {
+                String why = (st == null) ? "存储探测异常" : st.reason;
+                dirText.setText("外置存储不可用 — 录制已禁用\n" + why
+                        + "\n不会回退到内部共享存储；可接入/检查 U盘或外置SD后点重新检测，或点「选择外置目录（SAF）」");
+                dirText.setTextColor(RED);
+            }
         }
         quotaText.setText("外置存储占用上限: " + settings.quotaPercent() + "%（默认 80%，最高 90%）");
         autoBtn.setText(settings.autoStartOnBoot() ? "开机自动录制：开" : "开机自动录制：关");
         autoBtn.setTextColor(settings.autoStartOnBoot() ? GREEN : TEXT_DIM);
 
         // 按钮可用性
-        boolean canRecord = st != null && st.usable;
+        boolean canRecord = saf || (st != null && st.usable);
         startBtn.setEnabled(canRecord);
         startBtn.setTextColor(canRecord ? BLUE : TEXT_DIM);
 

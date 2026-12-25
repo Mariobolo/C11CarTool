@@ -1,5 +1,7 @@
 package com.c11.dvr.rec;
 
+import android.content.Context;
+import android.net.Uri;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
@@ -55,6 +57,8 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
 
     private final Object lock = new Object();
     private final File dir;
+    private final Context ctx;
+    private final Uri safTree;
 
     private MediaCodec encoder;
     private MediaMuxer muxer;
@@ -121,7 +125,25 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
     private boolean statDirectLogged = false;
 
     public MediaCodecFrameSink(File outputDir) {
-        this.dir = outputDir;
+        this.dir = outputDir; this.ctx = null; this.safTree = null;
+    }
+
+    /** [0.1.0-rc.10 SAF] 直接写入用户选择的 SAF tree（不写内部缓存）。 */
+    public MediaCodecFrameSink(Context ctx, Uri safTree) {
+        this.dir = null; this.ctx = ctx == null ? null : ctx.getApplicationContext(); this.safTree = safTree;
+    }
+
+    private SafeMp4Writer createWriter(String segmentName) {
+        return safTree != null ? new SafeMp4Writer(ctx, safTree, stripMp4(segmentName)) : new SafeMp4Writer(dir, stripMp4(segmentName));
+    }
+    private MediaMuxer createMuxer(SafeMp4Writer w, String segmentName) throws java.io.IOException {
+        if (safTree != null) {
+            java.io.FileDescriptor fd = w.tempFileDescriptor();
+            if (fd == null) throw new java.io.IOException("SAF temp fd null");
+            return new MediaMuxer(fd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+        }
+        File tmp = new File(dir, stripMp4(segmentName) + SafeMp4Writer.SUFFIX_TMP);
+        return new MediaMuxer(tmp.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
     }
 
     /** 上一次错误（供 UI 诊断） */
@@ -163,7 +185,7 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
             this.height = height;
             this.fps = fps > 0 ? fps : 30;
             try {
-                writer = new SafeMp4Writer(dir, stripMp4(segmentName));
+                writer = createWriter(segmentName);
                 if (!writer.open()) {
                     lastError = "无法创建临时文件";
                     return false;
@@ -204,8 +226,7 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
                 }
 
                 // MediaMuxer 写到 .mp4.tmp 路径
-                File tmp = new File(dir, stripMp4(segmentName) + SafeMp4Writer.SUFFIX_TMP);
-                muxer = new MediaMuxer(tmp.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+                muxer = createMuxer(writer, segmentName);
 
                 resetSessionStateLocked();
                 currentSegmentName = segmentName;
@@ -599,7 +620,7 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
         }
 
         // 2) 先把状态切到新段，再建新 muxer（失败时状态仍自洽）
-        SafeMp4Writer newWriter = new SafeMp4Writer(dir, stripMp4(newName));
+        SafeMp4Writer newWriter = createWriter(newName);
         writer = newWriter;
         muxer = null;
         muxerStarted = false;
@@ -616,8 +637,7 @@ public final class MediaCodecFrameSink implements RecordingController.FrameSink 
         boolean ok = false;
         try {
             if (!newWriter.open()) throw new java.io.IOException("无法创建临时文件 " + newName);
-            File tmp = new File(dir, stripMp4(newName) + SafeMp4Writer.SUFFIX_TMP);
-            newMuxer = new MediaMuxer(tmp.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            newMuxer = createMuxer(newWriter, newName);
             int newTrack = newMuxer.addTrack(fmt);
             newMuxer.start();
             muxer = newMuxer;

@@ -1,5 +1,9 @@
 package com.c11.dvr.rec;
 
+import android.content.Context;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -48,6 +52,12 @@ public final class SafeMp4Writer {
 
     private final File dir;
     private final String baseName;   // 不含 .mp4 后缀
+    // [0.1.0-rc.10 SAF] 直写用户选择的 SAF tree（dir==null 时启用）；不写内部缓存
+    private final Context ctx;
+    private final Uri treeUri;
+    private Uri tmpDoc;
+    private Uri finalDoc;
+    private ParcelFileDescriptor pfd;
     private File tmpFile;
     private FileOutputStream out;
     private long writtenBytes = 0;
@@ -67,6 +77,21 @@ public final class SafeMp4Writer {
     public SafeMp4Writer(File dir, String baseName) {
         this.dir = dir;
         this.baseName = baseName;
+        this.ctx = null;
+        this.treeUri = null;
+    }
+
+    /** [0.1.0-rc.10 SAF] 直接写入用户选择的 SAF tree（临时 Document → rename .mp4；失败隔离 .broken）。 */
+    public SafeMp4Writer(Context ctx, Uri treeUri, String baseName) {
+        this.dir = null;
+        this.baseName = baseName;
+        this.ctx = ctx == null ? null : ctx.getApplicationContext();
+        this.treeUri = treeUri;
+    }
+
+    /** SAF 模式下给 MediaMuxer(FileDescriptor) 用的 fd；File 模式返回 null。 */
+    public java.io.FileDescriptor tempFileDescriptor() {
+        return pfd == null ? null : pfd.getFileDescriptor();
     }
 
     /** 目标成品文件（收尾成功后的最终路径） */
@@ -76,6 +101,14 @@ public final class SafeMp4Writer {
 
     /** 打开临时文件准备写入 */
     public boolean open() {
+        if (treeUri != null) {
+            if (ctx == null) return false;
+            tmpDoc = SafTarget.createDocument(ctx, treeUri, "video/mp4", baseName + SUFFIX_TMP);
+            if (tmpDoc == null) return false;
+            pfd = SafTarget.openRw(ctx, tmpDoc);
+            if (pfd == null) { SafTarget.delete(ctx, tmpDoc); tmpDoc = null; return false; }
+            writtenBytes = 0; closed = false; return true;
+        }
         tmpFile = new File(dir, baseName + SUFFIX_TMP);
         try {
             out = new FileOutputStream(tmpFile, false);
@@ -124,6 +157,7 @@ public final class SafeMp4Writer {
      * @return true=成功产出 .mp4；false=已按 broken 隔离或删除
      */
     public boolean finalize(boolean contentValid) {
+        if (treeUri != null) return finalizeSaf(contentValid);
         if (closed) return targetFile().exists();
         closed = true;
         // 先关流（冲刷缓冲）
@@ -178,12 +212,49 @@ public final class SafeMp4Writer {
         return false;
     }
 
+    /** SAF 收尾：关闭 PFD，按大小/内容有效性 rename 为 .mp4 或 .broken，失败删除/隔离，不冒充成品。 */
+    private boolean finalizeSaf(boolean contentValid) {
+        if (closed) return finalDoc != null && SafTarget.exists(ctx, finalDoc);
+        closed = true;
+        try { if (pfd != null) pfd.close(); } catch (Throwable ignored) { }
+        pfd = null;
+        if (tmpDoc == null) return false;
+        long size = SafTarget.size(ctx, tmpDoc);
+        if (size < MIN_VALID_BYTES) { SafTarget.delete(ctx, tmpDoc); tmpDoc = null; lastFinalFile = null; lastFinalSize = 0; return false; }
+        if (!contentValid) {
+            SafTarget.rename(ctx, tmpDoc, baseName + SUFFIX_BROKEN);
+            tmpDoc = null; lastFinalFile = null; lastFinalSize = 0; return false;
+        }
+        Uri renamed = SafTarget.rename(ctx, tmpDoc, baseName + SUFFIX_MP4);
+        if (renamed != null) {
+            finalDoc = renamed; tmpDoc = null; lastFinalFile = null;
+            lastFinalSize = SafTarget.size(ctx, finalDoc);
+            return true;
+        }
+        // rename 失败 → 隔离 broken，绝不冒充 mp4
+        SafTarget.rename(ctx, tmpDoc, baseName + SUFFIX_BROKEN);
+        tmpDoc = null; lastFinalFile = null; lastFinalSize = 0; return false;
+    }
+
+    private void abortSaf() {
+        if (closed) return;
+        closed = true;
+        try { if (pfd != null) pfd.close(); } catch (Throwable ignored) { }
+        pfd = null;
+        if (tmpDoc == null) return;
+        long size = SafTarget.size(ctx, tmpDoc);
+        if (size < MIN_VALID_BYTES) SafTarget.delete(ctx, tmpDoc);
+        else SafTarget.rename(ctx, tmpDoc, baseName + SUFFIX_BROKEN);
+        tmpDoc = null; lastFinalFile = null; lastFinalSize = 0;
+    }
+
     /**
      * 异常路径收尾（断电/崩溃模拟）：直接把 .tmp 隔离成 .broken 或删除。
      * <p>与 {@link #finalize} 的区别：不做 fsync/rename 成功判定，
      * 只保证残留的 .tmp 不会留在磁盘上冒充成品。</p>
      */
     public void abort() {
+        if (treeUri != null) { abortSaf(); return; }
         if (closed) return;
         closed = true;
         try {
