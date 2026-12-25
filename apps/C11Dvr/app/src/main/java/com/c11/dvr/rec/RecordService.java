@@ -57,6 +57,8 @@ public final class RecordService extends Service {
     /** [0.1.0-rc.8 S1] 内部哨兵开关（exported=false；默认 false，不改现有手动录像） */
     public static final String ACTION_SENTRY_START = "com.c11.dvr.rec.SENTRY_START";
     public static final String ACTION_SENTRY_STOP  = "com.c11.dvr.rec.SENTRY_STOP";
+    /** [0.1.0-rc.9 S2] 内部运动触发（仅 exported=false 内部调用/测试）：给 SentrySession.onMotion 注入 score=1.0 */
+    public static final String ACTION_SENTRY_MOTION = "com.c11.dvr.rec.SENTRY_MOTION";
     private static final String SENTRY_PREFS = "c11_dvr_sentry";
     private static final String KEY_AUTO_SENTRY = "autoSentry";
     private SentrySession sentry;
@@ -235,6 +237,14 @@ public final class RecordService extends Service {
             if (!on && sentryDriven) {
                 sentryDriven = false;
                 stopRecording(false);
+            }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_SENTRY_MOTION.equals(action)) {
+            if (sentry != null) {
+                long now = SystemClock.elapsedRealtime();
+                Log.i(TAG, "SENTRY_MOTION trigger (state=" + sentry.state() + ")");
+                sentry.onMotion(now, 1.0);
             }
             return START_NOT_STICKY;
         }
