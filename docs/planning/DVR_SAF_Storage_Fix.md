@@ -40,3 +40,6 @@
 ## 6. rc.12 适配进展
 - SafTarget 增加列目录/删除/孤儿清理；PlaybackActivity 支持 SAF 列表/播放/删除；RecordService SAF 启动+分段后清理过期孤儿。
 - 仍未做：SAF 配额/水位自动清理（需总容量/删除策略）、重要片段标记、SAF 与底座 /api/record 统一；未实车验证。
+
+## 7. rc.13 配额清理
+- 已加 SafTarget.availableBytes/trimToQuota 与 RecordService SAF 启动/分段清理；仅离线构建，未实车验证；SAF 重要片段标记仍未适配。

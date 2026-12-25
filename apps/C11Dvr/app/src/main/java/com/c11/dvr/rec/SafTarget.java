@@ -132,4 +132,58 @@ public final class SafTarget {
         return n;
     }
 
+
+    /** 查询 SAF tree 所在卷的可用字节（roots 查询；失败返回 -1）。 */
+    public static long availableBytes(Context ctx, Uri treeUri) {
+        if (ctx == null || treeUri == null) return -1;
+        Cursor c = null;
+        try {
+            String treeId = DocumentsContract.getTreeDocumentId(treeUri);
+            String authority = treeUri.getAuthority();
+            if (authority == null) return -1;
+            Uri roots = DocumentsContract.buildRootsUri(authority);
+            c = ctx.getContentResolver().query(roots, new String[]{
+                    DocumentsContract.Root.COLUMN_ROOT_ID, DocumentsContract.Root.COLUMN_AVAILABLE_BYTES}, null, null, null);
+            long fallback = -1;
+            if (c != null) while (c.moveToNext()) {
+                String rid = c.getString(0);
+                long avail = c.isNull(1) ? -1 : c.getLong(1);
+                if (avail < 0) continue;
+                if (rid != null && treeId != null && (treeId.equals(rid) || treeId.startsWith(rid))) return avail;
+                if (fallback < 0) fallback = avail;
+            }
+            return fallback;
+        } catch (Throwable t) { return -1; }
+        finally { if (c != null) try { c.close(); } catch (Throwable ignored) { } }
+    }
+
+    /**
+     * SAF 配额清理：以“可用空间 + 本应用片段占用”近似卷总容量，按 quotaPercent 计算本应用上限；
+     * 超限时从最旧 .mp4 开始删（不碰 .mp4.tmp/.broken/正在写段）。返回删除数量。
+     */
+    public static int trimToQuota(Context ctx, Uri treeUri, int quotaPercent, String protectName) {
+        try {
+            java.util.List<Item> recs = listRecordings(ctx, treeUri);
+            if (recs.isEmpty()) return 0;
+            long used = 0; for (Item it : recs) used += it.size;
+            long avail = availableBytes(ctx, treeUri);
+            if (avail < 0) return 0; // 无法获知容量时保守不删
+            long total = avail + used;
+            int q = Math.max(50, Math.min(90, quotaPercent));
+            long target = total * q / 100L;
+            if (used <= target) return 0;
+            // 最旧优先（名称按时间戳前缀；升序）
+            java.util.Collections.sort(recs, new java.util.Comparator<Item>() {
+                @Override public int compare(Item a, Item b) { return (a.name == null ? "" : a.name).compareTo(b.name == null ? "" : b.name); }
+            });
+            int deleted = 0;
+            for (Item it : recs) {
+                if (used <= target) break;
+                if (protectName != null && protectName.equals(it.name)) continue;
+                if (delete(ctx, it.uri)) { used -= it.size; deleted++; }
+            }
+            return deleted;
+        } catch (Throwable t) { return 0; }
+    }
+
 }

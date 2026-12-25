@@ -309,7 +309,10 @@ public final class RecordService extends Service {
             @Override public void onSegmentDone(String name, long bytes) {
                 Log.i(TAG, "segment done: " + name + " bytes=" + bytes);
                 Uri su = activeSafUri;
-                if (su != null) { try { SafTarget.deleteOrphans(RecordService.this, su, SafeMp4Writer.ORPHAN_GRACE_MS); } catch (Throwable ignored) { } }
+                if (su != null) {
+                    try { SafTarget.deleteOrphans(RecordService.this, su, SafeMp4Writer.ORPHAN_GRACE_MS); } catch (Throwable ignored) { }
+                    try { SafTarget.trimToQuota(RecordService.this, su, quotaPercent, name); } catch (Throwable ignored) { }
+                }
             }
             @Override public void onError(String msg) {
                 Log.e(TAG, "error: " + msg);
@@ -401,6 +404,7 @@ public final class RecordService extends Service {
             sLastStorageError = ""; sRecordDir = safUri.toString(); recDir = null; activeSafUri = safUri;
             Log.i(TAG, "SAF 存储模式: " + safUri);
             try { int n = SafTarget.deleteOrphans(this, safUri, SafeMp4Writer.ORPHAN_GRACE_MS); Log.i(TAG, "SAF 孤儿清理: " + n); } catch (Throwable t) { Log.w(TAG, "SAF 孤儿清理异常: " + t); }
+            try { int n2 = SafTarget.trimToQuota(this, safUri, quotaPercent, null); Log.i(TAG, "SAF 配额清理: " + n2); } catch (Throwable t) { Log.w(TAG, "SAF 配额清理异常: " + t); }
         }
         // [2026-12-17 存储安全修复] 只允许外置可移除卷（U盘/SD）；绝不使用内部共享存储
         // /storage/emulated/0（它在 /data 上，和 system_server/所有 App 共用同一分区）。
