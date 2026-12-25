@@ -25,6 +25,8 @@ public final class LinkDaemonManager {
     private static final String DIR = "/sdcard/.c/someip";
     private static final String TMP = DIR + "/leap_link.bin";
     private static final String EVENTS = DIR + "/events351.txt";
+    /** [0.9.0-rc.14] 车友/自定义追加清单：与自带清单并集去重后启动单 daemon（避免自定义覆盖或重复订阅）。 */
+    private static final String EVENTS_CUSTOM = DIR + "/events_custom.txt";
     /* PID/日志放 /dev（tmpfs，root 可写可删）；/sdcard 经 FUSE，root/pump 删除他人文件会 Permission denied */
     private static final String LOG = "/dev/null";
     private static final String PIDFILE = "/dev/leap_link.pid";
@@ -121,6 +123,21 @@ public final class LinkDaemonManager {
                 }
                 copyAsset(ASSET_BIN, new File(TMP));
                 copyAsset(ASSET_EVENTS, new File(EVENTS));
+                // [0.9.0-rc.14] 合并自定义追加清单（逗号/空白分隔 ID）到 events351.txt，并集去重；原文 raw.someip.<evt> 已由 ActiveLink 透传
+                try {
+                    String custom = Sh.readTextFile(EVENTS_CUSTOM);
+                    if (custom != null && !custom.trim().isEmpty()) {
+                        String baseText = Sh.readTextFile(EVENTS);
+                        java.util.TreeSet<Integer> ids = new java.util.TreeSet<Integer>();
+                        for (String t : (baseText + "," + custom).split("[,\\s]+")) {
+                            if (t == null) continue; t = t.trim(); if (t.isEmpty()) continue;
+                            try { ids.add(Integer.parseInt(t)); } catch (Throwable ignored) { }
+                        }
+                        StringBuilder sb = new StringBuilder(); for (Integer id : ids) { if (sb.length() > 0) sb.append(','); sb.append(id); }
+                        java.io.FileOutputStream fo = new java.io.FileOutputStream(EVENTS); fo.write(sb.toString().getBytes("UTF-8")); fo.close();
+                        Log.i(TAG, "订阅清单合并: base + custom => " + ids.size() + " events");
+                    }
+                } catch (Throwable t) { Log.w(TAG, "events_custom merge failed: " + t); }
                 String cmd = "mkdir -p /dev/leaplibs ; "
                         + "ln -sf /system/lib64/libc++.so /dev/leaplibs/libc++_shared.so ; "
                         + "cp " + TMP + " " + BIN + " && chmod 755 " + BIN + " ; "

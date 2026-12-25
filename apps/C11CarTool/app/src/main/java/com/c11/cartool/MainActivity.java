@@ -54,7 +54,7 @@ import java.util.concurrent.Executors;
  * 只有数值、图像、按钮、下拉与 +/− 步进；无输入框；不承担录像/系统运维/更新安装。
  */
 public final class MainActivity extends Activity {
-    public static final String VERSION = "0.8.0-rc.15";
+    public static final String VERSION = "0.8.0-rc.16";
     private static final int REQ_IMPORT_THEME = 4301;
     private static final String PREFS = "cartool_ui";
     private static final String[] PAGE_TITLES = {"总览", "车辆信息", "能源·充电", "车控", "信号中心", "实时事件", "全屏仪表盘"};
@@ -666,7 +666,7 @@ public final class MainActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout hero = card("实时车辆仪表", "DriveView 由 /api/info + /api/state?source=live + ActiveLink 遥测驱动；被动流看右侧", UiKit.BLUE);
         dashView = new DriveView(this);
-        hero.addView(dashView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(252)));
+        hero.addView(dashView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300))); // [0.8.0-rc.16] 原 252dp 小于 DriveView 内容(状态 chip 到 266dp)，会被裁切/与摘要重叠
         dashInfo = UiKit.tv(this, "读取中…", 12, UiKit.FG, false, true);
         dashInfo.setPadding(dp(8), dp(5), dp(8), dp(5));
         dashInfo.setBackground(UiKit.rounded(0xFF0D1526, dp(8), UiKit.BORDER, 1));

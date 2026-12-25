@@ -10,8 +10,8 @@ android {
         applicationId "com.c11.privilege"   // ★ 独立包名（侧载安装不冲突）
         minSdk 28
         targetSdk 28
-versionCode 20
-versionName "0.9.0-rc.13"
+versionCode 21
+versionName "0.9.0-rc.14"
     }
 
     buildTypes {
