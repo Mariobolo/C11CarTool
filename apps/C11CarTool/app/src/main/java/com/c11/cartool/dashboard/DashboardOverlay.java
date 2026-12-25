@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
@@ -42,6 +43,7 @@ public final class DashboardOverlay {
     private ThemeModel model;
     private ThemeRenderer renderer;
     private View view;
+    private View testBgView;
     private volatile boolean shown = true;
     private Runnable tick;
 
@@ -125,6 +127,27 @@ public final class DashboardOverlay {
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = 0; lp.y = 0;
         lp.setTitle("C11CarTool-Dashboard");
+        // [0.8.0-rc.11] 自测底色（仅当 Settings.Global c11_test_bg=1）：同层 APPLICATION_OVERLAY 亮黄，先加、位于仪表 overlay 之下，
+        // 用来区分“overlay 自身不透明”与“底层本来是黑”（1005 清空后的 Kanzi 黑底）。
+        if (clear) {
+            boolean testBg = false;
+            try { testBg = Settings.Global.getInt(app.getContentResolver(), "c11_test_bg", 0) == 1; } catch (Throwable ignored) { }
+            if (testBg) {
+                View bg = new View(displayCtx);
+                bg.setBackgroundColor(Color.rgb(255, 204, 0));
+                WindowManager.LayoutParams bp = new WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                        type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                | WindowManager.LayoutParams.FLAG_FULLSCREEN
+                                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                        PixelFormat.TRANSLUCENT);
+                bp.gravity = Gravity.TOP | Gravity.START;
+                bp.setTitle("C11CarTool-TestBG");
+                try { wm.addView(bg, bp); o.testBgView = bg; } catch (Throwable ignored) { }
+            }
+        }
         try {
             wm.addView(o.view, lp);
         } catch (Throwable t) {
@@ -155,6 +178,10 @@ public final class DashboardOverlay {
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if (o.renderer == null) return;
+            // [0.8.0-rc.12] 留空主题：显式把整张硬件 Canvas 清为透明，否则默认清屏色为不透明黑，透明像素永远透不出来
+            if (o.clearBg) {
+                try { canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR); } catch (Throwable ignored) { }
+            }
             long now = SystemClock.uptimeMillis();
             try { o.renderer.draw(canvas, now); } catch (Throwable ignored) { }
             if (o.renderer.needsAnimation(now)) postInvalidateOnAnimation();
@@ -180,6 +207,8 @@ public final class DashboardOverlay {
         try { if (tick != null) ui.removeCallbacks(tick); } catch (Throwable ignored) { }
         try { if (wm != null && view != null) wm.removeViewImmediate(view); } catch (Throwable ignored) { }
         view = null;
+        try { if (wm != null && testBgView != null) wm.removeViewImmediate(testBgView); } catch (Throwable ignored) { }
+        testBgView = null;
         if (INST == this) INST = null;
     }
 }
