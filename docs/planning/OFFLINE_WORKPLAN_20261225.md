@@ -70,3 +70,11 @@
 - `BootReceiver` exported=true（BOOT_COMPLETED 系统广播需要 exported，但需确认只处理 BOOT_COMPLETED/QUICKBOOT，不响应任意 action；可加 intent-filter 白名单/校验）。
 - 权限面：INTERNET/FOREGROUND_SERVICE/WAKE_LOCK/READ+WRITE_EXTERNAL_STORAGE/RECEIVE_BOOT_COMPLETED；README 红线“不自动降级写内部存储”需在 P0 测试矩阵验证。
 - 待做：审计 `RecordService.onStartCommand` 是否校验调用方/参数；`RecordingController/StateMachine` 异常清理；外置/SAF 无存储时行为；冷启动 5min + 强杀 MP4 可播；然后才发 0.1.0 更新中心。
+
+## 7. DVR P0 进展与录制主链静态审计（2026-12-25 16:45）
+- 已完成构建（离线，未装车）：rc.1（RecordService exported=false + BootReceiver 广播白名单）、rc.2（null intent + 调试 extras 范围校验）、rc.3（start 失败统一 failStartAndStop：释放 controller/撤通知/stopSelf）。
+- 静态审计结论：
+  - `RecordingController.stop()`：`QCarCamJni.safeStop()` 异常被捕获后仍 `finishAllChannels()`/`sm.stop()`；每路 `finishChannel()` 对 `sink.close()` 异常捕获、size<=0 记日志不产出成品；`channels.clear()` 清空。未发现需立即修的问题。
+  - `MediaCodecFrameSink.close()`：EOS 入队 try/catch、drain 有 `CLOSE_DRAIN_BUDGET_MS` 预算、muxer.stop 异常处理、closed/ready/rotate 标志清理；`abort()` 路径已有隔离。静态看防护完整，仍需实机断电/强杀验证。
+  - `SafeMp4Writer`：`abort()` 对 `.tmp` 按 MIN_VALID_BYTES 删除或 rename `.broken`；`sweepOrphans()` 仅清超过 grace 的孤儿；断电保护逻辑合理，需实测验证 moov/可播性。
+- 剩余 P0（必须实机/下一步）：外置/SAF 无存储不降级写内部实测；冷启动 5min + 强杀/断电 MP4 可播；相机占用/前后台/存储满矩阵；`RecordService` 其余生命周期（onDestroy/onTaskRemoved）再核；通过后发更新中心 0.1.0。
