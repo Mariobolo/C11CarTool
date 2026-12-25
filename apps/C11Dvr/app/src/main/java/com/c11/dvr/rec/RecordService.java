@@ -195,6 +195,18 @@ public final class RecordService extends Service {
             }
             @Override public void onError(String msg) {
                 Log.e(TAG, "error: " + msg);
+                // [0.1.0-rc.4 P0] 录制中相机/底层报错：不能只记日志留下“假录制中”僵尸服务；
+                // 主动停止并 finalize 已写片段（自动重启/恢复留给后续 M2 看门狗）。
+                if (running && !stopping) {
+                    mainHandler.post(new Runnable() {
+                        public void run() {
+                            if (running && !stopping) {
+                                Log.w(TAG, "录制中收到底层错误，停止并收尾: " + msg);
+                                stopRecording(false);
+                            }
+                        }
+                    });
+                }
             }
         });
 
