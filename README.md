@@ -296,3 +296,8 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 - rc.9：① 投屏自动 1004=0→1005=1 后启动，移除 1004 按钮；② overlay 窗口格式 RGBA_8888→**TRANSLUCENT**（透视关键），保留 clear 透明清屏+NOT_TOUCHABLE；③ 运行中点击主题列表立即重建 overlay 切换。
 - 已装车（v76/0.8.0-rc.9）自动验证：自动 1005 成功 1986ms；窗口 mt=TRANSLUCENT fl=NOT_TOUCHABLE display2 1920×720；运行中切换窗口 handle/Surface 即时变化；恢复 1004=0/1005=0 成功、overlay 移除。**留空+真实飞屏地图透视仍待确认**（百度修改版未安装；车内充电中未做档位/TPMS）。
 - 资产：C11CarTool-v0.8.0-rc.9.apk **3098695 B / $h**，SUMS $hs；stage RC_20261223\C11CarTool_v0.8.0-rc.9\。
+
+
+### 2026-12-25 08:35 CarTool rc.10：档位 R/N/D 补全（离线构建，待停车安装）
+- 实车逐档：gear raw **1=R、2=N、3=D**；raw1 在 N↔D 间/ D→1 出现，raw1110 比 telemetry.gear 约快 5 秒（19:14:53 滞后）；P 为独立驻车/自动驻车指示，不绑定 gear raw（无可靠 EPB/AVH 状态源，不伪造）。
+- rc.10/v77：**3287463 B / $h**；stage RC_20261223\C11CarTool_v0.8.0-rc.10。车机仍 rc.9/v76；行驶中未安装。留空透视（rc.9 TRANSLUCENT）尚待停车用 screencap -d 2 实测；百度修改版飞屏走 display1 Presentation，修改需动态定位。

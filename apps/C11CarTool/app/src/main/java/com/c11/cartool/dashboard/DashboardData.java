@@ -50,13 +50,13 @@ public final class DashboardData {
         m.put("vehicle.speedText", hasSpeed ? i0(speed) : "--");
         m.put("vehicle.speedText1", hasSpeed ? f1(speed) : "--");
 
-        // 档位：底座仅给出原始枚举，PRND 映射未实车确认 → 主题统一显示 "--"
-        // [0.8.0-rc.8] 已实车确认：raw=2→N、raw=3→D；P/R 原始值尚未标定，保留 "--" 占位
+        // [0.8.0-rc.10] 实车逐档标定（2026-12-24 晚）：gear raw 1=R、2=N、3=D；
+        // P 是独立驻车/自动驻车指示（N/D/R 静止时可同时存在，踩油门才消失），不在 gear raw 中，不在此绑定。
         String gearText = "--";
         Object rawGearObj = tel.get("gear");
         if (isNum(rawGearObj)) {
             double rg = num(rawGearObj, -1);
-            if (rg == 2) gearText = "N"; else if (rg == 3) gearText = "D";
+            if (rg == 1) gearText = "R"; else if (rg == 2) gearText = "N"; else if (rg == 3) gearText = "D";
         }
         m.put("vehicle.gearText", gearText);
         m.put("vehicle.isGearP", false);
