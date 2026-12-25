@@ -133,7 +133,12 @@ public final class RecordService extends Service {
     };
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        String action = intent == null ? ACTION_START : intent.getAction();
+        // [0.1.0-rc.2 P0] 空 intent 不再默认启动录制（避免系统异常重投递时无参数自启）
+        if (intent == null) {
+            Log.w(TAG, "onStartCommand: null intent -> ignore");
+            return START_NOT_STICKY;
+        }
+        String action = intent.getAction();
         if (ACTION_STOP.equals(action)) {
             pendingAutoBoot = false;
             mainHandler.removeCallbacks(autoBootRetry);
@@ -150,10 +155,16 @@ public final class RecordService extends Service {
             if (RecordConfig.validFps(f)) fps = f;
             multiCam = intent.getBooleanExtra("multiCam", false);
             ignoreAcc = intent.getBooleanExtra("ignoreAcc", true);
-            segmentOverrideMs = intent.getLongExtra("segmentMs", 0L);
-            debugQuotaLimitBytes = intent.getLongExtra("quotaLimitMb", 0L) * 1024L * 1024L;
+            // [0.1.0-rc.2 P0] 调试 extras 范围校验：拒绝异常值，防止坏参数影响分段/配额/取流路径
+            long seg = intent.getLongExtra("segmentMs", 0L);
+            if (seg != 0L && (seg < 2000L || seg > 600000L)) { Log.w(TAG, "segmentMs 越界，忽略: " + seg); seg = 0L; }
+            segmentOverrideMs = seg;
+            long qMb = intent.getLongExtra("quotaLimitMb", 0L);
+            if (qMb < 0L || qMb > 262144L) { Log.w(TAG, "quotaLimitMb 越界，忽略: " + qMb); qMb = 0L; }
+            debugQuotaLimitBytes = qMb * 1024L * 1024L;
             camListOverride = parseCamList(intent.getStringExtra("camList"));
-            directOverride = intent.getIntExtra("direct", -1);
+            int d = intent.getIntExtra("direct", -1);
+            directOverride = (d == 0 || d == 1) ? d : -1;
             autoBoot = intent.getBooleanExtra("autoBoot", false);
         }
         if (!running && !stopping) {
