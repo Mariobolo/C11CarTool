@@ -374,15 +374,26 @@ public final class RecordService extends Service {
         if (running || stopping) return;
         sRunning = false;
         // [0.1.0-rc.10 SAF] 用户显式选择 SAF tree 时优先直写 SAF；否则走外置卷 File 自动探测
-        Uri safUri = null;
+        Uri safUri = null; boolean safRequested = false;
         try {
             RecordingSettings rs0 = new RecordingStore(this).load();
             if (rs0 != null && rs0.hasDir()) {
+                safRequested = true;
                 Uri u = Uri.parse(rs0.dirUri());
                 if (SafTarget.canWrite(this, u)) safUri = u;
                 else Log.w(TAG, "SAF 目录不可写/权限失效: " + rs0.dirUri());
             }
         } catch (Throwable t) { Log.w(TAG, "SAF 检测异常: " + t); }
+        if (safRequested && safUri == null) {
+            // [0.1.0-rc.11] 用户显式选择 SAF 但目录不可写：fail-closed 拒绝录制，不静默回退到其它卷
+            sLastStorageError = "SAF 目录不可写/权限失效，请重新选择外置目录（SAF）";
+            sRecordDir = ""; recDir = null; pendingAutoBoot = false;
+            Log.e(TAG, "拒绝录制: " + sLastStorageError);
+            mainHandler.post(new Runnable() { public void run() {
+                if (!running && !stopping) { try { stopForeground(true); } catch (Throwable ignored) { } stopSelf(); }
+            }});
+            return;
+        }
         if (safUri != null) { sLastStorageError = ""; sRecordDir = safUri.toString(); recDir = null; Log.i(TAG, "SAF 存储模式: " + safUri); }
         // [2026-12-17 存储安全修复] 只允许外置可移除卷（U盘/SD）；绝不使用内部共享存储
         // /storage/emulated/0（它在 /data 上，和 system_server/所有 App 共用同一分区）。

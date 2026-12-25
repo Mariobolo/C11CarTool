@@ -13,8 +13,8 @@ android {
         applicationId "com.c11.dvr"   // ★ 独立包名（侧载安装不冲突）
         minSdk 28
         targetSdk 28
-        versionCode 11
-        versionName "0.1.0-rc.10"
+        versionCode 12
+        versionName "0.1.0-rc.11"
     }
 
     buildTypes {
