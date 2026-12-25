@@ -320,7 +320,13 @@ public final class RecordService extends Service {
 
         if (ids.length > 1) {
             for (int id : ids) controller.setFrameSinkFor(id, new MediaCodecFrameSink(recDir));
-            int n = controller.startMulti(libDir, ids, RecordConfig.BUFFER_COUNT);
+            int n;
+            try {
+                n = controller.startMulti(libDir, ids, RecordConfig.BUFFER_COUNT);
+            } catch (Throwable t) {
+                failStartAndStop("startMulti 异常: " + t);
+                return;
+            }
             running = n > 0;
             sRunning = running;
             if (running) {
@@ -328,14 +334,19 @@ public final class RecordService extends Service {
                         + " segMs=" + segMs + " direct=" + controller.isUsingDirect() + " dir=" + recDir);
                 powerHandler.post(powerPoll);
             } else {
-                Log.e(TAG, "多路录制启动失败");
-                stopJanitor();
+                failStartAndStop("多路录制启动失败 n=" + n);
             }
             return;
         }
 
         controller.setFrameSink(new MediaCodecFrameSink(recDir));
-        boolean ok = controller.start(libDir, ids[0], RecordConfig.BUFFER_COUNT);
+        boolean ok;
+        try {
+            ok = controller.start(libDir, ids[0], RecordConfig.BUFFER_COUNT);
+        } catch (Throwable t) {
+            failStartAndStop("controller.start 异常: " + t);
+            return;
+        }
         running = ok;
         sRunning = ok;
         if (ok) {
@@ -344,9 +355,26 @@ public final class RecordService extends Service {
                     + " direct=" + controller.isUsingDirect() + " dir=" + recDir);
             powerHandler.post(powerPoll);
         } else {
-            Log.e(TAG, "录制启动失败");
-            stopJanitor();
+            failStartAndStop("单路录制启动失败 cam=" + ids[0]);
         }
+    }
+
+    /** [0.1.0-rc.3 P0] 启动失败统一收尾：释放 controller/取流线程，撤前台通知并 stopSelf，避免服务残留/状态卡死。 */
+    private void failStartAndStop(String reason) {
+        Log.e(TAG, "录制启动失败，执行收尾: " + reason);
+        running = false; sRunning = false; pendingAutoBoot = false;
+        mainHandler.removeCallbacks(autoBootRetry);
+        powerHandler.removeCallbacks(powerPoll);
+        stopJanitor();
+        try { controller.stop(); } catch (Throwable t) { Log.w(TAG, "启动失败收尾 controller.stop 异常: " + t); }
+        mainHandler.post(new Runnable() {
+            public void run() {
+                if (!running && !stopping) {
+                    try { stopForeground(true); } catch (Throwable ignored) { }
+                    stopSelf();
+                }
+            }
+        });
     }
 
     private static int idx(int i, int len) {
