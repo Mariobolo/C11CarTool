@@ -1,0 +1,72 @@
+# 离线工作规划（2026-12-25 16:20 起）
+
+> 车已锁车/哨兵；以下为离线优先队列。每项完成需更新本文件/MEMORY/相关 release note。
+
+## 0. 工具与环境
+- 现有：baksmali/smali、apktool、uber-apk-signer、aapt2、NDK llvm-objdump/llvm-nm、adb、Python。
+- 可引入开源 AI 反编译辅助：jadx / Ghidra / radare2 / Frida / objection / deobfuscator；用于 native/加密 dex 动态分析，不改变“仅本车/授权研究”边界。
+- 百度路线原则：**不沿 baiduprotect 加固原路硬拆**，从修改部分（`assets/mik_baidufly`、`libmikfl-lib.so`、MikToolbox 配置）或外围（display2 启动 + 透明 overlay / SurfaceFlinger 层迁移）入手。
+
+## 1. 百度飞屏到 display2（背景层）
+### 已确认
+- 修改版 `.32` 明文 dex 中无 `mf9/nw8/MikFloat/gaodeDF/mik_baidufly`；Mik 业务为运行时加载/保护，直接改 dex 不可行。
+- `gaodeDF.txt` 无屏号字段；`libmikfl-lib.so` 19KB 为 MikFloat JNI（mf9/App、nw8/a..c），非 Presentation 目标逻辑。
+- `am start --display 2` 只移动百度主界面；PRESENTATION 仍固定 display1。
+- 原 `.32` 修改版默认 display1；原车 22.0.1 备份在 `_car_backup`。
+
+### A（先做，低成本）：`assets/mik_baidufly` `'1'→'2'` 重签 + 正确授权
+- 归档已有重签包：`00_知识库\归档_分享包\_SHARE_百度飞屏_20261224\百度地图V22.2.1.32-车机-飞屏悬浮-默认屏幕2-20261225.apk`（asset=`'2'`）。
+- 上次启动异常时未授存储权限（MikFloat 日志 gaodeDF Permission denied），不能据此否定 asset；必须**先授权再启动**重测。
+- 脚本：`tools/baidu_d2_install.py --device <adb>`（ShellInstall 0x40 → pm enable → grant READ/WRITE_EXTERNAL_STORAGE → appops SYSTEM_ALERT_WINDOW → 启动 → 每 3s dump window 看 PRESENTATION display；`--restore-apk` 可回原 .32）。
+- 验收：PRESENTATION `mDisplayId=2` → 成功；若仍 display1/崩溃 → 确认 asset 非屏号，转 B/C。
+
+### B（不碰加固，实用 fallback）
+- `am start --display 2 -n com.baidu.naviauto/.SlashActivity.DefaultActivity` 让百度主界面在 display2；
+- 用 CarTool 留空主题透明 overlay（1004=1 或 1005）叠在上面，信息层在前、百度界面在后；
+- 需实车看是否满足“直接看见导航信息”（背后是百度主界面完整 UI，不是纯飞屏）；可调 gaodeDF.txt 的 Mik 参数隐藏部分控件/透明度。
+
+### C（不碰加固，工程量大）
+- DFX/c11d root + SurfaceFlinger SurfaceControl.Transaction：把 display1 的 Baidu PRESENTATION 层 reparent 到 display2 并放到我们的 overlay 下方；需写 native helper 验证 Android 9 车厂 SF 兼容。
+
+### D（后手）
+- Frida/动态 hook `Presentation/DisplayManager` 目标屏；或恢复原车百度/采用 carpark(CarPlay) 导航源。
+
+## 2. C11Dvr（apps/C11Dvr，0.1.0/vc1，开发中）
+现状：已有 QCarCamJni/AIS 取帧、MediaCodecFrameSink(H265/HEVC)、H264ByteRingBuffer、MotionDetector、PowerStateWatcher、RecordService/Controller/StateMachine、SafeMp4Writer、StorageLocator/Policy/QuotaManager/Janitor、SafCopyHelper、PlaybackActivity、BEV(BevStitcher/FisheyeModel/Homography)、BootGuard/CrashHandler/LogStore。
+### P0 稳定化+发布（当前）
+- 审计录制主链（QCarCamJni→MediaCodecFrameSink→SafeMp4Writer）：异常清理/线程退出/编码失败重试/无 FD 泄漏；
+- 生命周期/前台服务/权限/熄屏/低电/存储水位；SAF 选择与警示；
+- 冷启动 5min、强杀后 MP4 可播、存储满/无外置不降级写内部（README 红线）；
+- 发布 C11Dvr 0.1.0 到更新中心（清单/说明/回滚），不扩功能。
+### P1 SentrySession
+- 锁车/驻车判定触发（只读 gear/locked/speed）；低功耗；解锁/上电退出；事件前后缓冲/保存/回看/导出；本地默认不上传；隐私提示。
+### P2 稳定性
+- M2 断流/冻结看门狗（帧/编码超时→指数退避重启）；M3 60min 烤机（内存/FD/温度/掉帧/文件完整性）；相机被占用/前后台/存储满矩阵。
+### P3 UI/增强
+- M4 UI 状态/回看/导出；BEV 标定与四路鱼眼采集（需实车）；相机单流仲裁。
+
+## 3. LP CAM 远程查看
+现状：AIS 直读(0/1/2 路 720p/1080p 30fps H.264)→NV21→YuvEncoder→AVCC→WSS `/ws/device`(443, X-Device-Token)→FastAPI relay→浏览器 WebCodecs；按需 watch/stop、空闲 4s 停流、队列180/GOP丢弃；无 LICENSE；低配 direct=true 未实现；无哨兵/本地录像。
+- P0 合规/安全：无 LICENSE，不直接并入发布包；独立可选/内部验证；令牌加密、TLS、一次性 ticket/HMAC、IP限速、CSP、日志脱敏；默认关闭远程。
+- P1 设备端客户端+relay：AIS+YuvEncoder+AVCC、WSS 重连/心跳、watch/stop、浏览器播放；5–10min 稳定、断网重连、stop 后 4s 停流。
+- P2 与 DVR/哨兵：按需远程、相机单流仲裁/共享解码、会话审计/隐私、超时关闭；低配 direct 兼容。
+- P3 多客户端/2FA/审计/事件片段远程回看。
+
+## 4. 标定/数据（base rc.14，397 事件）
+- 阶段0：采集管线 `drive_capture5`（live/raw + 关键事件，精简日志）；自动出现矩阵。
+- 阶段1：一次 20–30min 行驶，重点 1104/1100/1120/1121/1200/2104/2105/2134/2135/2120/2126/2122/2125/3132/3133/3153/5106-5109/33109/32110/18117/11310-11312。
+- 阶段2：量纲/缩放/无效值/频率；电机机械功率≈扭矩×转速 vs batteryPowerKw 效率；回收“先升后降”曲线拟合；无新 ID 时明确估算模型。
+- 阶段3：充电（DC=chargerStatusRaw1+dcInput1；AC 待测；3102=5 内部回收）、P/AVH（仅疑似派生不伪造）、AEB/LKA（14128/14130 抖动不作激活）、301 续航缺失、氛围灯16/24、刹车灯9121、PTC/PM2.5、TPMS 前轴单侧放/充5–10kPa、CarPark 动态数据。
+- 交付：signals_catalog 更新、CALIBRATION 文档（证据/置信度/未解项）、DashboardData 映射/测试。
+
+## 5. 其他待办
+- CarTool：1004 模式实车肉眼确认（协议/窗口已远程验证）；若可见改默认 1004；行驶动效实车帧率/观感、静态主题离屏缓存/关闭动效开关；UI 第二版。
+- 底座：events_custom 并集实车验证；/api/debug H5 占位；车控 restricted 三项策略；c11d 冷启动；白名单风险分级。
+- 发布：rc.9–rc.21 未发 Release；Gitee 已推、GitHub 网络失败重试；助手内置底座 rc.12 待更新；更新中心清单/说明。
+- 安全/隐私：哨兵录像、远程查看默认关闭/授权、日志脱敏；长期性能/发热/耗电（动效+录像并行）。
+
+## 6. DVR P0 审计记录（2026-12-25）
+- `AndroidManifest.xml`：`RecordService` 声明 `android:exported="true"` 且无 `android:permission` 保护（注释：为支持 adb am 带 camera/multiCam extras 启动）→ **任意应用可启动录制/哨兵服务并传参**，发布 0.1.0 前必须收紧：改 `exported=false` + 内部显式启动，或加 signature/custom permission；如必须保留 adb 调试入口，用 `android:permission` + 仅 shell/签名授权并做参数校验。
+- `BootReceiver` exported=true（BOOT_COMPLETED 系统广播需要 exported，但需确认只处理 BOOT_COMPLETED/QUICKBOOT，不响应任意 action；可加 intent-filter 白名单/校验）。
+- 权限面：INTERNET/FOREGROUND_SERVICE/WAKE_LOCK/READ+WRITE_EXTERNAL_STORAGE/RECEIVE_BOOT_COMPLETED；README 红线“不自动降级写内部存储”需在 P0 测试矩阵验证。
+- 待做：审计 `RecordService.onStartCommand` 是否校验调用方/参数；`RecordingController/StateMachine` 异常清理；外置/SAF 无存储时行为；冷启动 5min + 强杀 MP4 可播；然后才发 0.1.0 更新中心。
