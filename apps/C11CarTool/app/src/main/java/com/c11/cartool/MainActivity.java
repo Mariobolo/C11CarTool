@@ -54,7 +54,7 @@ import java.util.concurrent.Executors;
  * 只有数值、图像、按钮、下拉与 +/− 步进；无输入框；不承担录像/系统运维/更新安装。
  */
 public final class MainActivity extends Activity {
-    public static final String VERSION = "0.8.0-rc.21";
+    public static final String VERSION = "0.8.0-rc.23";
     private static final int REQ_IMPORT_THEME = 4301;
     private static final String PREFS = "cartool_ui";
     private static final String[] PAGE_TITLES = {"总览", "车辆信息", "能源·充电", "车控", "信号中心", "实时事件", "全屏仪表盘"};
@@ -1174,7 +1174,7 @@ public final class MainActivity extends Activity {
     // ══════════════════════════════════════════════════════════════
     private View buildDashboardPage() {
         dashMode = getSharedPreferences("c11_cartool", MODE_PRIVATE).getString("dash_mode", "1005");
-        if (!"1004".equals(dashMode)) dashMode = "1005";
+        if (!"1004".equals(dashMode) && !"none".equals(dashMode)) dashMode = "1005";
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout intro = card("全屏仪表盘（示例）", "使用底座原生 SOME/IP 让出空间 + Android 原生副屏管理（display 2）+ .cpdash.json 主题；不依赖 ADB", UiKit.BLUE);
@@ -1191,7 +1191,7 @@ public final class MainActivity extends Activity {
         handoffModeStatus.setPadding(dp(4), dp(6), 0, dp(0)); s1.addView(handoffModeStatus);
         handoffStatus = UiKit.tv(this, "当前方式：未选择", 12, UiKit.FG, false, true);
         handoffStatus.setPadding(dp(4), dp(2), 0, dp(2)); s1.addView(handoffStatus);
-        note(s1, "1004 模式（carpark 同款，实验）：投屏只发 1004=1（native publisher：meditation_pub 0x9047/0x9048，group 37168），停止/退出发 1004=0；不再发 1005。\n1005 模式（稳定 fallback）：投屏先 1004=0 再 1005=1，停止时 1004=0、1005=0 全部归零。\n建议先在驻车时选 1004 模式点“投屏仪表盘”验证是否可见；如不可见切回 1005。原生 SOME/IP 由底座执行：c11d 就绪毫秒级，否则回退 pump。请驻车/授权车辆研究。");
+        note(s1, "1004 模式（实验）：投屏只发 1004=1，停止发 1004=0；实车视觉无效，仅调试。\n1005 模式（稳定 fallback）：投屏先 1004=0 再 1005=1，停止时全部归零。\n纯仪表模式：不发 1004/1005，仅投 overlay（用于两侧开窗/无让位测试）。\n建议先在驻车时选 1004 模式点“投屏仪表盘”验证是否可见；如不可见切回 1005。原生 SOME/IP 由底座执行：c11d 就绪毫秒级，否则回退 pump。请驻车/授权车辆研究。");
         page.addView(s1);
 
         LinearLayout s2 = card("第二步 · 选择主题并投屏", "投屏按钮下方为已保存主题；默认选中上次使用的主题，无记录则内置“默认主题”", UiKit.GREEN);
@@ -1370,11 +1370,11 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private String dashModeLabel() { return "1004".equals(dashMode) ? "当前：1004 模式（实验，点击切 1005）" : "当前：1005 模式（稳定，点击切 1004）"; }
-    private String dashModeDesc() { return "1004".equals(dashMode) ? "1004 让位（carpark 同款 native publisher，投屏 1004=1 / 停止 1004=0，实验）" : "1005 清空（稳定 fallback，投屏 1004=0→1005=1 / 停止归零）"; }
+    private String dashModeLabel() { return "1004".equals(dashMode) ? "当前：1004 模式（实验，点击切纯仪表）" : ("none".equals(dashMode) ? "当前：纯仪表模式（不发1004/1005，点击切1005）" : "当前：1005 模式（稳定，点击切 1004）"); }
+    private String dashModeDesc() { return "1004".equals(dashMode) ? "1004 让位（实验；实车视觉无效，仅调试）" : ("none".equals(dashMode) ? "纯仪表（不发送 1004/1005，仅投 overlay；用于两侧开窗/无让位测试）" : "1005 清空（稳定 fallback，投屏 1004=0→1005=1 / 停止归零）"); }
     private void toggleDashMode(Button btn) {
         if (DashboardController.isShowing()) { Toast.makeText(this, "请先停止投屏再切换让位模式", Toast.LENGTH_LONG).show(); return; }
-        dashMode = "1004".equals(dashMode) ? "1005" : "1004";
+        dashMode = "1005".equals(dashMode) ? "1004" : ("1004".equals(dashMode) ? "none" : "1005");
         getSharedPreferences("c11_cartool", MODE_PRIVATE).edit().putString("dash_mode", dashMode).apply();
         handoffDone = false; handoffMethod = "";
         if (btn != null) btn.setText(dashModeLabel());
@@ -1462,7 +1462,13 @@ public final class MainActivity extends Activity {
             return;
         }
         if (handoffDone && dashMode.equals(handoffMethod)) { launchDashboard(false); return; }
-        if ("1004".equals(dashMode)) castDashboard1004(); else castDashboard1005();
+        if ("none".equals(dashMode)) {
+            handoffDone = true; handoffMethod = "none";
+            handoffStatus.setTextColor(UiKit.GREEN);
+            handoffStatus.setText("纯仪表模式：不发送 1004/1005，直接启动 overlay（用于两侧开窗/无让位测试）");
+            store.addEvent("操作", "纯仪表模式投屏（不发 1004/1005）");
+            launchDashboard(false);
+        } else if ("1004".equals(dashMode)) castDashboard1004(); else castDashboard1005();
     }
 
     private void castDashboardLegacyUnused() {

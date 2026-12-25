@@ -94,3 +94,10 @@
 - DVR rc.9 上机：外置 SSD 已挂载 `/mnt/media_rw/Udisk`（vfat public:8,1/UUID 874A-1413），但 `/storage` 无 Udisk/874A-1413、`/mnt/runtime` 对 app 不可见 → StorageLocator 找不到；UI 无 SAF 按钮（未接 UI/落盘）。已写 `docs/planning/DVR_SAF_Storage_Fix.md`。P0 烟测通过：T4 无外置存储拒绝录制；T9 外部 `am start-foreground-service` 被拒（not exported from uid 10176）、外部广播被 BootReceiver 忽略。
 - 行驶采集 `drive_capture5`（18:09 起，4Hz）：早期 1367 行/约 520s，speed 0–33.4 km/h，power -10.8–38.2 kW，regen(pw<-1) 16 帧、>15kW 13 帧；rawKeys 277；46 新候选均未出现；8 哨兵候选中仅 **21177 (CAN2_BCM_GUARDMODESTS)** 出现且全程 `00000000`（当时未开启原车哨兵）；其余 14174/14240-14243/17159/36174 未收到。
 - 主题故障灯/图标：四主题无 icon/svg 层，仅 fault_group 文字“请检查车辆·N项”；转向箭头已按要求移除（边缘琥珀闪）。
+
+## 10. drive_capture5 完整结果（18:09–18:49，40min）
+- 6283 行、span 2399.8s；speed 0–55.9 km/h；power -37.5~55.3 kW；regen(pw<-1) 431 帧；>15kW 251 帧；档位 N=1258/R=19/D=5006。
+- 46 个电机/回收新候选：**全部未出现（new=[]）**；rawKeys 最终 280。
+- 8 个哨兵候选：仅 21177(CAN2_BCM_GUARDMODESTS) 全程 00000000；其余 14174/14240-14243/17159/36174 未收到。推测这些 ID 不经 CAN service 36931 或当前工况/未开启原车哨兵时不广播。
+- 结论：新订阅未带来电机功率/回收新字段；电机功率仍只能基于电池功率+车速估算；21177 需在开启原车哨兵时再观察是否变化。
+- rc.23：默认主题加故障灯（红/琥珀 ! 圆灯+呼吸+文字）与状态灯（充电中/能量回收/刹车灯，条件显示）；AEB/LKA 不做假灯。
