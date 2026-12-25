@@ -88,3 +88,9 @@
 - 已有文档：`strCarSentinelMode` 实测不是实时状态位（开启哨兵时仍可能读到0）；原车哨兵开启接口/编码尚未验证，不能盲发。
 - 工具问题：`baksmali` 在 `c11c2_v3.dex` 上 SyntheticAccessorResolver 重复 key/StackOverflow；`dexdump` 报 header/map 不兼容（dex 来自 vdex/odex）。需用更新 baksmali/jadx/Ghidra/vdexExtractor 反编 GuardService 确认 openGuardMode/changeSentinelMode 调用通道（MMI/Binder/Settings/CAN）。
 - 下一步：反编 GuardService/RestService → 找 openGuardMode 发送路径与值；实车先只读观察原车开启/关闭时 MMI/CAN 状态；再在驻车、有人在场、经确认下做开启→锁车→自动进入哨兵闭环测试；同时自研 SentrySession 独立推进。
+
+## 9. 2026-12-25 18:10-18:20 上机记录
+- 1004 模式实车视觉确认：**失败**（rc.21 切 1004 模式 → native 1004=1 success、overlay 窗口已加，但仪表仍显示原车；已恢复 1004=0/1005=0、模式回 1005、overlay=0）。1004 不再作默认；carpark 全屏应依赖其 DFX/display2 Activity/overlay 组合。用户将向车友确认。
+- DVR rc.9 上机：外置 SSD 已挂载 `/mnt/media_rw/Udisk`（vfat public:8,1/UUID 874A-1413），但 `/storage` 无 Udisk/874A-1413、`/mnt/runtime` 对 app 不可见 → StorageLocator 找不到；UI 无 SAF 按钮（未接 UI/落盘）。已写 `docs/planning/DVR_SAF_Storage_Fix.md`。P0 烟测通过：T4 无外置存储拒绝录制；T9 外部 `am start-foreground-service` 被拒（not exported from uid 10176）、外部广播被 BootReceiver 忽略。
+- 行驶采集 `drive_capture5`（18:09 起，4Hz）：早期 1367 行/约 520s，speed 0–33.4 km/h，power -10.8–38.2 kW，regen(pw<-1) 16 帧、>15kW 13 帧；rawKeys 277；46 新候选均未出现；8 哨兵候选中仅 **21177 (CAN2_BCM_GUARDMODESTS)** 出现且全程 `00000000`（当时未开启原车哨兵）；其余 14174/14240-14243/17159/36174 未收到。
+- 主题故障灯/图标：四主题无 icon/svg 层，仅 fault_group 文字“请检查车辆·N项”；转向箭头已按要求移除（边缘琥珀闪）。
