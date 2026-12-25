@@ -15,6 +15,8 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 
+import com.c11.dvr.base.DvrBase;
+
 import java.io.File;
 import java.util.List;
 
@@ -52,6 +54,57 @@ public final class RecordService extends Service {
     private static final String TAG = "DvrSvc";
     public static final String ACTION_START = "com.c11.dvr.rec.START";
     public static final String ACTION_STOP  = "com.c11.dvr.rec.STOP";
+    /** [0.1.0-rc.8 S1] 内部哨兵开关（exported=false；默认 false，不改现有手动录像） */
+    public static final String ACTION_SENTRY_START = "com.c11.dvr.rec.SENTRY_START";
+    public static final String ACTION_SENTRY_STOP  = "com.c11.dvr.rec.SENTRY_STOP";
+    private static final String SENTRY_PREFS = "c11_dvr_sentry";
+    private static final String KEY_AUTO_SENTRY = "autoSentry";
+    private SentrySession sentry;
+    private HandlerThread sentryThread;
+    private Handler sentryHandler;
+    private volatile boolean sentryDriven = false;
+    private static final long SENTRY_POLL_MS = 1000L;
+    private final Runnable sentryPoll = new Runnable() {
+        @Override public void run() {
+            try {
+                boolean enabled = getSharedPreferences(SENTRY_PREFS, MODE_PRIVATE).getBoolean(KEY_AUTO_SENTRY, false);
+                if (sentry == null) return;
+                if (!enabled) { sentry.setUserEnabled(false); return; }
+                long now = SystemClock.elapsedRealtime();
+                sentry.setUserEnabled(true);
+                boolean lockedKnown = false, locked = false, gearKnown = false, parkedGear = false;
+                boolean accKnown = false, accOn = false;
+                try {
+                    String lv = Settings.Global.getString(getContentResolver(), "strCarVehicleLock");
+                    if (lv != null) { int v = Integer.parseInt(lv.trim()); lockedKnown = (v == 0 || v == 1); locked = (v == 1); }
+                } catch (Throwable ignored) { }
+                try {
+                    String gv = Settings.Global.getString(getContentResolver(), "gear_level");
+                    if (gv != null) { int v = Integer.parseInt(gv.trim()); gearKnown = true; parkedGear = (v == 2); } // 仅 N 可靠；P 无可靠 raw 不伪造
+                } catch (Throwable ignored) { }
+                try {
+                    String av = Settings.Global.getString(getContentResolver(), "camera_acc_sts");
+                    if (av != null) { int v = Integer.parseInt(av.trim()); accKnown = (v == 0 || v == 1); accOn = (v == 1); }
+                } catch (Throwable ignored) { }
+                double speed = DvrBase.liveSpeedKmh();
+                boolean speedKnown = !Double.isNaN(speed);
+                sentry.updateInputs(now, lockedKnown, locked, gearKnown, parkedGear, speedKnown, speedKnown ? speed : -1, accKnown, accOn);
+                sentry.tick(now);
+            } catch (Throwable t) {
+                Log.w(TAG, "sentryPoll 异常: " + t);
+            } finally {
+                Handler h = sentryHandler;
+                if (h != null) h.postDelayed(this, SENTRY_POLL_MS);
+            }
+        }
+    };
+    private void startSentryPoll() {
+        if (sentryThread != null) return;
+        sentryThread = new HandlerThread("DvrSentry");
+        sentryThread.start();
+        sentryHandler = new Handler(sentryThread.getLooper());
+        sentryHandler.postDelayed(sentryPoll, 1500L);
+    }
     /** 停止收尾有界等待预算（毫秒）：与 OverDrive shutdown hook 的 8s 一致 */
     public static final long SHUTDOWN_BUDGET_MS = 8000L;
     /** [2026-12-16 B] native 每路独立句柄/ION/采集线程已就绪，"四路全景"走 4 路同时录制 */
@@ -174,6 +227,17 @@ public final class RecordService extends Service {
             return START_NOT_STICKY;
         }
         String action = intent.getAction();
+        if (ACTION_SENTRY_START.equals(action) || ACTION_SENTRY_STOP.equals(action)) {
+            // 仅内部显式启动（exported=false）；只改哨兵总开关，不启动/停止手动录像
+            boolean on = ACTION_SENTRY_START.equals(action);
+            getSharedPreferences(SENTRY_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_AUTO_SENTRY, on).apply();
+            Log.i(TAG, "SentrySession userEnabled=" + on);
+            if (!on && sentryDriven) {
+                sentryDriven = false;
+                stopRecording(false);
+            }
+            return START_NOT_STICKY;
+        }
         if (ACTION_STOP.equals(action)) {
             pendingAutoBoot = false;
             restartPending = false; autoRestartCount = 0;
@@ -261,6 +325,34 @@ public final class RecordService extends Service {
             }
         });
         controller.setPowerWatcher(powerWatcher);
+        // [0.1.0-rc.8 S1] 自研哨兵状态机（默认关闭；未知输入 fail-closed）
+        sentry = new SentrySession();
+        sentry.setListener(new SentrySession.Listener() {
+            @Override public void onState(final SentrySession.State from, final SentrySession.State to, final String reason) {
+                Log.i(TAG, "SentrySession " + from + " -> " + to + " : " + reason);
+                if (to == SentrySession.State.ACTIVE) {
+                    mainHandler.post(new Runnable() { public void run() {
+                        if (destroyed || stopping) return;
+                        if (!running) {
+                            Log.i(TAG, "SentrySession ACTIVE -> startRecording");
+                            sentryDriven = true;
+                            startRecording();
+                        }
+                    }});
+                } else if (from == SentrySession.State.ACTIVE) {
+                    mainHandler.post(new Runnable() { public void run() {
+                        if (sentryDriven) {
+                            sentryDriven = false;
+                            if (running) {
+                                Log.i(TAG, "SentrySession leave ACTIVE -> stopRecording");
+                                stopRecording(false);
+                            }
+                        }
+                    }});
+                }
+            }
+        });
+        startSentryPoll();
     }
 
     // ══════════════════════════════════════════════════════════
@@ -418,6 +510,7 @@ public final class RecordService extends Service {
     private void failStartAndStop(String reason) {
         Log.e(TAG, "录制启动失败，执行收尾: " + reason);
         running = false; sRunning = false; pendingAutoBoot = false; restartPending = false;
+        if (sentryDriven) sentryDriven = false;
         mainHandler.removeCallbacks(autoRestartRunnable);
         mainHandler.removeCallbacks(watchdogTick);
         mainHandler.removeCallbacks(autoBootRetry);
@@ -650,6 +743,10 @@ public final class RecordService extends Service {
         mainHandler.removeCallbacks(autoRestartRunnable);
         mainHandler.removeCallbacks(watchdogTick);
         mainHandler.removeCallbacks(autoBootRetry);
+        // [0.1.0-rc.8 S1] 停 SentrySession 轮询线程并关闭哨兵
+        try { if (sentry != null) sentry.setUserEnabled(false); } catch (Throwable ignored) { }
+        try { if (sentryHandler != null) sentryHandler.removeCallbacksAndMessages(null); } catch (Throwable ignored) { }
+        try { if (sentryThread != null) sentryThread.quitSafely(); } catch (Throwable ignored) { }
         // 有界收尾：正常 ACTION_STOP 已在工作线程完成/进行中；系统销毁时在这里等最多 8s
         stopRecording(true);
         powerHandler.removeCallbacks(powerPoll);

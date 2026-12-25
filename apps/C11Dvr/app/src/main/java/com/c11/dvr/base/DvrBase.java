@@ -220,6 +220,18 @@ public final class DvrBase {
         }
     }
 
+    /** [0.1.0-rc.8 S1] 只读实时车速 km/h；不可用/解析失败返回 NaN（调用方 fail-closed，不得当 0）。 */
+    public static double liveSpeedKmh() {
+        String s = get("/api/state?source=live", 1800);
+        if (s == null) s = get("/api/state", 1200);
+        if (s == null) return Double.NaN;
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"speed\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)").matcher(s);
+            if (m.find()) return Double.parseDouble(m.group(1));
+        } catch (Throwable ignored) { }
+        return Double.NaN;
+    }
+
     private static String rawGet(String path, long timeoutMs) {
         HttpResult r = httpGet(path, timeoutMs);
         return r.code == 200 ? r.body : null;
