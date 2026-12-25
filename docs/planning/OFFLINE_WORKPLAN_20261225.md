@@ -101,3 +101,15 @@
 - 8 个哨兵候选：仅 21177(CAN2_BCM_GUARDMODESTS) 全程 00000000；其余 14174/14240-14243/17159/36174 未收到。推测这些 ID 不经 CAN service 36931 或当前工况/未开启原车哨兵时不广播。
 - 结论：新订阅未带来电机功率/回收新字段；电机功率仍只能基于电池功率+车速估算；21177 需在开启原车哨兵时再观察是否变化。
 - rc.23：默认主题加故障灯（红/琥珀 ! 圆灯+呼吸+文字）与状态灯（充电中/能量回收/刹车灯，条件显示）；AEB/LKA 不做假灯。
+
+## 11. 车友投喂：人脸注册流程与 SOME-IP 参数（2026-12-25，已归档 docs/reference/）
+- 33281/33282 正确身份：appName=`camera_face_pub`，service=36883(0x9013)，instance=36884(0x9014)，group=37121(0x9101)，reliability=1；event=33281/33282，value 单字节 ASCII。
+- 33281 开窗脉冲：`"1"` → sleep 100ms → `"0"`（RegisterManager.startFaceRegister）；33282 退出/隐藏：`"0"` → `"1"`（rmICUView）。
+- 触发入口：Android 广播 `com.leapmotor.facereg`（facevideo FaceService 动态 receiver，无权限校验）；`am broadcast -a com.leapmotor.facereg` 可拉起注册页并触发同一函数（实测 12-22 21:15）。注册结果回调走 service 4354/instance 20738/group 18178/event 4098（不是 33281 服务）。
+- 仪表窗口：FaceRegisterActivity.initICUView：display[2]、type=2003、x=49,y=-50,w=620,h=348,gravity=3,flags=40；WMS 实测 mFrame=[49,136][669,484]，lpRender8；addICUView/rmICUView 随 ScanWidget 可见性。
+- 之前失败原因：我们 HTTP 发的是 legacy `/api/someip?service=33281&event=33282`（错身份+raw UDP）；且 33281 必须是严格 100ms 脉冲；pubinit 两条 notify 间隔 ~4.5s 的近似脉冲实测不开孔，点“重新采集”才开（棋盘格）。
+- 下一步上车测试（需车在线/有人在车旁）：
+  1. 最简单：`adb shell am broadcast -a com.leapmotor.facereg` 触发真实 facevideo 严格脉冲+窗口（会拉起人脸注册页，需退出/恢复；注意这是原车注册流程，仅测试用）；
+  2. 或用底座 HTTP native 单次注册/发布 camera_face_pub 33281 `"1"→100ms→"0"` 需要同一进程严格脉冲，普通 `/api/someip?native=1` 单值两次调用间隔太长不行，需加 pulse 能力/专用 helper；
+  3. 窗口开孔时看我们 CarTool overlay 是否只在开孔区域可见（纯仪表模式/1005 对比）；验证后退出/发 33282 `"0"→"1"` 关窗。
+- 备注：文档只实证左侧 620×348 孔（[49,136,669,484]）；车友说左右各一窗，右侧来源/是否同脉冲待确认。
