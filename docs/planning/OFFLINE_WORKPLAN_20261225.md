@@ -78,3 +78,13 @@
   - `MediaCodecFrameSink.close()`：EOS 入队 try/catch、drain 有 `CLOSE_DRAIN_BUDGET_MS` 预算、muxer.stop 异常处理、closed/ready/rotate 标志清理；`abort()` 路径已有隔离。静态看防护完整，仍需实机断电/强杀验证。
   - `SafeMp4Writer`：`abort()` 对 `.tmp` 按 MIN_VALID_BYTES 删除或 rename `.broken`；`sweepOrphans()` 仅清超过 grace 的孤儿；断电保护逻辑合理，需实测验证 moov/可播性。
 - 剩余 P0（必须实机/下一步）：外置/SAF 无存储不降级写内部实测；冷启动 5min + 强杀/断电 MP4 可播；相机占用/前后台/存储满矩阵；`RecordService` 其余生命周期（onDestroy/onTaskRemoved）再核；通过后发更新中心 0.1.0。
+
+## 8. 原车哨兵（Kanzi）线索（2026-12-25 17:45）
+- 解包目录：`03_逆向分析\analysis\c11carcontrol202008_dex`（`c11c1*.dex`/`c11c2*.dex`、`assets_txt\C11hmi.xml`）。
+- 命中：`com.leapmotor.scenemode.GuardService`、`RestService$GuardRunnable`、`CampingService`、`C11CarGuard`；方法名 `openGuardMode`、`changeSentinelMode`、`checkSentinelMode`、`getSentryMode`、`notifySentinelModeApp`、`showGuardModeDialog`、`onExitGuard`、`updateStatusGuard`。
+- 候选键/状态：`MMI_GUARD_MODE`、`MMI_SENTINEL_MODE`、`MMI_SENTINEL_AVAILABLE`、`MMI_SENTINEL_MINGDI_SW`、`MMI_SCENE_GUARD_TIME`、`strCarSentinelMode`、`carctrl_scene_mode`、`use_guard_mode`、`window_guard`、`SENTINEL_CLOSED`、`SENTINEL_MODE`、`GUARD_MODE`、`DEFAULT_GUARD`、`FROM_SCENE`、`alarmModeStatusBySentinel`、`lockedStatusBySentinel`。
+- `assets_txt\C11hmi.xml`：`<optionSentryMode type="int">1</optionSentryMode>`（UI/配置项，非命令）。
+- CAN 表候选：`IVI_GuardModeReq 36174(0x8D4E)`、`CAN2_BCM_GUARDMODESTS 21177(0x52B9)`、`ADAS_SENTINEL* 14174/14240-14243`、`IVI_SentinelModeSts 17159`。
+- 已有文档：`strCarSentinelMode` 实测不是实时状态位（开启哨兵时仍可能读到0）；原车哨兵开启接口/编码尚未验证，不能盲发。
+- 工具问题：`baksmali` 在 `c11c2_v3.dex` 上 SyntheticAccessorResolver 重复 key/StackOverflow；`dexdump` 报 header/map 不兼容（dex 来自 vdex/odex）。需用更新 baksmali/jadx/Ghidra/vdexExtractor 反编 GuardService 确认 openGuardMode/changeSentinelMode 调用通道（MMI/Binder/Settings/CAN）。
+- 下一步：反编 GuardService/RestService → 找 openGuardMode 发送路径与值；实车先只读观察原车开启/关闭时 MMI/CAN 状态；再在驻车、有人在场、经确认下做开启→锁车→自动进入哨兵闭环测试；同时自研 SentrySession 独立推进。
