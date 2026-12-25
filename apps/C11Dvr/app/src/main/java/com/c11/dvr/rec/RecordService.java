@@ -106,6 +106,27 @@ public final class RecordService extends Service {
     private volatile Thread stopThread = null;
     private volatile boolean destroyed = false;
 
+    /** [0.1.0-rc.5 M2] 看门狗：运行中超过 8s 无新帧（含启动后一直无帧）→ 停止收尾，避免假录制。 */
+    private static final long WATCHDOG_INTERVAL_MS = 2000L;
+    private static final long WATCHDOG_STALL_MS = 8000L;
+    private final Runnable watchdogTick = new Runnable() {
+        @Override public void run() {
+            if (!running || stopping) return;
+            long last = controller.lastFrameElapsedMs();
+            long now = SystemClock.elapsedRealtime();
+            if (last > 0 && now - last > WATCHDOG_STALL_MS) {
+                Log.e(TAG, "M2 看门狗: 超过 " + (now - last) + "ms 无新帧，停止收尾");
+                stopRecording(false);
+                return;
+            }
+            mainHandler.postDelayed(this, WATCHDOG_INTERVAL_MS);
+        }
+    };
+    private void armWatchdog() {
+        mainHandler.removeCallbacks(watchdogTick);
+        mainHandler.postDelayed(watchdogTick, WATCHDOG_INTERVAL_MS);
+    }
+
     private final Runnable powerPoll = new Runnable() {
         @Override public void run() {
             if (!running) return;
@@ -345,6 +366,7 @@ public final class RecordService extends Service {
                 Log.i(TAG, "多路录制启动 OK: " + n + " 路 fps=" + useFps + " bitrate=" + useBitrate
                         + " segMs=" + segMs + " direct=" + controller.isUsingDirect() + " dir=" + recDir);
                 powerHandler.post(powerPoll);
+                armWatchdog();
             } else {
                 failStartAndStop("多路录制启动失败 n=" + n);
             }
@@ -366,6 +388,7 @@ public final class RecordService extends Service {
                     + " bitrate=" + useBitrate + " segMs=" + segMs
                     + " direct=" + controller.isUsingDirect() + " dir=" + recDir);
             powerHandler.post(powerPoll);
+            armWatchdog();
         } else {
             failStartAndStop("单路录制启动失败 cam=" + ids[0]);
         }
@@ -375,6 +398,7 @@ public final class RecordService extends Service {
     private void failStartAndStop(String reason) {
         Log.e(TAG, "录制启动失败，执行收尾: " + reason);
         running = false; sRunning = false; pendingAutoBoot = false;
+        mainHandler.removeCallbacks(watchdogTick);
         mainHandler.removeCallbacks(autoBootRetry);
         powerHandler.removeCallbacks(powerPoll);
         stopJanitor();
@@ -511,6 +535,7 @@ public final class RecordService extends Service {
                 running = false;
                 stopping = true;
                 sRunning = false;
+                mainHandler.removeCallbacks(watchdogTick);
                 powerHandler.removeCallbacks(powerPoll);
                 stopJanitor();
                 t = new Thread(new Runnable() {
@@ -589,6 +614,7 @@ public final class RecordService extends Service {
     @Override public void onDestroy() {
         destroyed = true;
         pendingAutoBoot = false;
+        mainHandler.removeCallbacks(watchdogTick);
         mainHandler.removeCallbacks(autoBootRetry);
         // 有界收尾：正常 ACTION_STOP 已在工作线程完成/进行中；系统销毁时在这里等最多 8s
         stopRecording(true);

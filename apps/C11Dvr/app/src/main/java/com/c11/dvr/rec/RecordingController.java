@@ -1,5 +1,6 @@
 package com.c11.dvr.rec;
 
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.File;
@@ -117,6 +118,9 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
 
     // ── 存储统计 ──
     private volatile long totalBytes = 0;
+    /** [0.1.0-rc.5 M2] 最近一次收到帧的 elapsedRealtime ms（看门狗用） */
+    private volatile long lastFrameElapsedMs = 0L;
+    public long lastFrameElapsedMs() { return lastFrameElapsedMs; }
     /** 录制目录内成品总大小（字节） */
     private volatile long usedBytes = 0;
     private volatile File recordDir = null;
@@ -365,6 +369,7 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
             return 0;
         }
         channels.clear();
+        lastFrameElapsedMs = SystemClock.elapsedRealtime(); // M2 看门狗起点：启动后无帧也会触发
         for (int id : opened) {
             FrameSink s = sinkFor(id);
             s.setVideoParams(videoBitrate, videoIFrameSec);
@@ -445,6 +450,7 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
         if (!sm.isRecording()) return;
         Channel ch = channels.get(inputId);
         if (ch == null || data == null) return;
+        lastFrameElapsedMs = SystemClock.elapsedRealtime();
 
         // 帧时间戳为 native CLOCK_MONOTONIC 纳秒；个别异常值兜底用 nanoTime
         long nowNs = timestampNanos > 0 ? timestampNanos : System.nanoTime();
@@ -461,6 +467,7 @@ public final class RecordingController implements QCarCamJni.FrameCallback,
         if (!sm.isRecording()) return;
         Channel ch = channels.get(inputId);
         if (ch == null) return;
+        lastFrameElapsedMs = SystemClock.elapsedRealtime();
         long nowNs = timestampNanos > 0 ? timestampNanos : System.nanoTime();
         handleFrame(ch, nowNs, width, height, stride, timestampNanos, null, lumaGrid);
     }
