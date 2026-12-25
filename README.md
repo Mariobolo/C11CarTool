@@ -301,3 +301,10 @@ adb shell am start -n com.c11.privilege/com.c11.cartool.MainActivity
 ### 2026-12-25 08:35 CarTool rc.10：档位 R/N/D 补全（离线构建，待停车安装）
 - 实车逐档：gear raw **1=R、2=N、3=D**；raw1 在 N↔D 间/ D→1 出现，raw1110 比 telemetry.gear 约快 5 秒（19:14:53 滞后）；P 为独立驻车/自动驻车指示，不绑定 gear raw（无可靠 EPB/AVH 状态源，不伪造）。
 - rc.10/v77：**3287463 B / $h**；stage RC_20261223\C11CarTool_v0.8.0-rc.10。车机仍 rc.9/v76；行驶中未安装。留空透视（rc.9 TRANSLUCENT）尚待停车用 screencap -d 2 实测；百度修改版飞屏走 display1 Presentation，修改需动态定位。
+
+### 2026-12-25 离线/上机进展（未发 Release）
+- C11CarTool 最新构建 **rc.24 / vc91**（3,125,039 B / `5cea2647…`，四主题故障/状态灯）；已装车 **rc.23**（默认主题灯层，1005 投屏）；1004 已实车证伪，默认 1005。
+- C11Privilege 最新 **rc.14 / vc21**（2,738,364 B / `f329d62b…`，397 事件+自定义并集）；已装车。
+- C11Dvr 最新 **0.1.0-rc.11 / vc12**（751,162 B / `1ad0e551…`，SentrySession S1 + SAF 直写 + fail-closed）；未发布/未实车验证；SAF 列表/回放/清理待适配。
+- 车友人脸注册/SOME-IP 文档已归档：`docs/reference/人脸注册流程与SOME-IP参数-20261225.md`（33281/33282 正确身份 camera_face_pub 36883/36884/37121，100ms 严格脉冲）。
+

@@ -90,3 +90,11 @@ gradle assembleDebug --offline
 - 静态审计：`RecordingController.stop` / `MediaCodecFrameSink.close` / `SafeMp4Writer.abort/sweepOrphans` 未发现必须立即修的崩溃级问题；仍需实机验证。
 - 待做（P0 发布前）：按 `docs/planning/C11Dvr_0.1.0_P0_TestPlan.md` 做 T0–T10 实机测试（尤其 T4 不写内部存储、T3 强杀/断电可播、T6/T7 相机错误/看门狗、T9 服务暴露面）；通过后发更新中心 0.1.0。
 - 仍未实现：M2 自动重启/断流恢复、SentrySession 自动哨兵、SAF 完整落地、BEV 标定、60min 烤机。
+
+## 8. 2026-12-25 rc.8–rc.11 摘要（离线/未实车验证）
+- rc.8：S1 SentrySession 接入 RecordService（内部 ACTION_SENTRY_START/STOP、默认 autoSentry=false、只读 Settings.Global+liveSpeedKmh、fail-closed、ACTIVE 启停录制）。
+- rc.9：内部 SENTRY_MOTION 测试注入（仅 ARMED→ACTIVE 测试）；ARMED 低功耗待机+MotionDetector 仍未实现。
+- rc.10：SAF 直写外置存储（SafTarget/SafeMp4Writer SAF/MediaCodecFrameSink FileDescriptor muxer/RecordService SAF 分支/RecordingActivity SAF 选择按钮）；SAF 列表/回放/配额清理仍走 File 版，未适配。
+- rc.11：SAF 不可写 fail-closed 拒绝录制，不静默回退 File。
+- 上机：DVR rc.9 无外置存储拒绝录制（T4）、RecordService exported=false/BootReceiver 白名单（T9）通过；SSD 挂 `/mnt/media_rw/Udisk` 但 ROM 未暴露 `/storage/<uuid>`，故 SAF 方案需实车验证；未发布 0.1.0。
+
