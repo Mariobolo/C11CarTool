@@ -77,6 +77,41 @@ public final class SentrySessionSelfTest {
         s.setUserEnabled(false);
         check(s.state() == SentrySession.State.OFF, "user disable -> OFF");
 
+        // 9. 边界：未知 gear/speed/ACC 都 fail-closed；防抖被打破重置
+        s = new SentrySession(); s.setUserEnabled(true);
+        inputs(1000, true, true, false, true, true, 0.0, true, false); // gear unknown
+        s.tick(6000);
+        check(s.state() == SentrySession.State.IDLE, "unknown gear -> not ARMED");
+        inputs(7000, true, true, true, true, false, 0.0, true, false); // speed unknown
+        s.tick(12000);
+        check(s.state() == SentrySession.State.IDLE, "unknown speed -> not ARMED");
+        inputs(13000, true, true, true, true, true, 0.0, false, false); // acc unknown
+        s.tick(18000);
+        check(s.state() == SentrySession.State.IDLE, "unknown acc -> not ARMED");
+        // 防抖中途被打断，重新计时
+        inputs(20000, true, true, true, true, true, 0.0, true, false);
+        inputs(22000, true, false, true, true, true, 0.0, true, false); // 解锁打破
+        inputs(23000, true, true, true, true, true, 0.0, true, false); // 重新满足
+        s.tick(25500);
+        check(s.state() == SentrySession.State.IDLE, "debounce reset after interruption (<3s)");
+        s.tick(26001);
+        check(s.state() == SentrySession.State.ARMED, "re-armed after fresh 3s");
+
+        // 10. IDLE 中移动不触发；ACTIVE 中解锁立即撤防；存储故障时 ACTIVE 进 FAULT
+        s.onMotion(27000, 0.9); // 此时 ARMED，会触发 ACTIVE
+        check(s.state() == SentrySession.State.ACTIVE, "motion from ARMED -> ACTIVE");
+        inputs(27500, true, false, true, true, true, 0.0, true, false);
+        check(s.state() == SentrySession.State.IDLE, "unlock during ACTIVE -> IDLE");
+        s.onMotion(28000, 0.99);
+        check(s.state() == SentrySession.State.IDLE, "motion in IDLE ignored");
+        inputs(29000, true, true, true, true, true, 0.0, true, false);
+        s.tick(32001);
+        check(s.state() == SentrySession.State.ARMED, "re-arm for storage fault test");
+        s.onMotion(33000, 0.9);
+        check(s.state() == SentrySession.State.ACTIVE, "ACTIVE before storage fault");
+        s.onStorage(false, "disk full");
+        check(s.state() == SentrySession.State.FAULT, "storage fault during ACTIVE -> FAULT");
+
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail > 0) System.exit(1);
     }
