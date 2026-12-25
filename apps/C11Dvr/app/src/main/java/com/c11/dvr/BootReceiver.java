@@ -26,6 +26,12 @@ public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         String action = intent == null ? "" : intent.getAction();
         Log.i(TAG, "收到广播: " + action);
+        // [0.1.0-rc.1 P0 安全加固] 只接受系统开机广播，拒绝任意 action 的显式广播触发自启
+        if (!"android.intent.action.BOOT_COMPLETED".equals(action)
+                && !"android.intent.action.QUICKBOOT_POWERON".equals(action)) {
+            Log.i(TAG, "非开机广播，忽略: " + action);
+            return;
+        }
 
         // 1. 用户开关（[2026-12-17] 统一以 RecordingStore 的“开机自动录制”为准，
         //    与 UI 显示一致；不再使用 BootGuard 里默认 true 的旧副本，避免清除数据后又偷偷自启）。
