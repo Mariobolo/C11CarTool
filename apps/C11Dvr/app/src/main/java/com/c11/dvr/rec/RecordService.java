@@ -109,6 +109,19 @@ public final class RecordService extends Service {
     /** [0.1.0-rc.5 M2] 看门狗：运行中超过 8s 无新帧（含启动后一直无帧）→ 停止收尾，避免假录制。 */
     private static final long WATCHDOG_INTERVAL_MS = 2000L;
     private static final long WATCHDOG_STALL_MS = 8000L;
+    /** [0.1.0-rc.6 M2] 运行中错误/无帧收尾后的有界自动重启（用户 STOP/ACC 停止不重启；启动失败不循环） */
+    private static final int MAX_AUTO_RESTARTS = 3;
+    private static final long AUTO_RESTART_DELAY_MS = 2000L;
+    private volatile boolean restartPending = false;
+    private int autoRestartCount = 0;
+    private final Runnable autoRestartRunnable = new Runnable() {
+        @Override public void run() {
+            if (destroyed || running || stopping || !restartPending) return;
+            restartPending = false;
+            Log.i(TAG, "M2 自动重启录制 attempt " + autoRestartCount + "/" + MAX_AUTO_RESTARTS);
+            startRecording();
+        }
+    };
     private final Runnable watchdogTick = new Runnable() {
         @Override public void run() {
             if (!running || stopping) return;
@@ -116,6 +129,7 @@ public final class RecordService extends Service {
             long now = SystemClock.elapsedRealtime();
             if (last > 0 && now - last > WATCHDOG_STALL_MS) {
                 Log.e(TAG, "M2 看门狗: 超过 " + (now - last) + "ms 无新帧，停止收尾");
+                restartPending = true;
                 stopRecording(false);
                 return;
             }
@@ -162,6 +176,8 @@ public final class RecordService extends Service {
         String action = intent.getAction();
         if (ACTION_STOP.equals(action)) {
             pendingAutoBoot = false;
+            restartPending = false; autoRestartCount = 0;
+            mainHandler.removeCallbacks(autoRestartRunnable);
             mainHandler.removeCallbacks(autoBootRetry);
             stopRecording(false);
             return START_NOT_STICKY;
@@ -191,6 +207,9 @@ public final class RecordService extends Service {
         if (!running && !stopping) {
             pendingAutoBoot = autoBoot;
             autoBootRetryCount = 0;
+            // 新的显式启动/开机启动：重置自动重启计数与待重启标志
+            restartPending = false; autoRestartCount = 0;
+            mainHandler.removeCallbacks(autoRestartRunnable);
             mainHandler.removeCallbacks(autoBootRetry);
         }
         startForeground(1001, buildNotification());
@@ -223,6 +242,7 @@ public final class RecordService extends Service {
                         public void run() {
                             if (running && !stopping) {
                                 Log.w(TAG, "录制中收到底层错误，停止并收尾: " + msg);
+                                restartPending = true;
                                 stopRecording(false);
                             }
                         }
@@ -397,7 +417,8 @@ public final class RecordService extends Service {
     /** [0.1.0-rc.3 P0] 启动失败统一收尾：释放 controller/取流线程，撤前台通知并 stopSelf，避免服务残留/状态卡死。 */
     private void failStartAndStop(String reason) {
         Log.e(TAG, "录制启动失败，执行收尾: " + reason);
-        running = false; sRunning = false; pendingAutoBoot = false;
+        running = false; sRunning = false; pendingAutoBoot = false; restartPending = false;
+        mainHandler.removeCallbacks(autoRestartRunnable);
         mainHandler.removeCallbacks(watchdogTick);
         mainHandler.removeCallbacks(autoBootRetry);
         powerHandler.removeCallbacks(powerPoll);
@@ -565,11 +586,23 @@ public final class RecordService extends Service {
         }
         long cost = SystemClock.elapsedRealtime() - t0;
         Log.i(TAG, "录制已停止（文件已 finalize）耗时 " + cost + "ms");
+        boolean restart = false;
         synchronized (stopLock) {
             stopping = false;
             stopThread = null;
+            if (restartPending) {
+                restartPending = false;
+                if (!destroyed && autoRestartCount < MAX_AUTO_RESTARTS) {
+                    autoRestartCount++;
+                    restart = true;
+                } else {
+                    Log.w(TAG, "M2 自动重启已达上限(" + MAX_AUTO_RESTARTS + ")或已销毁，停止服务");
+                }
+            }
         }
-        if (!destroyed) {
+        if (restart) {
+            mainHandler.postDelayed(autoRestartRunnable, AUTO_RESTART_DELAY_MS);
+        } else if (!destroyed) {
             mainHandler.post(new Runnable() {
                 public void run() {
                     if (!running && !stopping) stopSelf();
@@ -613,7 +646,8 @@ public final class RecordService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
-        pendingAutoBoot = false;
+        pendingAutoBoot = false; restartPending = false;
+        mainHandler.removeCallbacks(autoRestartRunnable);
         mainHandler.removeCallbacks(watchdogTick);
         mainHandler.removeCallbacks(autoBootRetry);
         // 有界收尾：正常 ACTION_STOP 已在工作线程完成/进行中；系统销毁时在这里等最多 8s
