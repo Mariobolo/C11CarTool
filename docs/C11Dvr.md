@@ -76,3 +76,17 @@ gradle assembleDebug --offline
 - [reference/BUILD_ENVIRONMENT.md](reference/BUILD_ENVIRONMENT.md) —— 通用构建环境
 
 > 风险提示：DVR 涉及相机 HAL/编码器/存储/电源状态，测试请驻车/台架进行；不保证在所有车型/固件上可用；哨兵录像尚未实现，勿将其当作已交付的防盗/监控方案。
+
+---
+
+## 7. 2026-12-25 P0 稳定化进展（离线构建，未装车）
+- 基线：`0.1.0-rc.5 / versionCode 6`（735,950 B / SHA-256 `359694f2172d5a639beba767a77327e397cd9c74f83b82cca66bda154e1189ff`）。
+- 已完成：
+  - rc.1：`RecordService exported=false`（禁止外部应用拉起录制/传 extras）；`BootReceiver` 仅接受 `BOOT_COMPLETED`/`QUICKBOOT_POWERON`；
+  - rc.2：`onStartCommand` null intent 不再默认启动；调试 extras（segmentMs/quotaLimitMb/direct）范围校验；
+  - rc.3：启动失败统一 `failStartAndStop()`（释放 controller、撤前台通知、stopSelf）；
+  - rc.4：录制中 `onError` 主动停止并 finalize，避免假录制僵尸；
+  - rc.5：M2 最小看门狗——启动/运行中超过 8s 无新帧 → 停止收尾（自动重启后续实现）。
+- 静态审计：`RecordingController.stop` / `MediaCodecFrameSink.close` / `SafeMp4Writer.abort/sweepOrphans` 未发现必须立即修的崩溃级问题；仍需实机验证。
+- 待做（P0 发布前）：按 `docs/planning/C11Dvr_0.1.0_P0_TestPlan.md` 做 T0–T10 实机测试（尤其 T4 不写内部存储、T3 强杀/断电可播、T6/T7 相机错误/看门狗、T9 服务暴露面）；通过后发更新中心 0.1.0。
+- 仍未实现：M2 自动重启/断流恢复、SentrySession 自动哨兵、SAF 完整落地、BEV 标定、60min 烤机。
