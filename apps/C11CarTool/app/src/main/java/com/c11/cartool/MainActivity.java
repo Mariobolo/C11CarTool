@@ -54,7 +54,7 @@ import java.util.concurrent.Executors;
  * 只有数值、图像、按钮、下拉与 +/− 步进；无输入框；不承担录像/系统运维/更新安装。
  */
 public final class MainActivity extends Activity {
-    public static final String VERSION = "0.8.0-rc.12";
+    public static final String VERSION = "0.8.0-rc.15";
     private static final int REQ_IMPORT_THEME = 4301;
     private static final String PREFS = "cartool_ui";
     private static final String[] PAGE_TITLES = {"总览", "车辆信息", "能源·充电", "车控", "信号中心", "实时事件", "全屏仪表盘"};
@@ -194,11 +194,11 @@ public final class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(UiKit.BG);
-        root.addView(buildTopBar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        root.addView(buildTopBar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
-        body.addView(buildRail(), new LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.MATCH_PARENT));
+        body.addView(buildRail(), new LinearLayout.LayoutParams(dp(176), ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout center = new LinearLayout(this);
         center.setOrientation(LinearLayout.VERTICAL);
@@ -206,10 +206,10 @@ public final class MainActivity extends Activity {
         pageScroll.setFillViewport(true);
         pageBox = new LinearLayout(this);
         pageBox.setOrientation(LinearLayout.VERTICAL);
-        pageBox.setPadding(dp(14), dp(10), dp(14), dp(12));
+        pageBox.setPadding(dp(18), dp(14), dp(18), dp(14));
         pageScroll.addView(pageBox);
         center.addView(pageScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        center.addView(buildResultPanel(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
+        center.addView(buildResultPanel(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(118)));
         body.addView(center, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         rightHolder = new LinearLayout(this);
@@ -253,9 +253,9 @@ public final class MainActivity extends Activity {
         return bar;
     }
     private Button compact(Button b) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28));
-        lp.rightMargin = dp(5); lp.topMargin = 0; lp.bottomMargin = 0;
-        b.setLayoutParams(lp); b.setTextSize(11); b.setPadding(dp(9), 0, dp(9), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        lp.rightMargin = dp(6); lp.topMargin = 0; lp.bottomMargin = 0;
+        b.setLayoutParams(lp); b.setTextSize(13); b.setPadding(dp(12), 0, dp(12), 0);
         return b;
     }
 
@@ -269,12 +269,12 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < PAGE_TITLES.length; i++) {
             final int idx = i;
             Button b = new Button(this);
-            b.setText(PAGE_TITLES[i]); b.setTextSize(13); b.setAllCaps(false);
+            b.setText(PAGE_TITLES[i]); b.setTextSize(15); b.setAllCaps(false);
             b.setGravity(Gravity.CENTER_VERTICAL); b.setPadding(dp(10), 0, dp(6), 0);
             b.setTextColor(UiKit.MUTED); b.setBackground(UiKit.rounded(Color.TRANSPARENT, dp(8), 0, 0));
             b.setStateListAnimator(null); b.setMinHeight(0); b.setMinimumHeight(0);
             b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { selectPage(idx); } });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
             lp.bottomMargin = dp(3); rail.addView(b, lp); navButtons[i] = b;
         }
         rail.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
@@ -298,7 +298,7 @@ public final class MainActivity extends Activity {
             @Override public void onClick(View v) { copyText(resultBody.getText().toString(), "结果已复制"); }
         }));
         head.addView(cp);
-        panel.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+        panel.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)));
         ScrollView cs = new ScrollView(this);
         resultBody = UiKit.tv(this, "点击任意按钮，这里显示该接口的返回数值；完整调用结果/被动帧同时进入右侧实时面板。", 10, UiKit.FG, false, true);
         resultBody.setPadding(dp(7), dp(4), dp(7), dp(4));
@@ -313,10 +313,10 @@ public final class MainActivity extends Activity {
         if (rightHolder == null) return;
         rightHolder.removeAllViews();
         liveViews.clear();
-        rightHolder.setLayoutParams(new LinearLayout.LayoutParams(dp(panelExpanded ? 344 : 42), ViewGroup.LayoutParams.MATCH_PARENT));
+        rightHolder.setLayoutParams(new LinearLayout.LayoutParams(dp(panelExpanded ? 398 : 48), ViewGroup.LayoutParams.MATCH_PARENT));
         if (!panelExpanded) {
             Button ex = new Button(this);
-            ex.setText("◂\n实\n时\n信\n息"); ex.setTextSize(11); ex.setAllCaps(false); ex.setTextColor(UiKit.BLUE);
+            ex.setText("◂\n实\n时\n信\n息"); ex.setTextSize(12); ex.setAllCaps(false); ex.setTextColor(UiKit.BLUE);
             ex.setBackground(UiKit.rounded(0xFF141F33, dp(8), UiKit.BORDER, 1)); ex.setPadding(0, dp(8), 0, dp(8));
             ex.setLineSpacing(1f, 1.05f);
             ex.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setPanelExpanded(true); } });
@@ -343,7 +343,7 @@ public final class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
             TextView k = UiKit.tv(this, it[1], 10, UiKit.MUTED, false, false);
-            k.setLayoutParams(new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
+            k.setLayoutParams(new LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT));
             TextView v = UiKit.tv(this, "—", 10, UiKit.FG, true, true);
             v.setSingleLine(true); v.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row.addView(k); row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -380,7 +380,7 @@ public final class MainActivity extends Activity {
             Button b = UiKit.ghostBtn(this, c, c.equals(eventFilter) ? UiKit.BLUE : UiKit.MUTED, new View.OnClickListener() {
                 @Override public void onClick(View v) { eventFilter = c; rebuildRightPanel(); if (currentPage == 5) refreshLivePage(); }
             });
-            b.setTextSize(10); b.setPadding(dp(7), 0, dp(7), 0);
+            b.setTextSize(12); b.setPadding(dp(9), 0, dp(9), 0);
             b.setMinHeight(0); b.setMinimumHeight(0);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(26));
             lp.rightMargin = dp(3); if (!compactBar) lp.bottomMargin = dp(3);
@@ -1323,8 +1323,8 @@ public final class MainActivity extends Activity {
             Button row = new Button(this);
             row.setAllCaps(false);
             row.setText((sel ? "◉ " : "○ ") + ti.displayName() + "\n    " + ti.summary());
-            row.setTextSize(11); row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            row.setPadding(dp(10), dp(5), dp(10), dp(5));
+            row.setTextSize(13.5f); row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            row.setPadding(dp(14), dp(8), dp(14), dp(8)); row.setIncludeFontPadding(false);
             row.setTextColor(!ti.valid ? UiKit.RED : (sel ? Color.WHITE : UiKit.MUTED));
             row.setBackground(UiKit.rounded(sel ? 0xFF1D3A5C : 0xFF0D1526, dp(8), sel ? 0xFF38BDF8 : UiKit.BORDER, sel ? 1.5f : 1));
             row.setLineSpacing(0f, 1.15f);

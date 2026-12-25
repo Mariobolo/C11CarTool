@@ -1,5 +1,7 @@
 package com.c11.cartool.dashboard;
 
+import android.os.SystemClock;
+
 import com.c11.cartool.CarStateStore;
 
 import java.text.SimpleDateFormat;
@@ -33,6 +35,9 @@ public final class DashboardData {
     }
     private static String f1(double d) { return String.format(Locale.US, "%.1f", d); }
     private static String i0(double d) { return String.valueOf(Math.round(d)); }
+
+    private static volatile long sTurnLeftUntil = 0L;
+    private static volatile long sTurnRightUntil = 0L;
 
     public static Map<String, Object> build(CarStateStore s) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -127,12 +132,22 @@ public final class DashboardData {
 
         // 转向/双闪/故障（仅语义 signals 已确认字段）
         String turn = String.valueOf(sig.get("signal.turn") == null ? "" : sig.get("signal.turn"));
-        boolean left = "left".equals(turn) || "hazard".equals(turn);
-        boolean right = "right".equals(turn) || "hazard".equals(turn);
+        boolean leftRaw = "left".equals(turn) || "hazard".equals(turn);
+        boolean rightRaw = "right".equals(turn) || "hazard".equals(turn);
         boolean hazard = "hazard".equals(turn) || "on".equals(String.valueOf(sig.get("signal.hazard")));
+        // [0.8.0-rc.13] 转向灯动效：短按/闪烁开关也至少保持 1.6s（一次完整点亮），避免短按一闪而过看不到；
+        // 闪烁相位约 550ms 亮/灭；主题用 turnBlinkOn 控制两侧底色闪烁。
+        long nowUi = SystemClock.uptimeMillis();
+        if (leftRaw || hazard) sTurnLeftUntil = nowUi + 1600L;
+        if (rightRaw || hazard) sTurnRightUntil = nowUi + 1600L;
+        boolean left = nowUi < sTurnLeftUntil;
+        boolean right = nowUi < sTurnRightUntil;
+        boolean blinkOn = ((nowUi / 550L) % 2L) == 0L;
         m.put("vehicle.leftTurnOn", left);
         m.put("vehicle.rightTurnOn", right);
         m.put("vehicle.hazardOn", hazard);
+        m.put("vehicle.turnBlinkOn", blinkOn);
+        m.put("vehicle.uiPulseOn", ((nowUi / 700L) % 2L) == 0L);
         int faults = 0;
         for (Map.Entry<String, Object> e : sig.entrySet()) {
             if (e.getKey().startsWith("signal.fault.") && "on".equals(String.valueOf(e.getValue()))) faults++;
@@ -220,7 +235,7 @@ public final class DashboardData {
         m.put("sys.timeHHmm", hm.format(new java.util.Date(now)));
         m.put("sys.dateYmd", ymd.format(new java.util.Date(now)));
         m.put("sys.weekdayText", wd[Calendar.getInstance().get(Calendar.DAY_OF_WEEK) - 1]);
-        m.put("sys.darkMode", true); m.put("sys.showMap", false); m.put("sys.showNavi", false);
+        m.put("sys.darkMode", s.isNightMode()); m.put("sys.showMap", false); m.put("sys.showNavi", false);
         return m;
     }
 }

@@ -169,6 +169,7 @@ public final class DashboardOverlay {
 
     private static final class OverlayView extends View {
         private final DashboardOverlay o;
+        private Boolean lastNight;
         OverlayView(DashboardOverlay o) {
             super(o.displayCtx);
             this.o = o;
@@ -178,6 +179,15 @@ public final class DashboardOverlay {
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if (o.renderer == null) return;
+            // [0.8.0-rc.14] 昼夜切换：低占用淡入过渡（0.72→1.0，约 260ms），主题 tokens/背景层由 sys.darkMode 自动切换
+            try {
+                boolean night = o.store != null && o.store.isNightMode();
+                if (lastNight == null) lastNight = Boolean.valueOf(night);
+                else if (lastNight.booleanValue() != night) {
+                    lastNight = Boolean.valueOf(night);
+                    animate().cancel(); setAlpha(0.72f); animate().alpha(1f).setDuration(260L).start();
+                }
+            } catch (Throwable ignored) { }
             // [0.8.0-rc.12] 留空主题：显式把整张硬件 Canvas 清为透明，否则默认清屏色为不透明黑，透明像素永远透不出来
             if (o.clearBg) {
                 try { canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR); } catch (Throwable ignored) { }

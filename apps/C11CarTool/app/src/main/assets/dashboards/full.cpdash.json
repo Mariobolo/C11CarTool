@@ -38,30 +38,32 @@
    "white": "#FFFFFFFF"
   },
   "light": {
-   "bg": "#FF070A10",
-   "bgDeep": "#FF04060A",
-   "bg2": "#FF0B1220",
-   "surface": "#D90D1522",
-   "surfaceHi": "#F2141F30",
-   "stroke": "#334A6386",
-   "strokeSoft": "#1F385070",
-   "textPrimary": "#FFF4F8FF",
-   "textSecondary": "#FFA7B8CC",
-   "textMuted": "#FF6A7E96",
-   "accent": "#FF4D9BFF",
-   "accent2": "#FF4CE0FF",
-   "accentDim": "#334D9BFF",
-   "ambientAccent": "#244D9BFF",
-   "ambientZero": "#004D9BFF",
-   "ok": "#FF28D987",
-   "safety": "#FFFF9E3D",
-   "warn": "#FFFFC14A",
-   "error": "#FFFF6666",
-   "errorFill": "#26FF6666",
-   "errorBorder": "#88FF6666",
-   "track": "#283A4E66",
+   "bg": "#FFF2F5F9",
+   "bgDeep": "#FFE8EDF4",
+   "bg2": "#FFFFFFFF",
+   "surface": "#F2FFFFFF",
+   "surfaceHi": "#FFFFFFFF",
+   "stroke": "#33415A78",
+   "strokeSoft": "#22415A78",
+   "textPrimary": "#FF0B1626",
+   "textSecondary": "#FF3D5168",
+   "textMuted": "#FF718399",
+   "accent": "#FF1565E8",
+   "accent2": "#FF0E9BD8",
+   "accentDim": "#331565E8",
+   "ambientAccent": "#221565E8",
+   "ambientZero": "#001565E8",
+   "track": "#283D5A7A",
+   "ok": "#FF0D9F5F",
+   "safety": "#FFD97706",
+   "warn": "#FFB45309",
+   "error": "#FFD92D20",
+   "errorFill": "#1FD92D20",
+   "errorBorder": "#99D92D20",
+   "white": "#FFFFFFFF",
    "transparent": "#00000000",
-   "white": "#FFFFFFFF"
+   "bgMid": "#FFFFFFFF",
+   "bgBase": "#FFF2F5F9"
   }
  },
  "layers": [
@@ -115,6 +117,48 @@
    ]
   },
   {
+   "id": "edge_turn_left",
+   "type": "linear_gradient",
+   "x": 0,
+   "y": 0,
+   "w": 200,
+   "h": 768,
+   "x2": 200,
+   "y2": 0,
+   "colors": [
+    "#CCFFB020",
+    "#55FFB020",
+    "#00FFB020"
+   ],
+   "stops": [
+    0,
+    0.38,
+    1
+   ],
+   "visible": "{{(vehicle.leftTurnOn || vehicle.hazardOn) && vehicle.turnBlinkOn}}"
+  },
+  {
+   "id": "edge_turn_right",
+   "type": "linear_gradient",
+   "x": 1848,
+   "y": 0,
+   "w": 200,
+   "h": 768,
+   "x2": 2048,
+   "y2": 0,
+   "colors": [
+    "#00FFB020",
+    "#55FFB020",
+    "#CCFFB020"
+   ],
+   "stops": [
+    0,
+    0.62,
+    1
+   ],
+   "visible": "{{(vehicle.rightTurnOn || vehicle.hazardOn) && vehicle.turnBlinkOn}}"
+  },
+  {
    "id": "time",
    "type": "text",
    "x": 88,
@@ -140,68 +184,6 @@
    "letterSpacing": 0.04
   },
   {
-   "id": "turn_label",
-   "type": "text",
-   "x": 1024,
-   "y": 62,
-   "size": 18,
-   "weight": "medium",
-   "font": "sans",
-   "align": "center",
-   "color": "@textMuted",
-   "text": "转向 / 双闪",
-   "letterSpacing": 0.12
-  },
-  {
-   "id": "turn_left",
-   "type": "polygon",
-   "points": [
-    [
-     946,
-     80
-    ],
-    [
-     906,
-     94
-    ],
-    [
-     946,
-     108
-    ]
-   ],
-   "fill": "@ok",
-   "visible": "{{vehicle.leftTurnOn || vehicle.hazardOn}}"
-  },
-  {
-   "id": "turn_right",
-   "type": "polygon",
-   "points": [
-    [
-     1102,
-     80
-    ],
-    [
-     1142,
-     94
-    ],
-    [
-     1102,
-     108
-    ]
-   ],
-   "fill": "@ok",
-   "visible": "{{vehicle.rightTurnOn || vehicle.hazardOn}}"
-  },
-  {
-   "id": "turn_hazard",
-   "type": "circle",
-   "cx": 1024,
-   "cy": 94,
-   "radius": 9,
-   "fill": "@safety",
-   "visible": "{{vehicle.hazardOn}}"
-  },
-  {
    "id": "outside_top",
    "type": "text",
    "x": 1960,
@@ -216,7 +198,7 @@
   {
    "id": "fault_group",
    "type": "group",
-   "visible": "vehicle.faultCount > 0",
+   "visible": "{{vehicle.faultCount > 0 && vehicle.uiPulseOn}}",
    "layers": [
     {
      "id": "fault_pill",

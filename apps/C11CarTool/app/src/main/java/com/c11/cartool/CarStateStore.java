@@ -1,6 +1,9 @@
 package com.c11.cartool;
 
+import android.app.UiModeManager;
 import android.content.Context;
+import android.content.res.Configuration;
+import android.provider.Settings;
 
 import org.json.JSONObject;
 
@@ -20,6 +23,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 public final class CarStateStore {
     private static volatile CarStateStore sInst;
+    private final Context appCtx;
 
     public static CarStateStore get(Context ctx) {
         if (sInst == null) {
@@ -72,7 +76,22 @@ public final class CarStateStore {
     public volatile long dataVersion = 0L, rawVersion = 0L, eventVersion = 0L;
     public volatile long lastLiveAt = 0L;
 
-    private CarStateStore(Context ctx) { loadCatalog(ctx); }
+    private CarStateStore(Context ctx) { appCtx = ctx.getApplicationContext(); loadCatalog(ctx); }
+
+    /** [0.8.0-rc.14] 车机昼夜模式：默认跟随系统 uiMode；Settings.Global c11_force_night(-1自动/0白天/1夜间) 可调试强制。 */
+    public boolean isNightMode() {
+        try {
+            int forced = Settings.Global.getInt(appCtx.getContentResolver(), "c11_force_night", -1);
+            if (forced == 0 || forced == 1) return forced == 1;
+            Configuration c = appCtx.getResources().getConfiguration();
+            int m = c.uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            if (m == Configuration.UI_MODE_NIGHT_NO) return false;
+            if (m == Configuration.UI_MODE_NIGHT_YES) return true;
+            UiModeManager um = (UiModeManager) appCtx.getSystemService(Context.UI_MODE_SERVICE);
+            if (um != null) { int nm = um.getNightMode(); if (nm == UiModeManager.MODE_NIGHT_NO) return false; if (nm == UiModeManager.MODE_NIGHT_YES) return true; }
+        } catch (Throwable ignored) { }
+        return true;
+    }
 
     private void loadCatalog(Context ctx) {
         try {

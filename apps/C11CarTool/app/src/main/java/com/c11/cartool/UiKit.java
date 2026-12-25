@@ -60,19 +60,21 @@ public final class UiKit {
     public static TextView tv(Context c, String text, float sp, int color, boolean bold, boolean mono) {
         TextView t = new TextView(c);
         t.setText(text);
-        t.setTextSize(sp);
+        // [0.8.0-rc.15] 全局排版放大 1.22×：1920×1080 主屏 11–12sp 过小；放大正文/辅助/标题并放宽行距
+        t.setTextSize(sp * 1.22f);
         t.setTextColor(color);
+        t.setIncludeFontPadding(false);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         if (mono) t.setTypeface(Typeface.MONOSPACE);
         t.setTextIsSelectable(true);
-        t.setLineSpacing(0f, 1.12f);
+        t.setLineSpacing(0f, 1.18f);
         return t;
     }
 
     public static TextView badge(Context c, String text, int color) {
         TextView t = tv(c, text, 11, color, true, false);
         t.setBackground(pill(color));
-        t.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
+        t.setPadding(dp(c, 10), dp(c, 4), dp(c, 10), dp(c, 4));
         t.setSingleLine(true);
         return t;
     }
@@ -80,14 +82,15 @@ public final class UiKit {
     public static Button btn(Context c, String text, int bgColor, View.OnClickListener l) {
         Button b = new Button(c);
         b.setText(text);
-        b.setTextSize(12);
+        b.setTextSize(14.5f);
         b.setAllCaps(false);
         // 亮色按钮用深色文字；深色/中间色按钮（CARD_HI 等）用浅色文字，保证对比度。
         int lum = (Color.red(bgColor) * 299 + Color.green(bgColor) * 587 + Color.blue(bgColor) * 114) / 1000;
         b.setTextColor(lum < 135 ? FG : BG);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setBackground(rounded(bgColor, dp(c, 8), 0, 0));
-        b.setPadding(dp(c, 12), 0, dp(c, 12), 0);
+        b.setBackground(rounded(bgColor, dp(c, 10), 0, 0));
+        b.setPadding(dp(c, 15), 0, dp(c, 15), 0);
+        b.setIncludeFontPadding(false);
         b.setMinWidth(0);
         b.setMinimumWidth(0);
         b.setMinHeight(0);
@@ -95,9 +98,9 @@ public final class UiKit {
         b.setStateListAnimator(null);
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 38));
-        lp.rightMargin = dp(c, 8);
-        lp.bottomMargin = dp(c, 8);
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 46));
+        lp.rightMargin = dp(c, 10);
+        lp.bottomMargin = dp(c, 10);
         b.setLayoutParams(lp);
         return b;
     }
@@ -105,7 +108,7 @@ public final class UiKit {
     public static Button ghostBtn(Context c, String text, int textColor, View.OnClickListener l) {
         Button b = btn(c, text, CARD_HI, l);
         b.setTextColor(textColor);
-        b.setBackground(rounded(CARD_HI, dp(c, 8), BORDER, 1));
+        b.setBackground(rounded(CARD_HI, dp(c, 10), BORDER, 1));
         return b;
     }
 
@@ -113,11 +116,11 @@ public final class UiKit {
     public static LinearLayout card(Context c, String title, String subtitle, int accent) {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(rounded(CARD, dp(c, 12), BORDER, 1));
-        card.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
+        card.setBackground(rounded(CARD, dp(c, 14), BORDER, 1));
+        card.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.bottomMargin = dp(c, 12);
+        clp.bottomMargin = dp(c, 14);
         card.setLayoutParams(clp);
 
         LinearLayout head = new LinearLayout(c);
