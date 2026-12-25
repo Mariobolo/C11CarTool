@@ -102,9 +102,13 @@ public final class DashboardOverlay {
         try {
             o.model = ThemeStore.load(app, themeId);
             final ThemeRenderer.DataSource ds = new ThemeRenderer.DataSource() {
-                @Override public Map<String, Object> snapshot() { return DashboardData.build(store); }
+                @Override public Map<String, Object> snapshot() { Map<String,Object> m = DashboardData.build(store); o.renderSnap = m; return m; }
             };
             o.renderer = new ThemeRenderer(o.model, ds);
+            o.fx = new DashboardFx();
+            o.renderer.setFxPainter(new ThemeRenderer.FxPainter() { @Override public void draw(Canvas c) {
+                try { Map<String,Object> m = o.renderSnap; if (m != null) o.fx.draw(c, m, SystemClock.uptimeMillis()); } catch (Throwable ignored) { }
+            }});
         } catch (Throwable t) {
             throw new Exception("主题无法加载：" + (t.getMessage() == null ? t.toString() : t.getMessage()));
         }
@@ -157,7 +161,8 @@ public final class DashboardOverlay {
             @Override public void run() {
                 if (!o.shown) return;
                 if (o.view != null) o.view.invalidate();
-                o.ui.postDelayed(this, 400L);
+                // [0.8.0-rc.19] 动效由 onDraw 的 postInvalidateOnAnimation() 跟随 VSync 自调度；tick 只做 5fps 数据刷新/保活
+                o.ui.postDelayed(this, 200L);
             }
         };
         o.ui.postDelayed(o.tick, 100L);
@@ -165,6 +170,8 @@ public final class DashboardOverlay {
     }
 
     private CarStateStore store;
+    private DashboardFx fx;
+    private Map<String,Object> renderSnap;
     private boolean clearBg = false;
 
     private static final class OverlayView extends View {
@@ -194,7 +201,8 @@ public final class DashboardOverlay {
             }
             long now = SystemClock.uptimeMillis();
             try { o.renderer.draw(canvas, now); } catch (Throwable ignored) { }
-            if (o.renderer.needsAnimation(now)) postInvalidateOnAnimation();
+            // [0.8.0-rc.19] 有 FX 时自调度下一帧（VSync），空闲不额外绘制
+            if ((o.fx != null && o.fx.isActive()) || o.renderer.needsAnimation(now)) postInvalidateOnAnimation();
         }
     }
 

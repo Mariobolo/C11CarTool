@@ -124,6 +124,9 @@ public final class ThemeRenderer {
     private long nowMs;
     private long frameSeq = 0;
     private long birthMs = -1;
+    public interface FxPainter { void draw(Canvas canvas); }
+    private FxPainter fxPainter;
+    public void setFxPainter(FxPainter p) { fxPainter = p; }
     private boolean dark = true;
     private boolean chargingScene = false;
     private int particleTotal = 0;
@@ -394,7 +397,15 @@ public final class ThemeRenderer {
             canvas.scale(s, s);
             canvas.clipRect(0f, 0f, DW, DH);
             Node[] rs = roots;
-            for (int i = 0; i < rs.length; i++) drawNode(canvas, rs[i]);
+            boolean fxDone = false;
+            for (int i = 0; i < rs.length; i++) {
+                if (!fxDone && fxPainter != null && "text".equals(rs[i].type)) {
+                    try { fxPainter.draw(canvas); } catch (Throwable ignored) { }
+                    fxDone = true;
+                }
+                drawNode(canvas, rs[i]);
+            }
+            if (!fxDone && fxPainter != null) { try { fxPainter.draw(canvas); } catch (Throwable ignored) { } }
         } catch (RuntimeException e) {
             try { Log.w(TAG, "主题帧绘制异常: " + e, e); } catch (Throwable ignored) { }
         } finally {

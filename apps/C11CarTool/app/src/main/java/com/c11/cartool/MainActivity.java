@@ -54,7 +54,7 @@ import java.util.concurrent.Executors;
  * 只有数值、图像、按钮、下拉与 +/− 步进；无输入框；不承担录像/系统运维/更新安装。
  */
 public final class MainActivity extends Activity {
-    public static final String VERSION = "0.8.0-rc.16";
+    public static final String VERSION = "0.8.0-rc.21";
     private static final int REQ_IMPORT_THEME = 4301;
     private static final String PREFS = "cartool_ui";
     private static final String[] PAGE_TITLES = {"总览", "车辆信息", "能源·充电", "车控", "信号中心", "实时事件", "全屏仪表盘"};
@@ -150,6 +150,9 @@ public final class MainActivity extends Activity {
     private String selectedThemeId = ThemeStore.BUILTIN_ID;
     private boolean handoffDone = false;
     private String handoffMethod = "";
+    // [0.8.0-rc.21] 让位模式：1004=carpark 同款 native 1004=1/0 路线（实验）；1005=已验证 fallback
+    private String dashMode = "1005";
+    private TextView handoffModeStatus;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -1170,19 +1173,25 @@ public final class MainActivity extends Activity {
     // 页面 6：全屏仪表盘（1004/1005 → 主题选择 → 原生 display 2 投屏）
     // ══════════════════════════════════════════════════════════════
     private View buildDashboardPage() {
+        dashMode = getSharedPreferences("c11_cartool", MODE_PRIVATE).getString("dash_mode", "1005");
+        if (!"1004".equals(dashMode)) dashMode = "1005";
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout intro = card("全屏仪表盘（示例）", "使用底座原生 SOME/IP 让出空间 + Android 原生副屏管理（display 2）+ .cpdash.json 主题；不依赖 ADB", UiKit.BLUE);
-        note(intro, "第一步清空仪表盘（实测仅 1005 有效；1004 会让原仪表 Kanzi 层遮挡我们的 overlay，已不再使用）；第二步选择已保存主题并点“投屏仪表盘”。点投屏会自动先发送 1004=0 → 1005=1 再启动，无需手动点第一步。主题格式兼容车友自定义仪表创作套件 1.16（.cpdash.json，≤3MB）。");
+        note(intro, "让位支持两种模式（可在下方切换）：1004 模式复刻 carpark 路线（native publisher 发 1004=1 让位，停止发 1004=0）；1005 模式为已验证 fallback（先 1004=0，再 1005=1 清空）。点“投屏仪表盘”会按当前模式自动执行，无需手动点第一步。主题格式兼容车友自定义仪表创作套件 1.16（.cpdash.json，≤3MB）。");
         page.addView(intro);
 
-        LinearLayout s1 = card("第一步 · 清空仪表盘（1005，实测有效）", "点“投屏仪表盘”会自动执行；也可手动点一次；需 c11d/pump 就绪", UiKit.AMBER);
-        addFlow(s1,
+        LinearLayout s1 = card("第一步 · 仪表盘让位/清空（1004 实验 / 1005 稳定）", "点“投屏仪表盘”会自动执行；也可手动点一次；需 c11d/pump 就绪", UiKit.AMBER);
+        final Button modeBtn = UiKit.ghostBtn(this, dashModeLabel(), UiKit.VIOLET, new View.OnClickListener() { @Override public void onClick(View v) { toggleDashMode((Button) v); } });
+        addFlow(s1, modeBtn,
                 UiKit.btn(this, "仪表盘清空1005", UiKit.BLUE, new View.OnClickListener() { @Override public void onClick(View v) { confirmHandoff("1005"); } }),
+                UiKit.ghostBtn(this, "仪表盘让位1004（实验）", UiKit.BLUE, new View.OnClickListener() { @Override public void onClick(View v) { confirmHandoff("1004"); } }),
                 UiKit.ghostBtn(this, "恢复原仪表（1004=0 / 1005=0）", UiKit.RED, new View.OnClickListener() { @Override public void onClick(View v) { confirmRestoreHandoff(); } }));
+        handoffModeStatus = UiKit.tv(this, "当前让位模式：" + dashModeDesc(), 12, UiKit.FG, true, true);
+        handoffModeStatus.setPadding(dp(4), dp(6), 0, dp(0)); s1.addView(handoffModeStatus);
         handoffStatus = UiKit.tv(this, "当前方式：未选择", 12, UiKit.FG, false, true);
-        handoffStatus.setPadding(dp(4), dp(6), 0, dp(2)); s1.addView(handoffStatus);
-        note(s1, "1005=仪表盘内容腾出位置（实测可让我们 overlay 正常显示）；1004=仪表盘渲染内容避让（实测原 Kanzi 层仍压住我们的 overlay，已不采用）。\n点“投屏仪表盘”会自动发送 1004=0 → 1005=1 后启动；【恢复原仪表】与【停止投屏】会把 1004=0、1005=0 归零。原生 SOME/IP 由底座执行：c11d 就绪毫秒级，否则回退 pump。请驻车/授权车辆研究。");
+        handoffStatus.setPadding(dp(4), dp(2), 0, dp(2)); s1.addView(handoffStatus);
+        note(s1, "1004 模式（carpark 同款，实验）：投屏只发 1004=1（native publisher：meditation_pub 0x9047/0x9048，group 37168），停止/退出发 1004=0；不再发 1005。\n1005 模式（稳定 fallback）：投屏先 1004=0 再 1005=1，停止时 1004=0、1005=0 全部归零。\n建议先在驻车时选 1004 模式点“投屏仪表盘”验证是否可见；如不可见切回 1005。原生 SOME/IP 由底座执行：c11d 就绪毫秒级，否则回退 pump。请驻车/授权车辆研究。");
         page.addView(s1);
 
         LinearLayout s2 = card("第二步 · 选择主题并投屏", "投屏按钮下方为已保存主题；默认选中上次使用的主题，无记录则内置“默认主题”", UiKit.GREEN);
@@ -1361,11 +1370,102 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private String dashModeLabel() { return "1004".equals(dashMode) ? "当前：1004 模式（实验，点击切 1005）" : "当前：1005 模式（稳定，点击切 1004）"; }
+    private String dashModeDesc() { return "1004".equals(dashMode) ? "1004 让位（carpark 同款 native publisher，投屏 1004=1 / 停止 1004=0，实验）" : "1005 清空（稳定 fallback，投屏 1004=0→1005=1 / 停止归零）"; }
+    private void toggleDashMode(Button btn) {
+        if (DashboardController.isShowing()) { Toast.makeText(this, "请先停止投屏再切换让位模式", Toast.LENGTH_LONG).show(); return; }
+        dashMode = "1004".equals(dashMode) ? "1005" : "1004";
+        getSharedPreferences("c11_cartool", MODE_PRIVATE).edit().putString("dash_mode", dashMode).apply();
+        handoffDone = false; handoffMethod = "";
+        if (btn != null) btn.setText(dashModeLabel());
+        if (handoffModeStatus != null) handoffModeStatus.setText("当前让位模式：" + dashModeDesc());
+        if (handoffStatus != null) { handoffStatus.setTextColor(UiKit.FG); handoffStatus.setText("当前方式：未选择（已切换模式，请点“投屏仪表盘”）"); }
+        store.addEvent("操作", "切换仪表盘让位模式 → " + dashModeDesc());
+    }
+
     /**
-     * [0.8.0-rc.9] 投屏一键准备：先确保 1004=0（避免原仪表遮挡），再发送 1005=1，成功后立即启动 overlay。
-     * 实测：1004 让位时我们的 overlay 仍被 Kanzi 遮挡；1005 清空可正常显示。
+     * [0.8.0-rc.21] carpark 同款路线：native publisher 发 1004=1 让位；停止/退出 1004=0。
+     * carpark 助手日志 carparksub.log 证实 pub1004 registered+notify → 1004=1、notify 0 → 1004=0。
      */
+    private void castDashboard1004() {
+        handoffDone = false; handoffMethod = "";
+        handoffStatus.setTextColor(UiKit.AMBER);
+        handoffStatus.setText("正在自动准备（1004 模式）：发送 1004=1 让位（carpark 同款 native publisher）…");
+        final long t0 = System.currentTimeMillis();
+        store.addEvent("操作", "自动准备仪表盘（1004 模式）：1004=1 → 投屏");
+        DashHandoff.sendAsync(this, "1004", "1", new DashHandoff.Callback() { @Override public void done(final boolean ok, final String detail) {
+            final long el = System.currentTimeMillis() - t0;
+            ui.post(new Runnable() { @Override public void run() {
+                if (!alive) return;
+                if (ok) {
+                    handoffDone = true; handoffMethod = "1004";
+                    handoffStatus.setTextColor(UiKit.GREEN);
+                    handoffStatus.setText("已自动让位 1004=1（carpark 同款路线）· " + el + "ms · " + detail);
+                    setResult("仪表盘让位1004", detail, el, true);
+                    store.addEvent("操作", "自动让位 1004 ✓ " + el + "ms " + CarStateStore.compact(detail, 140));
+                    launchDashboard(false);
+                } else {
+                    handoffStatus.setTextColor(UiKit.RED);
+                    handoffStatus.setText("自动让位失败（1004=1）：" + detail + "；可切回 1005 模式重试");
+                    store.addEvent("操作", "自动让位 1004 ✕：" + CarStateStore.compact(detail, 150));
+                }
+            }});
+        }});
+    }
+
+    /**
+     * [0.8.0-rc.9/rc.21] 稳定 fallback：先确保 1004=0，再发送 1005=1 清空，成功后立即启动 overlay。
+     */
+    private void castDashboard1005() {
+        handoffDone = false; handoffMethod = "";
+        handoffStatus.setTextColor(UiKit.AMBER);
+        handoffStatus.setText("正在自动准备（1005 模式）：1004=0 → 1005=1 清空仪表盘…");
+        final long t0 = System.currentTimeMillis();
+        store.addEvent("操作", "自动准备仪表盘（1005 模式）：1004=0 → 1005=1 → 投屏");
+        DashHandoff.sendAsync(this, "1004", "0", new DashHandoff.Callback() { @Override public void done(final boolean ok, final String detail) {
+            ui.post(new Runnable() { @Override public void run() {
+                if (!alive) return;
+                if (!ok) {
+                    handoffStatus.setTextColor(UiKit.RED);
+                    handoffStatus.setText("自动准备失败（1004=0）：" + detail);
+                    store.addEvent("操作", "自动准备失败 1004=0：" + CarStateStore.compact(detail, 150));
+                    return;
+                }
+                handoffStatus.setText("已确保 1004=0；正在发送 1005=1 清空仪表盘…");
+                DashHandoff.sendAsync(MainActivity.this, "1005", "1", new DashHandoff.Callback() { @Override public void done(final boolean ok2, final String d2) {
+                    final long el = System.currentTimeMillis() - t0;
+                    ui.post(new Runnable() { @Override public void run() {
+                        if (!alive) return;
+                        if (ok2) {
+                            handoffDone = true; handoffMethod = "1005";
+                            handoffStatus.setTextColor(UiKit.GREEN);
+                            handoffStatus.setText("已自动清空仪表盘 1005（并确保 1004=0）· " + el + "ms · " + d2);
+                            setResult("仪表盘清空1005", d2, el, true);
+                            store.addEvent("操作", "自动清空仪表盘 1005 ✓ " + el + "ms " + CarStateStore.compact(d2, 140));
+                            launchDashboard(false);
+                        } else {
+                            handoffStatus.setTextColor(UiKit.RED);
+                            handoffStatus.setText("自动清空失败 1005：" + d2);
+                            store.addEvent("操作", "自动清空 1005 ✕：" + CarStateStore.compact(d2, 150));
+                        }
+                    }});
+                }});
+            }});
+        }});
+    }
+
+    /** 投屏一键准备：按当前 dashMode 走 1004（carpark 路线）或 1005（稳定 fallback）。 */
     private void castDashboard() {
+        final ThemeStore.ThemeInfo ti = ThemeStore.find(this, selectedThemeId);
+        if (ti == null || !ti.valid) {
+            Toast.makeText(this, "所选主题不可用：" + (ti == null ? "不存在" : ti.error), Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (handoffDone && dashMode.equals(handoffMethod)) { launchDashboard(false); return; }
+        if ("1004".equals(dashMode)) castDashboard1004(); else castDashboard1005();
+    }
+
+    private void castDashboardLegacyUnused() {
         final ThemeStore.ThemeInfo ti = ThemeStore.find(this, selectedThemeId);
         if (ti == null || !ti.valid) {
             Toast.makeText(this, "所选主题不可用：" + (ti == null ? "不存在" : ti.error), Toast.LENGTH_LONG).show();
@@ -1423,7 +1523,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             if (!handoffDone) {
-                Toast.makeText(this, "请先完成第一步：点击“仪表盘让位1004”或“仪表盘清空1005”并等待成功后再投屏", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "请先点击“投屏仪表盘”自动让位，或手动点 1004/1005 并等待成功后再投屏", Toast.LENGTH_LONG).show();
                 handoffStatus.setTextColor(UiKit.AMBER);
                 handoffStatus.setText("尚未成功让位/清空仪表盘 —— 请先点上方 1004 或 1005 并等待成功");
                 return;

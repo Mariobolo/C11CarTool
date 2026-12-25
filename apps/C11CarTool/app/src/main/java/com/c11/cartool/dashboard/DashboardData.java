@@ -142,7 +142,7 @@ public final class DashboardData {
         if (rightRaw || hazard) sTurnRightUntil = nowUi + 1600L;
         boolean left = nowUi < sTurnLeftUntil;
         boolean right = nowUi < sTurnRightUntil;
-        boolean blinkOn = ((nowUi / 550L) % 2L) == 0L;
+        boolean blinkOn = ((nowUi / 380L) % 2L) == 0L; // [0.8.0-rc.20] 闪烁加快：约 1.3Hz
         m.put("vehicle.leftTurnOn", left);
         m.put("vehicle.rightTurnOn", right);
         m.put("vehicle.hazardOn", hazard);
@@ -206,6 +206,12 @@ public final class DashboardData {
         if (isNum(odo)) m.put("vehicle.odoText", i0(num(odo, 0)));
         Object thr = tel.get("throttlePositionRaw");
         m.put("vehicle.throttleText", isNum(thr) ? (i0(num(thr, 0)) + "%") : "--");
+        m.put("vehicle.throttleFxPct", isNum(thr) ? num(thr, 0) : 0);
+        // [0.8.0-rc.17] 原生动效数据：外部充电 = chargerStatusRaw==1 且 DC/AC 输入==1（区别于 3102=5 内部回收）
+        Object chSt = tel.get("chargerStatusRaw"), chDc = tel.get("chargerDcInputRaw"), chAc = tel.get("chargerAcInputRaw");
+        boolean extCh = isNum(chSt) && num(chSt, -1) == 1 && ((isNum(chDc) && num(chDc, 0) == 1) || (isNum(chAc) && num(chAc, 0) == 1));
+        m.put("vehicle.extCharging", extCh);
+        m.put("vehicle.chargeSocPct", isNum(tel.get("batterySoeRaw")) ? num(tel.get("batterySoeRaw"), 0) : 0);
         Object ptc = tel.get("ptcOutletTempRaw");
         m.put("vehicle.ptcTempText", isNum(ptc) ? (i0(num(ptc, 0)) + "°C") : "--");
         Object bl = tel.get("brakeLampCtrlRaw");
