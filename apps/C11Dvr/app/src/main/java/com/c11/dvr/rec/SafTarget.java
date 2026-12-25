@@ -71,4 +71,65 @@ public final class SafTarget {
         delete(ctx, probe);
         return true;
     }
+
+    /** 目录条目（SAF）。 */
+    public static final class Item {
+        public String name; public Uri uri; public long size; public long lastModified;
+    }
+
+    /** 列出 SAF tree 直接子文档（仅查询，不创建）。 */
+    public static java.util.List<Item> listChildren(Context ctx, Uri treeUri) {
+        java.util.List<Item> out = new java.util.ArrayList<Item>();
+        if (ctx == null || treeUri == null) return out;
+        Cursor c = null;
+        try {
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri));
+            c = ctx.getContentResolver().query(children, new String[]{
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED}, null, null, null);
+            if (c != null) while (c.moveToNext()) {
+                Item it = new Item();
+                String id = c.getString(0);
+                it.name = c.getString(1);
+                it.size = c.isNull(2) ? 0 : c.getLong(2);
+                it.lastModified = c.isNull(3) ? 0 : c.getLong(3);
+                it.uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
+                if (it.name != null) out.add(it);
+            }
+        } catch (Throwable ignored) { }
+        finally { if (c != null) try { c.close(); } catch (Throwable ignored) { } }
+        return out;
+    }
+
+    /** 成品 .mp4（排除 .mp4.tmp/.mp4.broken），按名称倒序（新→旧）。 */
+    public static java.util.List<Item> listRecordings(Context ctx, Uri treeUri) {
+        java.util.List<Item> all = listChildren(ctx, treeUri), out = new java.util.ArrayList<Item>();
+        for (Item it : all) if (it.name != null && it.name.endsWith(".mp4")) out.add(it);
+        java.util.Collections.sort(out, new java.util.Comparator<Item>() {
+            @Override public int compare(Item a, Item b) { return (b.name == null ? "" : b.name).compareTo(a.name == null ? "" : a.name); }
+        });
+        return out;
+    }
+
+    public static Item findByName(Context ctx, Uri treeUri, String name) {
+        if (name == null) return null;
+        for (Item it : listChildren(ctx, treeUri)) if (name.equals(it.name)) return it;
+        return null;
+    }
+
+    /** 清理超过 grace 的 .tmp/.broken 孤儿；不碰正在写的临时文件与成品 .mp4。 */
+    public static int deleteOrphans(Context ctx, Uri treeUri, long graceMs) {
+        int n = 0; long now = System.currentTimeMillis();
+        for (Item it : listChildren(ctx, treeUri)) {
+            if (it.name == null) continue;
+            boolean orphan = it.name.endsWith(".mp4.tmp") || it.name.endsWith(".mp4.broken");
+            if (!orphan) continue;
+            if (it.lastModified > 0 && now - it.lastModified < graceMs) continue;
+            if (delete(ctx, it.uri)) n++;
+        }
+        return n;
+    }
+
 }

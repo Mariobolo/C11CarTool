@@ -17,6 +17,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.c11.dvr.base.DvrBase;
+import com.c11.dvr.rec.RecordingSettings;
+import com.c11.dvr.rec.RecordingStore;
+import com.c11.dvr.rec.SafTarget;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -62,6 +65,9 @@ public class PlaybackActivity extends Activity {
     private static final int YELLOW   = 0xFFD29922;
 
     /** 极简持有：只存目录路径 */
+    private boolean safMode = false;
+    private Uri safTree = null;
+
     private static final class RecordingStoreLike {
         String dir = "/sdcard/C11Dvr";
     }
@@ -136,11 +142,33 @@ public class PlaybackActivity extends Activity {
 
     private void refresh() {
         usageText.setText("读取中…");
+        RecordingSettings rs = null;
+        try { rs = new RecordingStore(this).load(); } catch (Throwable ignored) { }
+        if (rs != null && rs.hasDir()) {
+            safMode = true; safTree = Uri.parse(rs.dirUri());
+            final String dirName = rs.dirName();
+            new Thread(() -> {
+                final java.util.List<SafTarget.Item> items = SafTarget.listRecordings(this, safTree);
+                main.post(() -> renderSaf(dirName, items));
+            }, "playback-refresh-saf").start();
+            return;
+        }
+        safMode = false; safTree = null;
         new Thread(() -> {
             final boolean baseOk = DvrBase.available();
             final String json = baseOk ? DvrBase.record() : null;
             main.post(() -> render(baseOk, json));
         }, "playback-refresh").start();
+    }
+
+    private void renderSaf(String dirName, java.util.List<SafTarget.Item> items) {
+        listBox.removeAllViews();
+        long used = 0; for (SafTarget.Item it : items) used += it.size;
+        usageText.setTextColor(TEXT_DIM);
+        usageText.setText("SAF 目录：" + dirName + "  ·  " + items.size() + " 个片段，共 " + mb(used) + "（SAF 不参与底座配额/重要标记）");
+        if (items.isEmpty()) { emptyText.setVisibility(View.VISIBLE); emptyText.setText("SAF 目录暂无录像片段"); return; }
+        emptyText.setVisibility(View.GONE);
+        for (SafTarget.Item it : items) listBox.addView(clipRow(it.name, it.size, it.lastModified, false));
     }
 
     private void render(boolean baseOk, String json) {
@@ -241,13 +269,23 @@ public class PlaybackActivity extends Activity {
         play.setOnClickListener(v -> playClip(name));
         acts.addView(play, rowLp());
 
-        Button mark = smallBtn(important ? "取消重要" : "标记重要",
-                important ? TEXT_DIM : YELLOW);
-        mark.setOnClickListener(v -> toggleMark(name, !important));
-        acts.addView(mark, rowLp());
+        if (!safMode) {
+            Button mark = smallBtn(important ? "取消重要" : "标记重要",
+                    important ? TEXT_DIM : YELLOW);
+            mark.setOnClickListener(v -> toggleMark(name, !important));
+            acts.addView(mark, rowLp());
+        }
 
         Button del = smallBtn("删除", RED);
-        del.setOnClickListener(v -> doDelete(name, important));
+        del.setOnClickListener(v -> {
+            if (safMode) {
+                new Thread(() -> {
+                    SafTarget.Item it = SafTarget.findByName(this, safTree, name);
+                    if (it != null) SafTarget.delete(this, it.uri);
+                    main.post(() -> refresh());
+                }, "playback-del-saf").start();
+            } else doDelete(name, important);
+        });
         acts.addView(del, rowLp());
 
         card.addView(acts);
@@ -257,6 +295,21 @@ public class PlaybackActivity extends Activity {
     // ── 操作 ──
 
     private void playClip(String name) {
+        if (safMode && safTree != null) {
+            new Thread(() -> {
+                SafTarget.Item it = SafTarget.findByName(this, safTree, name);
+                main.post(() -> {
+                    if (it == null) { usageText.setText("SAF 片段不存在: " + name); return; }
+                    try {
+                        Intent intent = new Intent(Intent.ACTION_VIEW);
+                        intent.setDataAndType(it.uri, "video/mp4");
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(intent);
+                    } catch (Throwable t) { usageText.setText("无法播放: " + t); }
+                });
+            }, "playback-play-saf").start();
+            return;
+        }
         new Thread(() -> {
             // 底座给的是片段名，完整路径 = dir + "/" + name
             String json = DvrBase.record();

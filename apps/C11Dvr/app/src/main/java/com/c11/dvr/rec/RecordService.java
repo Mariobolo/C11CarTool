@@ -66,6 +66,7 @@ public final class RecordService extends Service {
     private HandlerThread sentryThread;
     private Handler sentryHandler;
     private volatile boolean sentryDriven = false;
+    private volatile Uri activeSafUri = null;
     private static final long SENTRY_POLL_MS = 1000L;
     private final Runnable sentryPoll = new Runnable() {
         @Override public void run() {
@@ -307,6 +308,8 @@ public final class RecordService extends Service {
             }
             @Override public void onSegmentDone(String name, long bytes) {
                 Log.i(TAG, "segment done: " + name + " bytes=" + bytes);
+                Uri su = activeSafUri;
+                if (su != null) { try { SafTarget.deleteOrphans(RecordService.this, su, SafeMp4Writer.ORPHAN_GRACE_MS); } catch (Throwable ignored) { } }
             }
             @Override public void onError(String msg) {
                 Log.e(TAG, "error: " + msg);
@@ -394,7 +397,11 @@ public final class RecordService extends Service {
             }});
             return;
         }
-        if (safUri != null) { sLastStorageError = ""; sRecordDir = safUri.toString(); recDir = null; Log.i(TAG, "SAF 存储模式: " + safUri); }
+        if (safUri != null) {
+            sLastStorageError = ""; sRecordDir = safUri.toString(); recDir = null; activeSafUri = safUri;
+            Log.i(TAG, "SAF 存储模式: " + safUri);
+            try { int n = SafTarget.deleteOrphans(this, safUri, SafeMp4Writer.ORPHAN_GRACE_MS); Log.i(TAG, "SAF 孤儿清理: " + n); } catch (Throwable t) { Log.w(TAG, "SAF 孤儿清理异常: " + t); }
+        }
         // [2026-12-17 存储安全修复] 只允许外置可移除卷（U盘/SD）；绝不使用内部共享存储
         // /storage/emulated/0（它在 /data 上，和 system_server/所有 App 共用同一分区）。
         if (safUri == null) {
