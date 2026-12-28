@@ -31,7 +31,7 @@ public final class ThemeModel {
 
     public static final int MAX_FILE_BYTES = 3 * 1024 * 1024;
     public static final int MAX_ASSETS = 8;
-    public static final int MAX_ASSET_BYTES = 1024 * 1024;
+    public static final int MAX_ASSET_BYTES = ThemeAssetPolicy.MAX_ASSET_BYTES;
     public static final int MAX_SINGLE_SCENE_LAYERS = 500;
     public static final int MAX_DUAL_TOTAL_LAYERS = 1000;
     public static final int MAX_GROUP_DEPTH = 4;
@@ -243,7 +243,6 @@ public final class ThemeModel {
     private static final Pattern RESERVED_ID_RE = Pattern.compile("^builtin_style_[1-4]$");
     private static final Pattern VERSION_RE = Pattern.compile("^(\\d+)\\.(\\d+)$");
     private static final Pattern PARAM_KEY_RE = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,63}$");
-    private static final Pattern DATA_URI_RE = Pattern.compile("^data:image/(webp|png|jpeg|jpg);base64,(.+)$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     /** 引擎认识的图层类型（v1.16）。 */
     public static final Set<String> SUPPORTED_TYPES = new HashSet<String>(java.util.Arrays.asList(
@@ -399,14 +398,11 @@ public final class ThemeModel {
             if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("file://")) {
                 throw new Exception("assets." + key + " 禁止使用外链 URL，请内嵌 Base64 Data URI");
             }
-            Matcher mat = DATA_URI_RE.matcher(uri);
-            if (!mat.matches()) {
-                throw new Exception("assets." + key + " 仅支持 data:image/(webp|png|jpeg);base64,...");
-            }
-            String b64 = mat.group(2).replaceAll("\\s+", "");
-            long approxBytes = (long) Math.floor(b64.length() * 0.75);
-            if (approxBytes > MAX_ASSET_BYTES) {
-                throw new Exception("assets." + key + " 超过单张 1 MB 上限（约 " + (approxBytes / 1024) + " KB）");
+            try {
+                // 统一严格策略：校验 MIME/Base64 字符与填充、编码长度上限，并核对解码后 ≤1MB。
+                ThemeAssetPolicy.decodeDataUri(uri);
+            } catch (IllegalArgumentException e) {
+                throw new Exception("assets." + key + " " + e.getMessage());
             }
         }
     }
@@ -445,13 +441,9 @@ public final class ThemeModel {
 
     private static void checkLayers(ThemeModel m, JSONArray arr, int depth, String inheritedScenario,
                                     boolean isDual, Stats stats, String path) throws Exception {
-        if (depth > MAX_GROUP_DEPTH + 2) {
-            // 超过 4 层规范上限后仍可渲染，但给出 warning 并限制继续递归的深度，避免恶意/错误嵌套
-            m.warnings.add(path + " group 嵌套超过 " + MAX_GROUP_DEPTH + " 层上限，已按普通层级继续渲染");
-        }
-        if (depth > 16) {
-            m.warnings.add(path + " 嵌套过深，已忽略更深层级");
-            return;
+        if (depth > MAX_GROUP_DEPTH) {
+            // 防御性上限：正常入口在创建更深 group 时已拒绝；不允许任何超过规范的递归继续。
+            throw new Exception(path + " 嵌套超过 " + MAX_GROUP_DEPTH + " 层上限，已拒绝加载");
         }
         int maxTotal = isDual ? MAX_DUAL_TOTAL_LAYERS : MAX_SINGLE_SCENE_LAYERS;
         for (int i = 0; i < arr.length(); i++) {
@@ -493,7 +485,8 @@ public final class ThemeModel {
             }
             if ("group".equals(rawType)) {
                 if (depth + 1 > MAX_GROUP_DEPTH) {
-                    m.warnings.add(lp + "（id=" + safeString(l.opt("id"), "?") + "）group 嵌套超过 " + MAX_GROUP_DEPTH + " 层上限，已按普通层级继续渲染");
+                    throw new Exception(lp + "（id=" + safeString(l.opt("id"), "?") + "）group 嵌套超过 "
+                            + MAX_GROUP_DEPTH + " 层上限，已拒绝加载");
                 }
                 Object sub = l.opt("layers");
                 if (sub instanceof JSONArray) {

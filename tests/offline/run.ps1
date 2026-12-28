@@ -160,10 +160,13 @@ if (Test-Path -LiteralPath $carToolOut) { Remove-Item -LiteralPath $carToolOut -
 New-Item -ItemType Directory -Force -Path $carToolOut | Out-Null
 $carToolDeps = @(
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\Expr.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ThemeIdPolicy.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ThemeAssetPolicy.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\api\ApiWritePolicy.java')
 )
 $carToolTests = [ordered]@{
     'ExprHardeningSelfTest' = 'com.c11.cartool.dashboard.ExprHardeningSelfTest'
+    'ThemeHardeningSelfTest' = 'com.c11.cartool.dashboard.ThemeHardeningSelfTest'
     'ApiWritePolicySelfTest' = 'com.c11.cartool.api.ApiWritePolicySelfTest'
 }
 $carToolTools = Join-Path $root 'apps\C11CarTool\tools'

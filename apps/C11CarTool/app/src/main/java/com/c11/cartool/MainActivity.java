@@ -1741,14 +1741,38 @@ public final class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req != REQ_IMPORT_THEME) return;
         if (res != RESULT_OK || data == null || data.getData() == null) { Toast.makeText(this, "已取消导入", Toast.LENGTH_SHORT).show(); return; }
-        final Uri uri = data.getData();
+        importThemeFromUri(data.getData(), false);
+    }
+
+    /** 导入主题：同名默认不覆盖；校验完成后弹确认框，只有“确认覆盖”才以 overwrite=true 重新保存。 */
+    private void importThemeFromUri(final Uri uri, final boolean overwrite) {
         Toast.makeText(this, "正在校验并导入主题…", Toast.LENGTH_SHORT).show();
         bg.execute(new Runnable() { @Override public void run() {
-            ThemeStore.ThemeInfo ti = null; String err = null;
-            try { ti = ThemeStore.importUri(MainActivity.this, uri); } catch (Throwable t) { err = String.valueOf(t.getMessage() == null ? t.toString() : t.getMessage()); }
-            final ThemeStore.ThemeInfo ft = ti; final String fe = err;
+            ThemeStore.ThemeInfo ti = null; String err = null; ThemeStore.OverwriteRequiredException conflict = null;
+            try { ti = ThemeStore.importUri(MainActivity.this, uri, overwrite); }
+            catch (ThemeStore.OverwriteRequiredException e) { conflict = e; }
+            catch (Throwable t) { err = String.valueOf(t.getMessage() == null ? t.toString() : t.getMessage()); }
+            final ThemeStore.ThemeInfo ft = ti; final String fe = err; final ThemeStore.OverwriteRequiredException fc = conflict;
             ui.post(new Runnable() { @Override public void run() {
                 if (!alive) return;
+                if (fc != null) {
+                    store.addEvent("操作", "导入主题等待确认：已存在同名主题 " + fc.id);
+                    String existingName = fc.existingName == null ? fc.id : fc.existingName;
+                    existingName = existingName.replaceAll("[\\p{Cntrl}]", " ");
+                    if (existingName.length() > 80) existingName = existingName.substring(0, 80) + "…";
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("主题已存在，是否覆盖？")
+                            .setMessage("本机已保存同名主题：\n\n名称：" + existingName + "\n标识：" + fc.id
+                                    + "\n\n覆盖会替换本机已保存的这份主题文件；车友原始文件不会被修改。只有点击“确认覆盖”才会写入。")
+                            .setPositiveButton("确认覆盖", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
+                                importThemeFromUri(uri, true);
+                            }})
+                            .setNegativeButton("取消", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
+                                store.addEvent("操作", "已取消覆盖同名主题 " + fc.id);
+                                Toast.makeText(MainActivity.this, "已取消，未修改已保存主题", Toast.LENGTH_SHORT).show();
+                            }}).show();
+                    return;
+                }
                 if (ft != null) {
                     selectedThemeId = ft.id; ThemeStore.setLastSelected(MainActivity.this, ft.id);
                     Toast.makeText(MainActivity.this, "主题已导入并选中：" + ft.displayName(), Toast.LENGTH_LONG).show();

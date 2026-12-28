@@ -22,7 +22,6 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
-import android.util.Base64;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -181,7 +180,7 @@ public final class ThemeRenderer {
                 paramValues.put(key, def);
             }
         }
-        this.roots = buildNodes(model.layers);
+        this.roots = buildNodes(model.layers, 0);
     }
 
     /** 是否仍在动画中（上一帧仍有弹簧/闪烁/旋转/流光/过渡/cycle 轮显在推进）。 */
@@ -250,8 +249,10 @@ public final class ThemeRenderer {
 
     // ------------------------------------------------------------------ 节点编译
 
-    private Node[] buildNodes(JSONArray arr) {
+    private Node[] buildNodes(JSONArray arr, int depth) {
         if (arr == null) return NO_NODES;
+        // 解析阶段已拒绝超限 group；渲染器再次防御，避免任何手工构造模型触发深层递归。
+        if (depth > ThemeModel.MAX_GROUP_DEPTH) return NO_NODES;
         ArrayList<Node> list = new ArrayList<Node>(arr.length());
         for (int i = 0; i < arr.length(); i++) {
             JSONObject l = arr.optJSONObject(i);
@@ -274,7 +275,7 @@ public final class ThemeRenderer {
             }
             if ("group".equals(type)) {
                 JSONArray sub = l.optJSONArray("layers");
-                n.children = sub != null ? buildNodes(sub) : NO_NODES;
+                n.children = sub != null ? buildNodes(sub, depth + 1) : NO_NODES;
             }
             if ("svg_path".equals(type) || "path_gauge".equals(type)) {
                 String d = rawStr(l, "path", "");
@@ -1498,12 +1499,22 @@ public final class ThemeRenderer {
         try {
             Object o = model.assets != null ? model.assets.opt(key) : null;
             if (o instanceof String) {
-                String uri = ((String) o).trim();
-                int idx = uri.indexOf("base64,");
-                if (idx > 0) {
-                    String b64 = uri.substring(idx + 7);
-                    byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
-                    bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                // 严格 Base64 解码（编码前上限 + 解码后字节上限），随后仅读边界，不分配像素内存。
+                byte[] bytes = ThemeAssetPolicy.decodeDataUri((String) o);
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                int sample = ThemeAssetPolicy.sampleSizeForDimensions(bounds.outWidth, bounds.outHeight);
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = sample;
+                opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+                if (bmp != null) {
+                    long pixels = (long) bmp.getWidth() * (long) bmp.getHeight();
+                    if (pixels <= 0L || pixels > ThemeAssetPolicy.MAX_DECODED_PIXELS) {
+                        try { bmp.recycle(); } catch (Throwable ignored) { }
+                        bmp = null;
+                    }
                 }
             }
         } catch (Throwable t) {
