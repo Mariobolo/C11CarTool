@@ -31,6 +31,8 @@ public final class BaseClient {
 
     /** 底座地址 */
     public static final String BASE = "http://127.0.0.1:8092";
+    /** 生效的底座地址；默认固定回环8092，仅包内测试可重定向到本机临时HTTP桩。 */
+    private static volatile String sBase = BASE;
     /** 当前每日 token 缓存（从开放引导接口 /api/info 获取；敏感接口必须携带） */
     private static volatile String sToken;
     private static volatile long sTokenAt;
@@ -39,6 +41,11 @@ public final class BaseClient {
 
     public static void setClientId(String id) {
         if (id != null && !id.trim().isEmpty()) sClientId = id.trim();
+    }
+
+    /** 仅包内测试使用的地址注入；不改变生产默认回环地址，也不对外暴露为公共 API。 */
+    static void setBaseUrlForTest(String base) {
+        if (base != null && !base.trim().isEmpty()) sBase = base.trim();
     }
 
     /** 当前每日 token（供 ActiveLinkClient 等需要显式 token 的组件使用）。 */
@@ -498,7 +505,7 @@ public final class BaseClient {
         HttpResult res = new HttpResult();
         HttpURLConnection c = null;
         try {
-            URL u = new URL(BASE + path);
+            URL u = new URL(sBase + path);
             c = (HttpURLConnection) u.openConnection();
             c.setRequestMethod("GET");
             c.setConnectTimeout((int) Math.min(3000, timeoutMs));
