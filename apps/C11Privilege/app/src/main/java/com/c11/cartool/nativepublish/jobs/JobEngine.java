@@ -11,6 +11,8 @@ import com.c11.cartool.nativepublish.execution.HelperExecutionPlan;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Collections;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -36,6 +38,7 @@ public final class JobEngine {
     private final JobIdentityGenerator identities;
     private final int maxJobs;
     private final long ttlMs;
+    private final JobLifecycleListener listener;
     private String activeJobId;
     private boolean shutdown;
 
@@ -46,6 +49,15 @@ public final class JobEngine {
 
     public JobEngine(HelperExecutionBackend backend, ExecutorService executor, JobClock clock,
                      JobIdentityGenerator identities, int maxJobs, long ttlMs) {
+        this(backend, executor, clock, identities, maxJobs, ttlMs, null);
+    }
+
+    /**
+     * 可选生命周期监听器（运行时审计接线）：为 null 时无操作；任何回调异常被隔离，不影响作业状态/结果。
+     */
+    public JobEngine(HelperExecutionBackend backend, ExecutorService executor, JobClock clock,
+                     JobIdentityGenerator identities, int maxJobs, long ttlMs,
+                     JobLifecycleListener listener) {
         if (backend == null) throw new IllegalArgumentException("backend 不能为空");
         if (executor == null) throw new IllegalArgumentException("executor 不能为空");
         if (clock == null) throw new IllegalArgumentException("clock 不能为空");
@@ -58,11 +70,21 @@ public final class JobEngine {
         this.identities = identities;
         this.maxJobs = maxJobs;
         this.ttlMs = ttlMs;
+        this.listener = listener;
     }
 
     /** 提交一个不可变执行计划；成功登记后异步执行，绝不在调用线程调用后端。 */
     public JobAccepted submit(final HelperExecutionPlan plan) throws JobException {
         if (plan == null) throw new IllegalArgumentException("plan 不能为空");
+        try {
+            return submitInternal(plan);
+        } catch (JobException e) {
+            emitRejected("JOB_REJECTED_" + e.kind.name());
+            throw e;
+        }
+    }
+
+    private JobAccepted submitInternal(final HelperExecutionPlan plan) throws JobException {
         final Job job;
         final long now;
         synchronized (lock) {
@@ -96,6 +118,7 @@ public final class JobEngine {
             }
             throw new JobException(JobException.Kind.INTERNAL, "执行器拒绝调度作业；未启动 helper，已回滚占位");
         }
+        emitAccepted(job.jobId);
         return new JobAccepted(job.jobId, job.jobKey, plan.hardTimeoutMs(), now);
     }
 
@@ -114,6 +137,9 @@ public final class JobEngine {
      * 由后端返回的真实结果收尾；终态幂等返回当前快照。凭证规则同 get。
      */
     public JobSnapshot cancel(String jobId, String jobKey) throws JobException {
+        JobSnapshot snapshot;
+        OperationResult finished = null;
+        String finishedJobId = null;
         synchronized (lock) {
             long now = nowOrThrow("读取时钟失败，无法取消作业");
             purgeExpiredLocked(now);
@@ -125,16 +151,21 @@ public final class JobEngine {
                 job.finishedAtMs = safeNow();
                 if (job.jobId.equals(activeJobId)) activeJobId = null;
                 job.workerThread = null;
+                finishedJobId = job.jobId;
+                finished = job.result;
             } else if (job.state == OperationState.RUNNING) {
                 job.cancelRequested = true;
                 if (job.workerThread != null) job.workerThread.interrupt();
             }
-            return job.snapshot();
+            snapshot = job.snapshot();
         }
+        if (finished != null) emitFinished(finishedJobId, finished);
+        return snapshot;
     }
 
     /** 幂等关闭：拒绝新提交，全部 PENDING 取消；运行中交协作中断并最终由后端结果收尾。 */
     public void shutdown() {
+        List<Job> completedNow = new ArrayList<Job>();
         synchronized (lock) {
             if (shutdown) return;
             shutdown = true;
@@ -144,9 +175,11 @@ public final class JobEngine {
                     job.state = job.result.state;
                     job.finishedAtMs = safeNow();
                     if (job.jobId.equals(activeJobId)) activeJobId = null;
+                    completedNow.add(job);
                 }
             }
         }
+        for (Job job : completedNow) emitFinished(job.jobId, job.result);
         try { executor.shutdownNow(); } catch (Throwable ignored) { }
     }
 
@@ -177,6 +210,7 @@ public final class JobEngine {
             result = backendFailure(startedAt, "BACKEND_EXCEPTION", "backend 执行异常，结果不确定；请检查残留: " + t.getClass().getSimpleName());
         } finally {
             long finishedAt = safeNow();
+            OperationResult finished = null;
             synchronized (lock) {
                 if (job.state == OperationState.RUNNING && job.jobId.equals(activeJobId)) {
                     job.result = result != null ? result
@@ -185,9 +219,35 @@ public final class JobEngine {
                     job.finishedAtMs = finishedAt;
                     job.workerThread = null;
                     activeJobId = null;
+                    finished = job.result;
                 }
             }
+            if (finished != null) emitFinished(job.jobId, finished);
         }
+    }
+
+    private String providerId() {
+        try {
+            com.c11.cartool.nativepublish.ProviderCapabilities caps = backend.capabilities();
+            return caps == null ? null : caps.providerId;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private void emitAccepted(String jobId) {
+        if (listener == null) return;
+        try { listener.onAccepted(jobId, providerId()); } catch (Throwable ignored) { }
+    }
+
+    private void emitRejected(String code) {
+        if (listener == null) return;
+        try { listener.onRejected(providerId(), code); } catch (Throwable ignored) { }
+    }
+
+    private void emitFinished(String jobId, OperationResult result) {
+        if (listener == null || result == null) return;
+        try { listener.onFinished(jobId, providerId(), result); } catch (Throwable ignored) { }
     }
 
     private OperationResult backendFailure(long startedAt, String code, String message) {

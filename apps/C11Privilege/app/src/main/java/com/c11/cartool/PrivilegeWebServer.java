@@ -102,7 +102,7 @@ public final class PrivilegeWebServer {
         try {
             // 组合根负责创建专用执行器 + c11d 显式后端 + 用例/API；失败时其内部已清理执行器。
             this.native2Module = com.c11.cartool.nativepublish.composition.Native2Module.create(
-                    new com.c11.cartool.someip.GetpropRouteState());
+                    new com.c11.cartool.someip.GetpropRouteState(), appCtx.getFilesDir());
             this.native2Api = this.native2Module.api();
         } catch (Throwable t) {
             // 构造中途失败时模块自行回收；这里只关闭已绑定的回环端口。
@@ -1954,13 +1954,45 @@ public final class PrivilegeWebServer {
                 long runStartMs = System.currentTimeMillis();
                 Sh.Result sr = Sh.run(cmd, 120000);
                 /* ★ pubinit 自己写 /sdcard/.c/pubinit.log（不是 stdout）；库内日志只进 logcat（同命令末尾抓取） */
-                String log = Sh.readTextFile(com.c11.cartool.someip.PubinitGuard.HELPER_LOG);
+                /*
+                 * [0.10.1 实车根因] Sh.readTextFile 只读前 64KiB：本次 console 实际 103260B，
+                 * 注册成功行位于第 101121 字节，旧前缀只到 helper 启动前，导致真实成功被误判 unverified。
+                 * 改为完整有界读取；截断显式标记并拒绝当作完整证据；同时读取本次 helper PID，
+                 * 供解析器排除同机 com.lp.carvoice（也打印 SomeipPub unregistered）的日志污染。
+                 */
+                final int maxHelperLogBytes = 512 * 1024;
+                final int maxConsoleLogBytes = 2 * 1024 * 1024;
+                com.c11.cartool.someip.LogFileReader.Result helperRead = null;
+                try {
+                    helperRead = com.c11.cartool.someip.LogFileReader.readUtf8(logFile, maxHelperLogBytes);
+                } catch (Throwable ignored) { }
+                String log = helperRead == null ? null : helperRead.text;
                 if ((log == null || log.isEmpty()) && !logFile.exists()) log = null;
-                String consoleLog = Sh.readTextFile(com.c11.cartool.someip.PubinitGuard.CONSOLE_LOG);
+                com.c11.cartool.someip.LogFileReader.Result consoleRead = null;
+                try {
+                    if (consoleFile.exists()) {
+                        consoleRead = com.c11.cartool.someip.LogFileReader.readUtf8(consoleFile, maxConsoleLogBytes);
+                    }
+                } catch (Throwable ignored) { }
+                String consoleLog = consoleRead == null ? null : consoleRead.text;
+                long helperPid = 0L;
+                try {
+                    java.io.File pidFile = new java.io.File(com.c11.cartool.someip.PubinitGuard.HELPER_PID_FILE);
+                    if (pidFile.exists()) {
+                        com.c11.cartool.someip.LogFileReader.Result pidRead =
+                                com.c11.cartool.someip.LogFileReader.readUtf8(pidFile, 64);
+                        if (!pidRead.truncated) {
+                            long parsed = Long.parseLong(pidRead.text.trim());
+                            if (parsed > 0L) helperPid = parsed;
+                        }
+                    }
+                } catch (Throwable ignored) { helperPid = 0L; }
                 com.c11.cartool.someip.PubinitResultParser.Input pin =
                         new com.c11.cartool.someip.PubinitResultParser.Input();
                 pin.helperLog = log;
                 pin.consoleLog = consoleLog;
+                pin.consoleLogTruncated = consoleRead != null && consoleRead.truncated;
+                pin.helperPid = helperPid;
                 pin.runStartMs = runStartMs;
                 pin.helperLogMtimeMs = log != null ? logFile.lastModified() : 0L;
                 pin.helperLogLength = log != null ? logFile.length() : 0L;
@@ -2002,6 +2034,8 @@ public final class PrivilegeWebServer {
                     sb.append(",\"errorCode\":null");
                 }
                 sb.append(",\"channel\":\"").append(esc(sr.channel == null ? "" : sr.channel)).append("\"");
+                sb.append(",\"helperPid\":").append(helperPid);
+                sb.append(",\"consoleTruncated\":").append(consoleRead != null && consoleRead.truncated);
                 sb.append(",\"exit\":").append(sr.exit);
                 sb.append(",\"timeout\":").append(sr.timeout);
                 sb.append(",\"incomplete\":").append(sr.incomplete);

@@ -58,7 +58,7 @@ $testRoot = Join-Path $root 'apps\C11Privilege\app\src\test\java\com\c11\cartool
 $native2Sources = @()
 $native2Sources += Get-ChildItem -LiteralPath (Join-Path $cartool 'nativepublish') -Recurse -Filter '*.java' |
     Where-Object { $_.Name -ne 'Native2Module.java' } | ForEach-Object { $_.FullName }
-foreach ($name in @('EnhancedHelperGuard','C11dHelperStarter','Native2JobManager','Native2Params','Native2Api','Native2Json','PrivilegedCommandTransport','GetpropRouteState','SomeIpRoute')) {
+foreach ($name in @('EnhancedHelperGuard','C11dHelperStarter','Native2JobManager','Native2Params','Native2Api','Native2Json','PrivilegedCommandTransport','GetpropRouteState','SomeIpRoute','PubinitGuard','PubinitResultParser','LogFileReader')) {
     $native2Sources += Join-Path $cartool "someip\$name.java"
 }
 $native2Sources += Join-Path $cartool 'link\MiniJson.java'
@@ -68,6 +68,7 @@ $native2Tests = [ordered]@{
     'LegacyNativeResultMapperSelfTest' = @('com.c11.cartool.nativepublish.compat.LegacyNativeResultMapperSelfTest', 'nativepublish\compat\LegacyNativeResultMapperSelfTest.java')
     'Native2PolicyGateSelfTest' = @('com.c11.cartool.nativepublish.compat.Native2PolicyGateSelfTest', 'nativepublish\compat\Native2PolicyGateSelfTest.java')
     'EvidenceAuditSelfTest' = @('com.c11.cartool.nativepublish.evidence.EvidenceAuditSelfTest', 'nativepublish\evidence\EvidenceAuditSelfTest.java')
+    'RuntimeGovernanceSelfTest' = @('com.c11.cartool.nativepublish.runtime.RuntimeGovernanceSelfTest', 'nativepublish\runtime\RuntimeGovernanceSelfTest.java')
     'C11dHelperBackendSelfTest' = @('com.c11.cartool.nativepublish.execution.c11d.C11dHelperBackendSelfTest', 'nativepublish\execution\c11d\C11dHelperBackendSelfTest.java')
     'JobEngineSelfTest' = @('com.c11.cartool.nativepublish.jobs.JobEngineSelfTest', 'nativepublish\jobs\JobEngineSelfTest.java')
     'ProfilePolicySelfTest' = @('com.c11.cartool.nativepublish.profile.ProfilePolicySelfTest', 'nativepublish\profile\ProfilePolicySelfTest.java')
@@ -75,6 +76,7 @@ $native2Tests = [ordered]@{
     'Native2SelfTest' = @('com.c11.cartool.someip.Native2SelfTest', 'someip\Native2SelfTest.java')
     'Native2HardeningSelfTest' = @('com.c11.cartool.someip.Native2HardeningSelfTest', 'someip\Native2HardeningSelfTest.java')
     'EnhancedHelperGuardSelfTest' = @('EnhancedHelperGuardSelfTest', 'someip\EnhancedHelperGuardSelfTest.java')
+    'PubinitGuardSelfTest' = @('PubinitGuardSelfTest', 'someip\PubinitGuardSelfTest.java')
 }
 foreach ($entry in $native2Tests.Values) { $native2Sources += Join-Path $testRoot $entry[1] }
 $native2Sources += Join-Path $testRoot 'someip\Native2PolicyTestSupport.java'

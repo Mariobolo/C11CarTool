@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  *   <li>helper 日志出现已知诊断错误（精确短语）→ 失败，并给出 errorCode。</li>
  *   <li>helper 本地流程不完整（缺任一阶段；或有 notify returned 但无 === done ===）→ 失败/未知。</li>
  *   <li>helper 流程完整 + 本次 logcat 窗口的可信 SOME/IP 库 tag 行（SomeipPub / C11CarSomeIp / vsomeip）
- *       出现注册成功标记（someip is registered / Someip registered!）且无已知失败标记
+ *       且属于本次记录的 helper PID，出现注册成功标记（someip is registered / Someip registered!）且无已知失败标记
  *       → success=true，registered=true，deliveryKnown=true。其它 tag 行的正文即使含相同短语也不计证据。</li>
  *   <li>helper 流程完整但 logcat 没有成功标记，或 console 证据不可用 → success=false，status=unverified，
  *       deliveryKnown=false，errorCode 说明原因。</li>
@@ -67,6 +67,10 @@ public final class PubinitResultParser {
         public String helperLog;
         /** 本次抓取的 logcat 文本（/sdcard/.c/pubinit.console.log）；缺失/不可用可传 null/空。 */
         public String consoleLog;
+        /** console 读取被有界读取器截断：只是前缀，必须按证据不可用处理。 */
+        public boolean consoleLogTruncated;
+        /** 本次 helper 的真实 PID（&gt;0 才可归因）；缺失/非法时不得把其它 SomeipPub 进程当日志主体。 */
+        public long helperPid;
         /** 本次运行开始的本机时间（ms）；<=0 表示未知（不过滤 logcat 时间窗，不建议）。 */
         public long runStartMs;
         /** pubinit.log 的 mtime（ms）；<=0 表示未知。 */
@@ -111,7 +115,7 @@ public final class PubinitResultParser {
 
     // logcat threadtime: "12-26 11:30:01.123  1234  5678 I SomeipPub: someip is registered"
     private static final Pattern LOGCAT_LINE = Pattern.compile(
-            "^(\\d{2}-\\d{2})\\s+(\\d{2}:\\d{2}:\\d{2}\\.\\d{3})\\s+\\d+\\s+\\d+\\s+[VDIWEF]\\s+(.*)$");
+            "^(\\d{2}-\\d{2})\\s+(\\d{2}:\\d{2}:\\d{2}\\.\\d{3})\\s+(\\d+)\\s+\\d+\\s+[VDIWEF]\\s+(.*)$");
     /** threadtime level 之后为 "Tag: message"（tag 可含空格）；无冒号时整段视为 tag、message 为空。 */
     private static final Pattern TAG_COLON = Pattern.compile("^([^:]*?)\\s*:\\s?(.*)$");
 
@@ -215,13 +219,31 @@ public final class PubinitResultParser {
         // ---- 2) 本次 logcat 窗口证据（库内日志只在这里） ----
         r.consoleCaptured = in.consoleLog != null && !in.consoleLog.trim().isEmpty();
         r.evidence = r.consoleCaptured ? "helper_log+logcat" : "helper_log";
+        if (in.consoleLogTruncated) {
+            r.registrationEvidence = "unknown";
+            fail(r, ST_UNVERIFIED, "PUBINIT_CONSOLE_TRUNCATED",
+                    "logcat 现场捕获超过读取上限被截断；前缀不能代表完整窗口，注册结果未知，不判成功");
+            r.warnings.add("console 日志被截断：不能依据截断前缀判定注册成功或失败，需扩大捕获上限后重试");
+            return r;
+        }
+        if (in.helperPid <= 0) {
+            r.registrationEvidence = "unknown";
+            fail(r, ST_UNVERIFIED, "PUBINIT_HELPER_PID_UNAVAILABLE",
+                    "未取得本次 helper PID；同机其它进程也可能使用 SomeipPub/vsomeip tag，无法把日志归因到本次 helper，不判成功");
+            r.warnings.add("缺少本次 helper PID：为避免把无关进程的注册成功/未注册日志误算给本次操作，本次结果按未知处理");
+            return r;
+        }
+        String expectedPid = String.valueOf(in.helperPid);
         boolean pos = false;
         String negFault = null;
         if (r.consoleCaptured) {
             List<String[]> entries = windowEntries(in.consoleLog, in.runStartMs);
             boolean negReg = false, negInit = false, negUnreg = false, negFailed = false;
             for (String[] entry : entries) {
-                // entry[0]=tag 原文, entry[1]=message 小写, entry[2]=整行小写
+                // entry[0]=tag 原文, entry[1]=message 小写, entry[2]=整行小写, entry[3]=pid
+                // 只采信本次 helper 进程的日志。同机 com.lp.carvoice 也以 SomeipPub tag
+                // 打印 "someip is unregistered"，不能把它当成本次 helper 掉线。
+                if (!expectedPid.equals(entry[3])) continue;
                 String tagLower = entry[0].trim().toLowerCase(Locale.ROOT);
                 if (!SOMEIP_LIB_TAGS.contains(tagLower)) continue;
                 String msg = entry[1];
@@ -359,7 +381,7 @@ public final class PubinitResultParser {
         return out;
     }
 
-    /** 解析 threadtime 窗口行：[tag 原文, message 小写, 整行小写]；非 threadtime / 窗外行忽略。 */
+    /** 解析 threadtime 窗口行：[tag 原文, message 小写, 整行小写, pid]；非 threadtime / 窗外行忽略。 */
     private static List<String[]> windowEntries(String consoleLog, long runStartMs) {
         List<String[]> out = new ArrayList<String[]>();
         if (consoleLog == null) return out;
@@ -376,7 +398,7 @@ public final class PubinitResultParser {
             if (!m.matches()) continue;
             String ts = m.group(1) + " " + m.group(2);
             if (lowerBound != null && ts.compareTo(lowerBound) < 0) continue;
-            String rest = m.group(3);
+            String rest = m.group(4);
             Matcher tm = TAG_COLON.matcher(rest);
             String tag;
             String msg;
@@ -387,7 +409,7 @@ public final class PubinitResultParser {
                 tag = rest.trim();
                 msg = "";
             }
-            out.add(new String[] { tag, msg.toLowerCase(Locale.ROOT), line.toLowerCase(Locale.ROOT) });
+            out.add(new String[] { tag, msg.toLowerCase(Locale.ROOT), line.toLowerCase(Locale.ROOT), m.group(3) });
         }
         return out;
     }

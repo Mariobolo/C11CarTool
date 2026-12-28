@@ -23,6 +23,8 @@ public final class PubinitGuard {
 
     public static final String HELPER_LOG = "/sdcard/.c/pubinit.log";
     public static final String CONSOLE_LOG = "/sdcard/.c/pubinit.console.log";
+    /** 本次 helper 的真实进程 PID（由 shell 的 $! 记录），用于把 logcat 证据限定到该进程。 */
+    public static final String HELPER_PID_FILE = "/sdcard/.c/pubinit.pid";
     public static final String DEFAULT_APP = "car_main_pub";
     public static final String DEFAULT_INSTANCE = "32786";
     public static final String DEFAULT_GROUP = "32768";
@@ -213,7 +215,8 @@ public final class PubinitGuard {
                 .append("ln -sf /system/lib64/libc++.so /dev/leaplibs/libc++_shared.so ; ")
                 .append("cp -f /sdcard/.c/pubinit /dev/pubinit ; ")
                 .append("chmod 755 /dev/pubinit ; ")
-                .append("rm -f ").append(HELPER_LOG).append(' ').append(CONSOLE_LOG).append(" ; ")
+                .append("rm -f ").append(HELPER_LOG).append(' ').append(CONSOLE_LOG).append(' ')
+                .append(HELPER_PID_FILE).append(" ; ")
                 .append("LD_LIBRARY_PATH=/dev/leaplibs:/system/lib64:/vendor/lib64 ")
                 .append("/dev/pubinit ")
                 .append(shQuote(p.app)).append(' ')
@@ -222,6 +225,11 @@ public final class PubinitGuard {
                 .append(p.group).append(' ')
                 .append(p.event).append(' ')
                 .append(shQuote(p.value))
+                // [0.10.1] 同机 com.lp.carvoice 也使用 SomeipPub tag 并持续打印 "someip is unregistered"。
+                // 仅按 tag 采信会把无关进程的日志当成本次 helper 结果。后台启动并用 $! 记录本次
+                // helper PID、wait 回收后再抓 logcat；解析器只采信该 PID 的正/负向证据。
+                .append(" & c11_pid=$! ; wait $c11_pid ; printf '%s\\n' \"$c11_pid\" > ")
+                .append(HELPER_PID_FILE).append(" ; chmod 644 ").append(HELPER_PID_FILE)
                 // [rc.16] pubinit.log 只含 helper 自身输出；库内 "someip is registered" /
                 // "State is not registered" 走 __android_log_write→logcat，必须另抓本次窗口。
                 .append(" ; /system/bin/logcat -d -t 600 -v threadtime > ").append(CONSOLE_LOG);

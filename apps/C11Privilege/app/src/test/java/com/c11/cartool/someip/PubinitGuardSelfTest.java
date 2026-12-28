@@ -2,7 +2,10 @@ import com.c11.cartool.someip.PubinitGuard;
 import com.c11.cartool.someip.PubinitResultParser;
 import com.c11.cartool.someip.PubinitResultParser.Input;
 import com.c11.cartool.someip.PubinitResultParser.Result;
+import com.c11.cartool.someip.LogFileReader;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -84,14 +87,20 @@ public final class PubinitGuardSelfTest {
         i.runStartMs = RUN;
         i.helperLogMtimeMs = FRESH;
         i.helperLogLength = helperLog == null ? 0 : helperLog.getBytes(StandardCharsets.UTF_8).length;
+        i.helperPid = 1234L; // 与 lc() 生成的 logcat 行 PID 对齐
         return i;
     }
 
     /** 生成 threadtime 风格的 logcat 行（基准日期 12-26，时间戳相对 RUN 的本地格式）。 */
     private static String lc(long offsetMs, String level, String tag, String msg) {
+        return lcPid(1234L, offsetMs, level, tag, msg);
+    }
+
+    /** 指定进程 PID 的 threadtime 行，用于验证同 tag 无关进程不污染 helper 证据。 */
+    private static String lcPid(long helperPid, long offsetMs, String level, String tag, String msg) {
         java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US);
         String ts = f.format(new java.util.Date(RUN + offsetMs));
-        return ts + "  1234  5678 " + level + " " + tag + ": " + msg + "\n";
+        return ts + "  " + helperPid + "  " + (helperPid + 1) + " " + level + " " + tag + ": " + msg + "\n";
     }
 
     private static String console(String... lines) {
@@ -342,6 +351,67 @@ public final class PubinitGuardSelfTest {
                 lc(250, "I", "OtherTag", "avc: denied"))));
         expectFail("A13i helper dlopen FAIL unaffected by foreign logcat", r, PubinitResultParser.ST_HELPER_LOAD_FAILED, "PUBINIT_HELPER_LOAD_FAILED");
 
+        // ===== A14. [0.10.1 实车] PID 归因 + 完整读取：同机 com.lp.carvoice 也打印 SomeipPub 负向日志 =====
+        String foreignNoise = console(
+                lcPid(2449L, -500, "W", "", "local_client_endpoint::connect: Couldn't connect to /mnt/vsomeip/vsomeip-0"),
+                lcPid(2449L, -50, "I", "SomeipPub", "someip is unregistered"),
+                lcPid(2449L, 280, "I", "SomeipPub", "someip is registered"),
+                lcPid(2449L, 290, "E", "SomeipPub", "State is not registered,this notify is failed !!!!"),
+                lc(300, "I", "SomeipPub", "someip is registered"),
+                lcPid(2449L, 450, "I", "SomeipPub", "someip is unregistered"));
+        r = PubinitResultParser.parse(in(OK_LOG, foreignNoise));
+        check("A14 unrelated PID positive/negative/unregistered noise ignored: success=true", r.success);
+        checkEq("A14 status", r.status, PubinitResultParser.ST_OK);
+        checkEq("A14 evidence positive", r.registrationEvidence, "positive");
+
+        String foreignPositiveOnly = console(
+                lcPid(2449L, 300, "I", "SomeipPub", "someip is registered"));
+        r = PubinitResultParser.parse(in(OK_LOG, foreignPositiveOnly));
+        expectFail("A14b positive from unrelated PID not trusted", r, PubinitResultParser.ST_UNVERIFIED, "PUBINIT_REGISTRATION_UNVERIFIED");
+        checkEq("A14b evidence none", r.registrationEvidence, "none");
+
+        String helperOwnNeg = console(
+                lc(300, "I", "SomeipPub", "someip is registered"),
+                lcPid(1234L, 450, "I", "SomeipPub", "someip is unregistered"));
+        r = PubinitResultParser.parse(in(OK_LOG, helperOwnNeg));
+        expectFail("A14c helper own positive then unregistered still fails", r, PubinitResultParser.ST_UNREGISTERED, "PUBINIT_UNREGISTERED");
+        checkEq("A14c evidence negative", r.registrationEvidence, "negative");
+
+        Input noPid = in(OK_LOG, okConsole);
+        noPid.helperPid = 0L;
+        r = PubinitResultParser.parse(noPid);
+        expectFail("A14d missing helper PID cannot claim success", r, PubinitResultParser.ST_UNVERIFIED, "PUBINIT_HELPER_PID_UNAVAILABLE");
+        checkEq("A14d evidence unknown", r.registrationEvidence, "unknown");
+
+        Input truncatedConsole = in(OK_LOG, okConsole);
+        truncatedConsole.consoleLogTruncated = true;
+        r = PubinitResultParser.parse(truncatedConsole);
+        expectFail("A14e truncated console rejected as unverified", r, PubinitResultParser.ST_UNVERIFIED, "PUBINIT_CONSOLE_TRUNCATED");
+        checkEq("A14e evidence unknown", r.registrationEvidence, "unknown");
+
+        // A15. 有界读取器必须读满 64KiB 以上内容，并在超上限时明确标记截断（纯 JVM 夹具）。
+        File fixture = File.createTempFile("c11-pubinit-logreader-", ".log");
+        try {
+            StringBuilder big = new StringBuilder();
+            for (int i = 0; i < 7000; i++) big.append("0123456789");
+            big.append("\nTAIL_POSITIVE_MARKER\n");
+            byte[] payload = big.toString().getBytes(StandardCharsets.UTF_8);
+            try (FileOutputStream fos = new FileOutputStream(fixture)) { fos.write(payload); }
+            LogFileReader.Result full = LogFileReader.readUtf8(fixture, 2 * 1024 * 1024);
+            check("A15 full read bytes exact", full.bytesRead == payload.length && full.bytesRead > 65536);
+            check("A15 full read not truncated", !full.truncated);
+            check("A15 full read includes tail marker beyond old 64KiB cap", full.text.contains("TAIL_POSITIVE_MARKER"));
+            LogFileReader.Result capped = LogFileReader.readUtf8(fixture, 65536);
+            check("A15 capped read explicitly truncated", capped.truncated && capped.bytesRead == 65536);
+            check("A15 capped prefix omits tail marker", !capped.text.contains("TAIL_POSITIVE_MARKER"));
+            Input oldCap = in(OK_LOG, capped.text);
+            oldCap.consoleLogTruncated = capped.truncated;
+            r = PubinitResultParser.parse(oldCap);
+            expectFail("A15 truncated prefix cannot masquerade as complete evidence", r, PubinitResultParser.ST_UNVERIFIED, "PUBINIT_CONSOLE_TRUNCATED");
+        } finally {
+            fixture.delete();
+        }
+
         // ===== B. 输入校验 =====
         // B1. 合法默认值与显式值
         PubinitGuard.Params p = PubinitGuard.validateNative(null, "36935", null, null, "1004", null, null);
@@ -450,26 +520,37 @@ public final class PubinitGuardSelfTest {
 
         PubinitGuard.Params evilP = okParams(evil, "com.leapmotor.meditation");
         String cmd = PubinitGuard.buildCommand(evilP);
-        check("B6 cmd has no unquoted value", !cmd.contains(" " + evil + " ") && cmd.contains(" " + quotedEvil + " ;"));
-        check("B6 cmd value preserved verbatim inside quotes", cmd.contains(" " + quotedEvil + " ; /system/bin/logcat"));
+        check("B6 cmd has no unquoted value", !cmd.contains(" " + evil + " ") && cmd.contains(" " + quotedEvil + " & c11_pid=$!"));
+        check("B6 cmd value preserved verbatim inside quotes", cmd.contains(" " + quotedEvil + " & c11_pid=$! ; wait $c11_pid"));
         check("B6 cmd uses single-quoted app", cmd.contains("/dev/pubinit 'car_main_pub' 32785 32786 32768 1004 "));
         check("B6 cmd prestop quoted", cmd.contains("am force-stop 'com.leapmotor.meditation' ; mkdir -p /dev/leaplibs ; "));
-        check("B6 cmd removes old logs", cmd.contains("rm -f /sdcard/.c/pubinit.log /sdcard/.c/pubinit.console.log ; "));
+        check("B6 cmd removes old logs and pid", cmd.contains("rm -f /sdcard/.c/pubinit.log /sdcard/.c/pubinit.console.log /sdcard/.c/pubinit.pid ; "));
         check("B6 cmd captures logcat window to console log", cmd.contains(" ; /system/bin/logcat -d -t 600 -v threadtime > /sdcard/.c/pubinit.console.log"));
         check("B6 cmd keeps LD_LIBRARY_PATH", cmd.contains("LD_LIBRARY_PATH=/dev/leaplibs:/system/lib64:/vendor/lib64 /dev/pubinit "));
-        // 固定 7 个 shell 分隔符 + payload 单引号内的 1 个字面分号；后者不会被 shell 解释
-        check("B6 cmd semicolon count = 7 fixed separators + 1 literal inside quotes", count(cmd, ';') == 8);
+        check("B6 cmd records helper pid via $! and waits it", cmd.contains(" & c11_pid=$! ; wait $c11_pid ; printf '%s\\n' \"$c11_pid\" > /sdcard/.c/pubinit.pid ; chmod 644 /sdcard/.c/pubinit.pid ; /system/bin/logcat"));
+        // 固定 10 个 shell 分隔符 + payload 单引号内的 1 个字面分号；后者不会被 shell 解释
+        check("B6 cmd semicolon count = 10 fixed separators + 1 literal inside quotes", count(cmd, ';') == 11);
 
         PubinitGuard.Params normal = okParams("1", null);
         String cmd2 = PubinitGuard.buildCommand(normal);
-        check("B6 normal cmd has exactly 6 shell separators (5 prologue + before logcat)", count(cmd2, ';') == 6);
+        check("B6 normal cmd has exactly 9 shell separators", count(cmd2, ';') == 9);
         check("B6 normal cmd no prestop", cmd2.startsWith("mkdir -p /dev/leaplibs ; "));
         check("B6 normal cmd ends with logcat redirect", cmd2.endsWith("> /sdcard/.c/pubinit.console.log"));
         PubinitGuard.Params hexP = okParams("hex:01000000", null);
-        check("B6 hex cmd quoted verbatim", PubinitGuard.buildCommand(hexP).contains(" 1004 'hex:01000000' ; /system/bin/logcat"));
+        check("B6 hex cmd quoted verbatim", PubinitGuard.buildCommand(hexP).contains(" 1004 'hex:01000000' & c11_pid=$! ; wait"));
 
         System.out.println("==================================================");
-        System.out.println("SelfTest: passed=" + passed + " failed=" + failed);
+        String summary = "SelfTest: passed=" + passed + " failed=" + failed;
+        System.out.println(summary);
+        // 统一离线 runner 通过 argv[0] 指定报告路径；独立运行时不传参数只打印。
+        if (args != null && args.length > 0 && args[0] != null && !args[0].isEmpty()) {
+            File report = new File(args[0]);
+            File parent = report.getParentFile();
+            if (parent != null) parent.mkdirs();
+            try (FileOutputStream fos = new FileOutputStream(report)) {
+                fos.write((summary + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+        }
         if (failed > 0) System.exit(1);
     }
 
