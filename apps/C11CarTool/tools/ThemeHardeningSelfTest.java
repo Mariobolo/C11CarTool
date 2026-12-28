@@ -1,6 +1,8 @@
 package com.c11.cartool.dashboard;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Arrays;
 
 /** CarTool 主题安全策略纯 JVM 自测：ID/路径、Base64 资源上限、位图采样边界。 */
@@ -28,6 +30,13 @@ public final class ThemeHardeningSelfTest {
         char[] a = new char[n];
         Arrays.fill(a, c);
         return new String(a);
+    }
+
+    private static void deleteTree(File f) {
+        if (f == null || !f.exists()) return;
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) deleteTree(k);
+        f.delete();
     }
 
     public static void main(String[] args) {
@@ -98,6 +107,69 @@ public final class ThemeHardeningSelfTest {
                         || dw * dh > ThemeAssetPolicy.MAX_DECODED_PIXELS || (s & (s - 1)) != 0) { allWithin = false; break; }
             }
             check("all allowed dimension combinations fit sample/pixel/side caps", allWithin);
+
+            // ---------- 真实临时目录：同名不覆盖/确认覆盖/原子替换/失败清理 ----------
+            File dir = Files.createTempDirectory("c11-theme-import-core-").toFile();
+            try {
+                String json1 = "{\"meta\":{\"id\":\"alpha\",\"name\":\"第一版\"}}";
+                String json2 = "{\"meta\":{\"id\":\"alpha\",\"name\":\"覆盖版\"}}";
+                ThemeImportCore.SaveResult r1 = ThemeImportCore.saveAtomically(dir, "alpha", json1, false);
+                check("core first save succeeds", r1.saved && !r1.conflict && !r1.replacedExisting);
+                File alpha = new File(dir, "alpha.cpdash.json");
+                check("core first save target exact content", alpha.isFile() && json1.equals(new String(Files.readAllBytes(alpha.toPath()), StandardCharsets.UTF_8)));
+                check("core first save temp cleaned", !new File(dir, ".alpha.tmp").exists());
+
+                ThemeImportCore.SaveResult conflict = ThemeImportCore.saveAtomically(dir, "alpha", json2, false);
+                check("core same-name without overwrite returns conflict not saved", conflict.conflict && !conflict.saved);
+                check("core conflict leaves original bytes untouched", json1.equals(new String(Files.readAllBytes(alpha.toPath()), StandardCharsets.UTF_8)));
+                check("core conflict leaves no temp file", !new File(dir, ".alpha.tmp").exists());
+
+                ThemeImportCore.SaveResult overwritten = ThemeImportCore.saveAtomically(dir, "alpha", json2, true);
+                check("core explicit overwrite replaces existing", overwritten.saved && !overwritten.conflict && overwritten.replacedExisting);
+                check("core overwrite target has new content", json2.equals(new String(Files.readAllBytes(alpha.toPath()), StandardCharsets.UTF_8)));
+                check("core overwrite temp cleaned", !new File(dir, ".alpha.tmp").exists());
+
+                ThemeImportCore.SaveResult beta = ThemeImportCore.saveAtomically(dir, "beta", "{\"meta\":{\"id\":\"beta\"}}", true);
+                check("core overwrite=true on new id creates without claiming replacement", beta.saved && !beta.replacedExisting);
+
+                File staleTmp = new File(dir, ".gamma.tmp");
+                Files.write(staleTmp.toPath(), repeat('x', 99).getBytes(StandardCharsets.UTF_8));
+                ThemeImportCore.SaveResult gamma = ThemeImportCore.saveAtomically(dir, "gamma", "{\"meta\":{\"id\":\"gamma\"}}", false);
+                check("core save replaces stale temp and succeeds", gamma.saved && !staleTmp.exists() && new File(dir, "gamma.cpdash.json").isFile());
+
+                String[] originalFiles = dir.list();
+                Arrays.sort(originalFiles);
+                for (final String badId : new String[]{"default", "builtin_style_1", "../evil", "a/b", "bad.name", "", null}) {
+                    expectIae("core rejects unsafe/reserved id " + badId, new Runnable() { @Override public void run() {
+                        try { ThemeImportCore.saveAtomically(dir, badId, "{}", true); }
+                        catch (IllegalArgumentException e) { throw e; }
+                        catch (Exception e) { throw new RuntimeException(e); }
+                    } });
+                }
+                expectIae("core rejects empty json", new Runnable() { @Override public void run() {
+                    try { ThemeImportCore.saveAtomically(dir, "empty", "", true); }
+                    catch (IllegalArgumentException e) { throw e; }
+                    catch (Exception e) { throw new RuntimeException(e); }
+                } });
+                String tooLarge = repeat('x', ThemeImportCore.MAX_THEME_BYTES + 1);
+                expectIae("core rejects >3MB before writing", new Runnable() { @Override public void run() {
+                    try { ThemeImportCore.saveAtomically(dir, "huge", tooLarge, true); }
+                    catch (IllegalArgumentException e) { throw e; }
+                    catch (Exception e) { throw new RuntimeException(e); }
+                } });
+                String[] afterRejects = dir.list();
+                Arrays.sort(afterRejects);
+                check("core rejected saves create/modify nothing", Arrays.equals(originalFiles, afterRejects));
+
+                File notDir = new File(dir, "not-a-dir");
+                Files.write(notDir.toPath(), new byte[]{1, 2, 3});
+                boolean ioRejected = false;
+                try { ThemeImportCore.saveAtomically(notDir, "delta", "{}", false); }
+                catch (java.io.IOException e) { ioRejected = true; }
+                check("core rejects non-directory target root", ioRejected && !new File(dir, "delta.cpdash.json").exists());
+            } finally {
+                deleteTree(dir);
+            }
         } catch (Throwable t) {
             fail++;
             System.out.println("FAIL unexpected throwable " + t.getClass().getName() + ": " + t.getMessage());

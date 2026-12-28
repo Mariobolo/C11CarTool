@@ -7,11 +7,8 @@ import android.net.Uri;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -35,7 +32,7 @@ public final class ThemeStore {
     /** [0.8.0-rc.8] 内置多主题：默认=简约车速；备选=留空背景/全量信息/全量留空 */
     public static final String[] BUILTIN_IDS = {"default", "minimal_clear", "full", "full_clear"};
     public static final String[] BUILTIN_ASSETS = {"dashboards/default.cpdash.json", "dashboards/minimal_clear.cpdash.json", "dashboards/full.cpdash.json", "dashboards/full_clear.cpdash.json"};
-    public static final int MAX_THEME_BYTES = 3 * 1024 * 1024;
+    public static final int MAX_THEME_BYTES = ThemeImportCore.MAX_THEME_BYTES;
     private static final String PREF = "c11_dashboard";
     private static final String KEY_LAST = "last_theme_id";
 
@@ -262,25 +259,16 @@ public final class ThemeStore {
         if (!ThemeIdPolicy.isStoredId(m.id)) throw new Exception("meta.id 不合法或为保留 id");
         final File dir = themesDir(ctx);
         final File f = new File(dir, ThemeIdPolicy.fileNameFor(m.id));
-        if (f.exists() && !overwrite) {
-            throw new OverwriteRequiredException(m.id, existingThemeName(f, m.id));
-        }
-        final File tmp = new File(dir, m.id + ".tmp");
-        final FileOutputStream fos = new FileOutputStream(tmp);
+        final ThemeImportCore.SaveResult saved;
         try {
-            fos.write(json.getBytes(StandardCharsets.UTF_8));
-            fos.flush();
-        } finally { try { fos.close(); } catch (Throwable ignored) { } }
-        try {
-            if (!overwrite && f.exists()) throw new OverwriteRequiredException(m.id, existingThemeName(f, m.id));
-            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
-        } catch (OverwriteRequiredException e) {
-            try { tmp.delete(); } catch (Throwable ignored) { }
-            throw e;
+            saved = ThemeImportCore.saveAtomically(dir, m.id, json, overwrite);
+        } catch (IllegalArgumentException e) {
+            throw new Exception(e.getMessage() == null ? "主题保存参数不合法" : e.getMessage());
         } catch (Throwable t) {
-            try { tmp.delete(); } catch (Throwable ignored) { }
             throw new Exception("保存主题失败");
         }
+        if (saved.conflict) throw new OverwriteRequiredException(m.id, existingThemeName(f, m.id));
+        if (!saved.saved) throw new Exception("保存主题失败");
         ThemeInfo ti = new ThemeInfo(); ti.id = m.id; ti.file = f; ti.name = m.name;
         fillInfo(ti, json, false);
         synchronized (CACHE_LOCK) {

@@ -162,6 +162,7 @@ $carToolDeps = @(
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\Expr.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ThemeIdPolicy.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ThemeAssetPolicy.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ThemeImportCore.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\api\ApiWritePolicy.java')
 )
 $carToolTests = [ordered]@{
