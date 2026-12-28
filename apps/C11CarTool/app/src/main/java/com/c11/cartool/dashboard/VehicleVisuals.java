@@ -1,0 +1,757 @@
+package com.c11.cartool.dashboard;
+
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.SweepGradient;
+import android.graphics.Typeface;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * [0.8.0-rc.26] 只读原生矢量可视化：方向盘随 6106 转角转动、车辆俯视图（转向灯/双闪、刹车灯、外接充电、能量回收、车锁、车门未关），
+ * 以及顶栏 status chips。全部 Canvas 自绘，不依赖图片/SVG 资源，不发任何车控指令。
+ *
+ * 数据口径：
+ *  - 转角 vehicle.steeringAngle（6106，单位°）；仅数值有效才转动，缺失显示 "--°" 且轮盘回正灰显。视觉限幅 ±maxAngle（默认 540°）。
+ *    符号约定：正角=左转（轮盘逆时针），负角=右转；该左右符号为离线假设，需实车核对，若相反只需把 rotate(-angle) 取反。
+ *  - 转向灯/双闪：leftTurnOn/rightTurnOn/hazardOn + turnBlinkOn（仅闪烁亮相位点亮）。
+ *  - 刹车灯：brakeLampText=="开"（9121 raw）。外接充电：extCharging。回收：!extCharging && powerValue < -1。
+ *  - 车锁：vehicle.locked（9144 bool，可空）；兼容 lockText "已锁"/"未锁"。
+ *  - 车门：仅 vehicle.anyDoorOpen；为真时四门位置一起琥珀高亮 + 通用“车门未关”，不指明哪一扇；为假/未知不高亮。
+ *  - 前照灯/位置灯/远光无可靠源：只画未点亮灯罩装饰，不发光、不当真实状态。
+ */
+public final class VehicleVisuals {
+    private VehicleVisuals() { }
+
+    private static final Typeface BOLD = Typeface.create("sans-serif", Typeface.BOLD);
+    private static final Typeface MED = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    private static final Typeface COND = Typeface.create("sans-serif-condensed", Typeface.BOLD);
+
+    private static final int D_TEXT = 0xFFF2F7FF, D_SUB = 0xFFA9BCD2, D_DIM = 0xFF6F86A0, D_ACCENT = 0xFF4D9BFF, D_CYAN = 0xFF4CE0FF,
+            D_OK = 0xFF32E39B, D_WARN = 0xFFFFC14A, D_AMBER = 0xFFFFB224, D_ERROR = 0xFF5A8FFC, D_PANEL = 0xCC0D1725, D_TRACK = 0xFF2A3C52;
+    private static final int L_TEXT = 0xFF0B1626, L_SUB = 0xFF3D5168, L_DIM = 0xFF7A8DA3, L_ACCENT = 0xFF1565E8, L_CYAN = 0xFF0E9BD8,
+            L_OK = 0xFF0D9F5F, L_WARN = 0xFFB45309, L_AMBER = 0xFFD97706, L_ERROR = 0xFFD92D20, L_PANEL = 0xE6FFFFFF, L_TRACK = 0xFFC5D2E0;
+
+    private static double num(Object o, double def) {
+        if (o instanceof Number) { double d = ((Number) o).doubleValue(); return (Double.isNaN(d) || Double.isInfinite(d)) ? def : d; }
+        if (o != null) { try { double d = Double.parseDouble(String.valueOf(o).trim()); return (Double.isNaN(d) || Double.isInfinite(d)) ? def : d; } catch (Throwable ignored) { } }
+        return def;
+    }
+    private static boolean truthy(Object o) {
+        if (o instanceof Boolean) return ((Boolean) o);
+        return "true".equalsIgnoreCase(String.valueOf(o)) || "1".equals(String.valueOf(o)) || "on".equalsIgnoreCase(String.valueOf(o));
+    }
+    private static float lf(JSONObject l, String k, float d) {
+        if (l == null) return d;
+        double v = l.optDouble(k, d);
+        return (Double.isNaN(v) || Double.isInfinite(v)) ? d : (float) v;
+    }
+    private static boolean dark(Map<String, Object> s) {
+        Object d = s == null ? null : s.get("sys.darkMode");
+        return !(d instanceof Boolean && !((Boolean) d));
+    }
+    private static int col(boolean dark, int darkColor, int lightColor) { return dark ? darkColor : lightColor; }
+    private static int alpha(int color, int a) { return (color & 0x00FFFFFF) | ((Math.max(0, Math.min(255, a))) << 24); }
+    private static float clamp(float v, float a, float b) { return Math.max(a, Math.min(b, v)); }
+    private static double clamp(double v, double a, double b) { return Math.max(a, Math.min(b, v)); }
+    private static Paint fill(int color) { Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); p.setStyle(Paint.Style.FILL); p.setColor(color); return p; }
+    private static Paint stroke(int color, float w, Paint.Cap cap) { Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); p.setStyle(Paint.Style.STROKE); p.setColor(color); p.setStrokeWidth(w); p.setStrokeCap(cap); p.setStrokeJoin(Paint.Join.ROUND); return p; }
+    private static Paint text(int color, float size, Typeface tf, Paint.Align align) { Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); p.setColor(color); p.setTextSize(size); p.setTypeface(tf); p.setTextAlign(align); return p; }
+    private static float measure(String s, Paint p) { return s == null ? 0f : p.measureText(s); }
+
+    // =====================================================================================
+    // 1) 方向盘：固定外圈刻度盘 + 可旋转三辐轮盘 + 中心回正/角度/百分比
+    // =====================================================================================
+    public static boolean drawSteering(Canvas c, JSONObject l, Map<String, Object> s, long nowMs) {
+        boolean dk = dark(s);
+        int kText = col(dk, D_TEXT, L_TEXT), kSub = col(dk, D_SUB, L_SUB), kDim = col(dk, D_DIM, L_DIM), kAcc = col(dk, D_ACCENT, L_ACCENT),
+                kCyan = col(dk, D_CYAN, L_CYAN), kOk = col(dk, D_OK, L_OK), kWarn = col(dk, D_WARN, L_WARN), kTrack = col(dk, D_TRACK, L_TRACK);
+        float x = lf(l, "x", 0), y = lf(l, "y", 0), w = lf(l, "w", 360), h = lf(l, "h", 380);
+        float cx = x + w * 0.5f, cy = y + h * 0.46f;
+        float size = Math.min(w, h);
+        float R = size * 0.34f;
+        float maxA = lf(l, "maxAngle", 540f);
+        if (maxA < 90f) maxA = 540f;
+        Object sa = s == null ? null : s.get("vehicle.steeringAngle");
+        boolean known = sa instanceof Number && !Double.isNaN(((Number) sa).doubleValue()) && !Double.isInfinite(((Number) sa).doubleValue());
+        double raw = known ? ((Number) sa).doubleValue() : 0;
+        double a = clamp(raw, -maxA, maxA);
+        float gaugeR = R * 1.16f;
+        double zeroCv = 270.0, spanCv = 120.0; // 画布角：270°=正上方；+角(左转)向逆时针(210°)移动
+        double ga = zeroCv - (a / maxA) * spanCv;
+
+        int save = c.save();
+        try {
+            c.clipRect(0f, 0f, 2048f, 768f);
+            // 玻璃底盘：压住背景速度线，让轮盘有独立层次
+            Paint bd = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bd.setShader(new RadialGradient(cx, cy, R * 1.62f, new int[]{
+                    dk ? 0xE60A111D : 0xF2FFFFFF, dk ? 0xB80A111D : 0xD9F4F8FF, dk ? 0x000A111D : 0x00F4F8FF}, new float[]{0f, 0.74f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, R * 1.62f, bd);
+            Paint ringStroke = stroke(alpha(kAcc, 70), 1.6f, Paint.Cap.ROUND);
+            c.drawCircle(cx, cy, R * 1.50f, ringStroke);
+            ringStroke.setColor(alpha(kAcc, 26)); ringStroke.setStrokeWidth(6f);
+            c.drawCircle(cx, cy, R * 1.50f, ringStroke);
+
+            // 固定角度弧 + 刻度（±maxA 映射到顶部左右各 120°）
+            RectF oval = new RectF(cx - gaugeR, cy - gaugeR, cx + gaugeR, cy + gaugeR);
+            Paint arc = stroke(alpha(kTrack, dk ? 190 : 230), R * 0.05f, Paint.Cap.ROUND);
+            c.drawArc(oval, 150f, 240f, false, arc);
+            if (known && Math.abs(a) > 0.15) {
+                float s0 = (float) Math.min(zeroCv, ga), sw = (float) Math.abs(zeroCv - ga);
+                arc.setColor(kAcc); arc.setAlpha(235);
+                c.drawArc(oval, s0, sw, false, arc);
+                // 指针光点
+                double pr = Math.toRadians(ga);
+                float px = cx + (float) Math.cos(pr) * gaugeR, py = cy + (float) Math.sin(pr) * gaugeR;
+                Paint dot = fill(kCyan); c.drawCircle(px, py, R * 0.065f, dot);
+                Paint dot2 = fill(0xFFFFFFFF); c.drawCircle(px, py, R * 0.03f, dot2);
+            }
+            // 刻度：-maxA..+maxA，每 60° 一根小刻度，每 180° 一根主刻度
+            Paint tick = stroke(0, R * 0.022f, Paint.Cap.ROUND);
+            for (int i = -9; i <= 9; i++) {
+                double val = i * 60.0;
+                if (Math.abs(val) > maxA + 0.01) continue;
+                double ang = zeroCv - (val / maxA) * spanCv;
+                double rad = Math.toRadians(ang);
+                boolean major = (i % 3 == 0);
+                boolean hot = known && Math.abs(a) > 0.3 && ((a > 0 && val >= 0 && val <= a + 0.01) || (a < 0 && val <= 0 && val >= a - 0.01));
+                float r1 = gaugeR + R * (major ? 0.070f : 0.058f);
+                float r2 = gaugeR + R * (major ? 0.150f : 0.112f);
+                if (i == 0) { r2 += R * 0.035f; tick.setStrokeWidth(R * 0.034f); }
+                else tick.setStrokeWidth(R * (major ? 0.030f : 0.018f));
+                tick.setColor(i == 0 ? kCyan : (hot ? kAcc : alpha(kDim, major ? 220 : 140)));
+                float cs = (float) Math.cos(rad), sn = (float) Math.sin(rad);
+                c.drawLine(cx + cs * r1, cy + sn * r1, cx + cs * r2, cy + sn * r2, tick);
+            }
+            // 刻度数字：-maxA / -maxA/2 / 0 / +maxA/2 / +maxA
+            Paint lab = text(kDim, R * 0.115f, MED, Paint.Align.CENTER);
+            Paint.FontMetrics lfm = lab.getFontMetrics();
+            for (int i = -2; i <= 2; i++) {
+                double val = i * maxA / 2.0;
+                double ang = zeroCv - (val / maxA) * spanCv;
+                double rad = Math.toRadians(ang);
+                float rr = gaugeR + R * 0.285f;
+                float tx = cx + (float) Math.cos(rad) * rr, ty = cy + (float) Math.sin(rad) * rr - (lfm.ascent + lfm.descent) * 0.5f;
+                lab.setColor(i == 0 ? kCyan : kDim);
+                String txt = i == 0 ? "0" : (i > 0 ? "+" + Math.round(val) : String.valueOf(Math.round(val)));
+                c.drawText(txt, tx, ty, lab);
+            }
+
+            // ---------------- 旋转的轮盘 ----------------
+            int saveR = c.save();
+            c.rotate((float) (-a), cx, cy);
+            // 投影 + 皮革/金属外圈
+            Paint rim = stroke(0x77000000, R * 0.185f, Paint.Cap.ROUND);
+            c.drawCircle(cx, cy + R * 0.035f, R, rim);
+            rim.setColor(0xFF0B1018); rim.setStrokeWidth(R * 0.175f);
+            c.drawCircle(cx, cy, R, rim);
+            SweepGradient sg = new SweepGradient(cx, cy, new int[]{
+                    0xFF1A2432, 0xFF2C3E55, 0xFF6E8AA8, 0xFF2A3A4E, 0xFF131B27, 0xFF26374C, 0xFF8AA6C2, 0xFF344B64,
+                    0xFF18222F, 0xFF2B3D52, 0xFF6E8AA8, 0xFF1A2432}, null);
+            Paint rg = new Paint(Paint.ANTI_ALIAS_FLAG); rg.setStyle(Paint.Style.STROKE); rg.setStrokeWidth(R * 0.112f); rg.setShader(sg);
+            c.drawCircle(cx, cy, R, rg);
+            Paint rimHi = stroke(alpha(kCyan, dk ? 70 : 70), R * 0.018f, Paint.Cap.ROUND);
+            c.drawCircle(cx, cy, R - R * 0.062f, rimHi);
+            c.drawCircle(cx, cy, R + R * 0.060f, rimHi);
+            // 12 点方向回正标记（随盘转动）
+            Paint mark = fill(kCyan);
+            RectF mf = new RectF(cx - R * 0.032f, cy - R - R * 0.050f, cx + R * 0.032f, cy - R + R * 0.050f);
+            c.drawRoundRect(mf, R * 0.032f, R * 0.032f, mark);
+            Paint grip = fill(0x33000000);
+            c.drawCircle(cx - R * 0.94f, cy, R * 0.075f, grip);
+            c.drawCircle(cx + R * 0.94f, cy, R * 0.075f, grip);
+
+            // 三辐：左/右/下，带金属高光
+            int[] spokeAngles = {0, 180, 90};
+            for (int i = 0; i < spokeAngles.length; i++) {
+                int sv = c.save();
+                c.rotate(spokeAngles[i], cx, cy);
+                Path sp = new Path();
+                sp.moveTo(cx + R * 0.16f, cy - R * 0.115f);
+                sp.lineTo(cx + R * 0.56f, cy - R * 0.088f);
+                sp.quadTo(cx + R * 0.80f, cy - R * 0.072f, cx + R * 0.955f, cy - R * 0.060f);
+                sp.lineTo(cx + R * 0.955f, cy + R * 0.060f);
+                sp.quadTo(cx + R * 0.80f, cy + R * 0.072f, cx + R * 0.56f, cy + R * 0.088f);
+                sp.lineTo(cx + R * 0.16f, cy + R * 0.115f);
+                sp.close();
+                Paint spf = new Paint(Paint.ANTI_ALIAS_FLAG);
+                spf.setShader(new LinearGradient(cx + R * 0.16f, cy - R * 0.10f, cx + R * 0.30f, cy + R * 0.11f,
+                        new int[]{0xFF93AECB, 0xFF405A78, 0xFF1C2A3C}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                c.drawPath(sp, spf);
+                Paint spe = stroke(0x66A9C6E6, R * 0.018f, Paint.Cap.ROUND);
+                c.drawLine(cx + R * 0.18f, cy - R * 0.098f, cx + R * 0.55f, cy - R * 0.074f, spe);
+                c.restoreToCount(sv);
+            }
+            c.restoreToCount(saveR);
+            // 中心喇叭区 / 读数（固定不随轮盘旋转，保证数字始终正向可读）
+            float hubR = R * 0.375f;
+            Paint hub = new Paint(Paint.ANTI_ALIAS_FLAG);
+            hub.setShader(new RadialGradient(cx - R * 0.09f, cy - R * 0.11f, hubR * 1.35f,
+                    new int[]{0xFF415A77, 0xFF1B2A3D, 0xFF0A111B}, new float[]{0f, 0.58f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, hubR, hub);
+            c.drawCircle(cx, cy + R * 0.01f, hubR, stroke(dk ? 0x997FA3C8 : 0xAA4D6F96, R * 0.030f, Paint.Cap.ROUND));
+            c.drawCircle(cx, cy, hubR - R * 0.062f, stroke(0x55000000, R * 0.022f, Paint.Cap.ROUND));
+            Paint hv = text(known ? (Math.abs(a) < 1.5 ? kOk : kText) : kDim, R * 0.245f, COND, Paint.Align.CENTER);
+            String degTxt = known ? ((a > 0.5 ? "+" : "") + Math.round(a) + "°") : "--°";
+            c.drawText(degTxt, cx, cy + R * 0.045f, hv);
+            String sub = !known ? "转角未知" : (Math.abs(a) < 1.5 ? "回正" : ((a > 0 ? "左转 " : "右转 ") + Math.round(Math.abs(a) / maxA * 100) + "%"));
+            Paint hs = text(!known ? kDim : (Math.abs(a) < 1.5 ? kOk : kCyan), R * 0.118f, MED, Paint.Align.CENTER);
+            c.drawText(sub, cx, cy + R * 0.275f, hs);
+            // 底部小字：说明数据源/限幅（仅装饰，不抢核心）
+            Paint foot = text(alpha(kDim, 190), R * 0.098f, MED, Paint.Align.CENTER);
+            String fs = known ? ("6106 · 限幅 ±" + Math.round(maxA) + "°") : "6106 · 转角未收到";
+            c.drawText(fs, cx, y + h - 2f, foot);
+        } catch (Throwable ignored) {
+        } finally {
+            c.restoreToCount(save);
+        }
+        return known && Math.abs(a) > 0.5;
+    }
+
+    // =====================================================================================
+    // 2) 车辆俯视图
+    // =====================================================================================
+    private static float halfWidth(double v) {
+        // v: 0=车头 -> 1=车尾；返回半宽比例（0..0.5）
+        if (v < 0.0) v = 0; if (v > 1.0) v = 1;
+        if (v < 0.045) { double t = v / 0.045; return (float) (0.31 + 0.155 * Math.sqrt(t)); }
+        if (v < 0.20) { double t = (v - 0.045) / 0.155; t = t * t * (3 - 2 * t); return (float) (0.465 + 0.035 * t); }
+        if (v < 0.82) return 0.5f;
+        if (v < 0.955) { double t = (v - 0.82) / 0.135; t = t * t * (3 - 2 * t); return (float) (0.5 - 0.04 * t); }
+        double t = (v - 0.955) / 0.045; return (float) (0.46 - 0.13 * Math.sqrt(Math.max(0, Math.min(1, t))));
+    }
+    private static Path buildBodyPath(float cx, float top, float cw, float L) {
+        Path p = new Path();
+        int n = 48;
+        for (int i = 0; i <= n; i++) {
+            double v = i / (double) n;
+            float x = cx + halfWidth(v) * cw, y = top + (float) (v * L);
+            if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
+        }
+        for (int i = n; i >= 0; i--) {
+            double v = i / (double) n;
+            p.lineTo(cx - halfWidth(v) * cw, top + (float) (v * L));
+        }
+        p.close();
+        return p;
+    }
+
+    public static boolean drawTopView(Canvas c, JSONObject l, Map<String, Object> s, long nowMs) {
+        if (s == null) s = new java.util.HashMap<String, Object>();
+        boolean dk = dark(s);
+        int kDim = col(dk, D_DIM, L_DIM), kOk = col(dk, D_OK, L_OK), kWarn = col(dk, D_WARN, L_WARN);
+        float x = lf(l, "x", 0), y = lf(l, "y", 0), w = lf(l, "w", 220), h = lf(l, "h", 480);
+        // [0.8.0-rc.27] 可选紧凑模式（默认 false，default/full 行为不变）：把充电/回收/刹车尾晕的环境光半径限制在图层盒内，
+        // 供 full_clear / minimal_clear 在左右羽化侧栏空位绘制车辆图时不外溢遮盖中央透明地图区。
+        boolean compact = l.optBoolean("compact", false);
+        double now = nowMs / 1000.0;
+        float cx = x + w * 0.5f;
+        float L = Math.min(h - 42f, w * 2.10f);
+        float cw = Math.min(w * 0.815f, L * 0.47f);
+        if (L < 60f || cw < 30f) return false;
+        float top = y + 10f + (h - 42f - L) * 0.5f;
+
+        boolean charging = truthy(s.get("vehicle.extCharging"));
+        double pw = num(s.get("vehicle.powerValue"), 0);
+        boolean regen = !charging && pw < -1.0;
+        boolean brake = "开".equals(String.valueOf(s.get("vehicle.brakeLampText")));
+        boolean hazard = truthy(s.get("vehicle.hazardOn"));
+        boolean leftOn = truthy(s.get("vehicle.leftTurnOn")) || hazard;
+        boolean rightOn = truthy(s.get("vehicle.rightTurnOn")) || hazard;
+        boolean blink = truthy(s.get("vehicle.turnBlinkOn"));
+        boolean turnLit = (leftOn || rightOn) && blink;
+        boolean door = truthy(s.get("vehicle.anyDoorOpen"));
+        Boolean locked = null;
+        Object lk = s.get("vehicle.locked");
+        if (lk instanceof Boolean) locked = (Boolean) lk;
+        else { String lt = String.valueOf(s.get("vehicle.lockText")); if ("已锁".equals(lt)) locked = Boolean.TRUE; else if ("未锁".equals(lt)) locked = Boolean.FALSE; }
+        Object stO = s.get("vehicle.steeringAngle");
+        double steerA = stO instanceof Number ? clamp(((Number) stO).doubleValue(), -540, 540) : 0;
+        float pulse = (float) (0.62 + 0.38 * Math.sin(now * Math.PI * 2 * 0.9));
+        float doorPulse = (float) (0.70 + 0.30 * Math.sin(now * Math.PI * 2 * 1.25));
+
+        int save = c.save();
+        try {
+            c.clipRect(0f, 0f, 2048f, 768f);
+            float midY = top + L * 0.54f;
+            // ---- 环境光：充电绿/青呼吸、回收绿、刹车红尾晕、车门琥珀 ----
+            if (charging) {
+                float glowR = compact ? w * 0.50f : cw * 1.35f;
+                Paint g = new Paint(Paint.ANTI_ALIAS_FLAG);
+                g.setShader(new RadialGradient(cx, midY, glowR, new int[]{alpha(0xFF24E6C0, (int) (110 * pulse)), alpha(0xFF24B8FF, (int) (46 * pulse)), 0x0024E6C0},
+                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(cx, midY, glowR, g);
+                // 外扩能量环
+                Paint ring = stroke(alpha(0xFF3CF0D0, 150), 2.2f, Paint.Cap.ROUND);
+                for (int i = 0; i < 3; i++) {
+                    double ph = (now * 0.62 + i / 3.0) % 1.0;
+                    float rx = compact ? (w * 0.50f) * (0.86f + 0.14f * (float) ph) : cw * (0.62f + 0.10f * (float) ph);
+                    float ry = compact ? L * (0.500f + 0.050f * (float) ph) : L * (0.505f + 0.060f * (float) ph);
+                    ring.setColor(alpha(i == 0 ? 0xFF4CF0E0 : 0xFF3CC8FF, (int) (190 * (1 - ph) * (0.55 + 0.45 * pulse))));
+                    rndOval(c, cx, midY, rx, ry, ring);
+                }
+            } else if (regen) {
+                float glowR = compact ? w * 0.50f : cw * 1.22f;
+                Paint g = new Paint(Paint.ANTI_ALIAS_FLAG);
+                g.setShader(new RadialGradient(cx, midY, glowR, new int[]{alpha(0xFF23E89A, (int) (72 * pulse)), 0x0023E89A}, new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(cx, midY, glowR, g);
+            }
+            if (brake && !charging) {
+                Paint g = new Paint(Paint.ANTI_ALIAS_FLAG);
+                float by = top + L * 0.955f;
+                float glowR = compact ? w * 0.50f : cw * 1.05f;
+                g.setShader(new RadialGradient(cx, by, glowR, new int[]{0xAAFF2D2D, 0x44FF2D2D, 0x00FF2D2D}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(cx, by, glowR, g);
+            }
+            // ---- 车底阴影 ----
+            Paint sh = fill(0x66000000);
+            c.drawRoundRect(new RectF(cx - cw * 0.52f, top + L * 0.07f + 7f, cx + cw * 0.52f, top + L * 0.95f + 7f), cw * 0.22f, cw * 0.22f, sh);
+            Paint sh2 = fill(dk ? 0x33000000 : 0x22102038);
+            c.drawOval(new RectF(cx - cw * 0.68f, top + L * 0.16f, cx + cw * 0.68f, top + L * 0.94f), sh2);
+
+            // ---- 轮胎（前轮可随转角轻微偏转，体现转向） ----
+            Paint tire = fill(dk ? 0xFF05080D : 0xFF161B22);
+            float tw = cw * 0.155f, th = L * 0.145f;
+            float frontTurn = (float) (-Math.toRadians(steerA) * 0.32); // 视觉最大约 ±24°（540°时）
+            float[] tyreU = {-0.5f, 0.5f};
+            for (int side = 0; side < 2; side++) {
+                float tx = side == 0 ? cx - cw * 0.5f - tw * 0.30f : cx + cw * 0.5f - tw * 0.70f;
+                for (int ax = 0; ax < 2; ax++) {
+                    float ty = ax == 0 ? top + L * 0.155f : top + L * 0.715f;
+                    int sv = c.save();
+                    if (ax == 0) c.rotate((float) Math.toDegrees(frontTurn), tx + tw * 0.5f, ty + th * 0.5f);
+                    c.drawRoundRect(new RectF(tx, ty, tx + tw, ty + th), tw * 0.34f, tw * 0.34f, tire);
+                    Paint tp = stroke(0x553E5670, 1.2f, Paint.Cap.ROUND);
+                    c.drawRoundRect(new RectF(tx + tw * 0.18f, ty + th * 0.18f, tx + tw * 0.82f, ty + th * 0.82f), tw * 0.22f, tw * 0.22f, tp);
+                    c.restoreToCount(sv);
+                }
+            }
+
+            // ---- 车身 ----
+            Path body = buildBodyPath(cx, top, cw, L);
+            Paint bodyP = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bodyP.setShader(new LinearGradient(cx - cw * 0.5f, 0, cx + cw * 0.5f, 0, new int[]{
+                    0xFF263548, 0xFF5A7594, 0xFFA9C2DD, 0xFFE2EFFB, 0xFFB2C9E2, 0xFF627E9E, 0xFF293A4E},
+                    new float[]{0f, 0.16f, 0.38f, 0.50f, 0.62f, 0.84f, 1f}, Shader.TileMode.CLAMP));
+            c.drawPath(body, bodyP);
+            Paint bodyEdge = stroke(dk ? 0x99C9E0FA : 0xAA37526F, 1.8f, Paint.Cap.ROUND); bodyEdge.setStrokeJoin(Paint.Join.ROUND);
+            c.drawPath(body, bodyEdge);
+            // 引擎盖折线 / 腰线
+            Paint crease = stroke(0x33324A66, 1.5f, Paint.Cap.ROUND);
+            for (int side = -1; side <= 1; side += 2) {
+                Path hp = new Path();
+                hp.moveTo(cx + side * cw * 0.30f, top + L * 0.282f);
+                hp.quadTo(cx + side * cw * 0.265f, top + L * 0.17f, cx + side * cw * 0.185f, top + L * 0.075f);
+                c.drawPath(hp, crease);
+                Path bp = new Path();
+                bp.moveTo(cx + side * cw * 0.35f, top + L * 0.77f);
+                bp.quadTo(cx + side * cw * 0.31f, top + L * 0.86f, cx + side * cw * 0.22f, top + L * 0.925f);
+                c.drawPath(bp, crease);
+            }
+            // 后视镜
+            Paint mirror = new Paint(Paint.ANTI_ALIAS_FLAG);
+            mirror.setShader(new LinearGradient(cx - cw * 0.62f, 0, cx + cw * 0.62f, 0, new int[]{0xFF3B5069, 0xFF8EA9C6, 0xFFD7E7F7, 0xFF8EA9C6, 0xFF3B5069}, new float[]{0f, 0.3f, 0.5f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+            for (int side = -1; side <= 1; side += 2) {
+                float mx0 = side < 0 ? cx - cw * 0.605f : cx + cw * 0.495f;
+                float mx1 = side < 0 ? cx - cw * 0.495f : cx + cw * 0.605f;
+                RectF mr = new RectF(mx0, top + L * 0.372f, mx1, top + L * 0.432f);
+                c.drawRoundRect(mr, cw * 0.045f, cw * 0.045f, mirror);
+                c.drawRoundRect(mr, cw * 0.045f, cw * 0.045f, stroke(0x66E3F1FF, 1.1f, Paint.Cap.ROUND));
+            }
+
+            // ---- 玻璃：前挡 / 全景车顶 / 后挡 / 侧窗 ----
+            Paint glassEdge = stroke(0x664A739B, 1.3f, Paint.Cap.ROUND);
+            RectF ws = new RectF(cx - cw * 0.365f, top + L * 0.282f, cx + cw * 0.365f, top + L * 0.372f);
+            Paint wsP = new Paint(Paint.ANTI_ALIAS_FLAG);
+            wsP.setShader(new LinearGradient(cx - cw * 0.2f, top + L * 0.282f, cx + cw * 0.16f, top + L * 0.372f, new int[]{0xFF0A1422, 0xFF243E5B, 0xFF3D6288, 0xFF0B1726}, new float[]{0f, 0.42f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+            c.drawRoundRect(ws, cw * 0.105f, cw * 0.105f, wsP);
+            c.drawRoundRect(ws, cw * 0.105f, cw * 0.105f, glassEdge);
+            RectF roof = new RectF(cx - cw * 0.342f, top + L * 0.372f, cx + cw * 0.342f, top + L * 0.684f);
+            Paint roofP = new Paint(Paint.ANTI_ALIAS_FLAG);
+            roofP.setShader(new LinearGradient(cx - cw * 0.28f, top + L * 0.372f, cx + cw * 0.30f, top + L * 0.684f, new int[]{0xFF07101B, 0xFF183049, 0xFF274766, 0xFF101F32, 0xFF08111D}, new float[]{0f, 0.30f, 0.52f, 0.78f, 1f}, Shader.TileMode.CLAMP));
+            c.drawRoundRect(roof, cw * 0.115f, cw * 0.115f, roofP);
+            // 车顶反光条（裁剪在车顶内）
+            int svClip = c.save();
+            Path roofClip = new Path(); roofClip.addRoundRect(roof, cw * 0.115f, cw * 0.115f, Path.Direction.CW); c.clipPath(roofClip);
+            Paint glint = stroke(0x26FFFFFF, cw * 0.032f, Paint.Cap.ROUND);
+            c.drawLine(cx - cw * 0.27f, top + L * 0.405f, cx + cw * 0.09f, top + L * 0.48f, glint);
+            glint.setColor(0x14FFFFFF); glint.setStrokeWidth(cw * 0.018f);
+            c.drawLine(cx - cw * 0.10f, top + L * 0.405f, cx + cw * 0.29f, top + L * 0.49f, glint);
+            c.restoreToCount(svClip);
+            c.drawRoundRect(roof, cw * 0.115f, cw * 0.115f, glassEdge);
+            RectF rw = new RectF(cx - cw * 0.365f, top + L * 0.684f, cx + cw * 0.365f, top + L * 0.770f);
+            Paint rwP = new Paint(Paint.ANTI_ALIAS_FLAG);
+            rwP.setShader(new LinearGradient(cx - cw * 0.2f, top + L * 0.684f, cx + cw * 0.16f, top + L * 0.770f, new int[]{0xFF0A1420, 0xFF223C57, 0xFF152B42, 0xFF08111C}, new float[]{0f, 0.4f, 0.7f, 1f}, Shader.TileMode.CLAMP));
+            c.drawRoundRect(rw, cw * 0.095f, cw * 0.095f, rwP);
+            c.drawRoundRect(rw, cw * 0.095f, cw * 0.095f, glassEdge);
+            Paint sideGlass = fill(0xFF0A1624);
+            for (int side = -1; side <= 1; side += 2) {
+                float gx0 = side < 0 ? cx - cw * 0.472f : cx + cw * 0.372f;
+                float gx1 = side < 0 ? cx - cw * 0.372f : cx + cw * 0.472f;
+                RectF sd = new RectF(gx0, top + L * 0.408f, gx1, top + L * 0.654f);
+                c.drawRoundRect(sd, cw * 0.042f, cw * 0.042f, sideGlass);
+                c.drawRoundRect(sd, cw * 0.042f, cw * 0.042f, stroke(0x445D84A8, 1.0f, Paint.Cap.ROUND));
+            }
+            // 门把手
+            Paint handle = stroke(0x66E9F3FF, cw * 0.026f, Paint.Cap.ROUND);
+            for (int side = -1; side <= 1; side += 2) {
+                float hx = cx + side * cw * 0.468f;
+                c.drawLine(hx, top + L * 0.508f, hx, top + L * 0.545f, handle);
+                c.drawLine(hx, top + L * 0.625f, hx, top + L * 0.662f, handle);
+            }
+
+            // ---- 前照灯：无可靠点亮源 -> 仅未点亮灯罩（暗色，不发光） ----
+            float hlY = top + L * 0.066f, hlH = L * 0.038f, hlW = cw * 0.135f;
+            for (int side = -1; side <= 1; side += 2) {
+                float hx0 = side < 0 ? cx - cw * 0.452f : cx + cw * 0.452f - hlW;
+                RectF hl = new RectF(hx0, hlY, hx0 + hlW, hlY + hlH);
+                c.drawRoundRect(hl, hlH * 0.48f, hlH * 0.48f, fill(0xFF152030));
+                c.drawRoundRect(hl, hlH * 0.48f, hlH * 0.48f, stroke(0x66718CA8, 1.1f, Paint.Cap.ROUND));
+                Paint led = stroke(0x55A9C2DD, 1.4f, Paint.Cap.ROUND);
+                c.drawLine(hx0 + hlW * 0.18f, hlY + hlH * 0.38f, hx0 + hlW * 0.78f, hlY + hlH * 0.38f, led);
+                c.drawLine(hx0 + hlW * 0.24f, hlY + hlH * 0.68f, hx0 + hlW * 0.72f, hlY + hlH * 0.68f, led);
+            }
+
+            // ---- 尾灯组基础灯罩 ----
+            RectF tailBar = new RectF(cx - cw * 0.405f, top + L * 0.933f, cx + cw * 0.405f, top + L * 0.958f);
+            Paint tailBase = fill(0xFF541C24);
+            c.drawRoundRect(tailBar, L * 0.012f, L * 0.012f, tailBase);
+            c.drawRoundRect(tailBar, L * 0.012f, L * 0.012f, stroke(0x66E06A6A, 1.0f, Paint.Cap.ROUND));
+            for (int side = -1; side <= 1; side += 2) {
+                float tx0 = side < 0 ? cx - cw * 0.458f : cx + cw * 0.36f;
+                RectF cluster = new RectF(tx0, top + L * 0.906f, tx0 + cw * 0.098f, top + L * 0.952f);
+                c.drawRoundRect(cluster, L * 0.016f, L * 0.016f, fill(0xFF5E1E26));
+                c.drawRoundRect(cluster, L * 0.016f, L * 0.016f, stroke(0x66E06A6A, 1.0f, Paint.Cap.ROUND));
+            }
+            // ---- 刹车灯（brakeLampText=="开"）----
+            if (brake) {
+                Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+                glow.setShader(new RadialGradient(cx, top + L * 0.945f, cw * 0.82f, new int[]{0xCCFF2E2E, 0x55FF2E2E, 0x00FF2E2E}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(cx, top + L * 0.945f, cw * 0.82f, glow);
+                Paint hotRed = fill(0xFFFF3B3B);
+                c.drawRoundRect(tailBar, L * 0.012f, L * 0.012f, hotRed);
+                Paint hotCore = fill(0xFFFFD2D2);
+                c.drawRoundRect(new RectF(cx - cw * 0.37f, top + L * 0.938f, cx + cw * 0.37f, top + L * 0.943f), L * 0.004f, L * 0.004f, hotCore);
+                for (int side = -1; side <= 1; side += 2) {
+                    float tx0 = side < 0 ? cx - cw * 0.458f : cx + cw * 0.36f;
+                    RectF cluster = new RectF(tx0, top + L * 0.906f, tx0 + cw * 0.098f, top + L * 0.952f);
+                    c.drawRoundRect(cluster, L * 0.016f, L * 0.016f, fill(0xFFFF4A4A));
+                    c.drawRoundRect(new RectF(tx0 + cw * 0.018f, top + L * 0.918f, tx0 + cw * 0.080f, top + L * 0.940f), L * 0.008f, L * 0.008f, fill(0xFFFFC9C9));
+                }
+                // 高位刹车灯（后挡上沿）
+                c.drawRoundRect(new RectF(cx - cw * 0.12f, top + L * 0.681f, cx + cw * 0.12f, top + L * 0.690f), 2f, 2f, fill(0xFFFF5A5A));
+            }
+
+            // ---- 转向灯 / 双闪（琥珀，随 turnBlinkOn 闪烁）----
+            float indGlow = 1f;
+            for (int side = -1; side <= 1; side += 2) {
+                boolean litSide = (side < 0 ? leftOn : rightOn) && blink;
+                // 前转向灯位置（左前/右前翼子板）
+                float fx0 = side < 0 ? cx - cw * 0.466f : cx + cw * 0.407f;
+                RectF fi = new RectF(fx0, top + L * 0.112f, fx0 + cw * 0.060f, top + L * 0.112f + L * 0.016f);
+                // 后转向灯位置（尾灯外侧上方）
+                float rx0 = side < 0 ? cx - cw * 0.466f : cx + cw * 0.398f;
+                RectF ri = new RectF(rx0, top + L * 0.884f, rx0 + cw * 0.068f, top + L * 0.884f + L * 0.017f);
+                if (litSide) {
+                    int gc = alpha(0xFFFFB224, (int) (190 * indGlow));
+                    Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    glow.setShader(new RadialGradient(fx0 + cw * 0.03f, top + L * 0.12f, cw * 0.20f, new int[]{0xCCFFB224, 0x44FFB224, 0x00FFB224}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                    c.drawCircle(fx0 + cw * 0.03f, top + L * 0.12f, cw * 0.20f, glow);
+                    glow.setShader(new RadialGradient(rx0 + cw * 0.034f, top + L * 0.886f, cw * 0.20f, new int[]{0xCCFFB224, 0x44FFB224, 0x00FFB224}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                    c.drawCircle(rx0 + cw * 0.034f, top + L * 0.886f, cw * 0.20f, glow);
+                    c.drawRoundRect(fi, 3f, 3f, fill(0xFFFFC83A));
+                    c.drawRoundRect(ri, 3f, 3f, fill(0xFFFFC83A));
+                    Paint core = fill(0xFFFFF3C4);
+                    c.drawRoundRect(new RectF(fi.left + 2, fi.top + fi.height() * 0.3f, fi.right - 2, fi.bottom - fi.height() * 0.3f), 2f, 2f, core);
+                    c.drawRoundRect(new RectF(ri.left + 2, ri.top + ri.height() * 0.3f, ri.right - 2, ri.bottom - ri.height() * 0.3f), 2f, 2f, core);
+                } else {
+                    c.drawRoundRect(fi, 3f, 3f, fill(0xFF6B4A16));
+                    c.drawRoundRect(ri, 3f, 3f, fill(0xFF6B4A16));
+                }
+            }
+
+            // ---- 能量回收：绿色内向箭头能量流（不声称具体哪只轮） ----
+            if (regen) {
+                float flowPulse = (float) (0.62 + 0.38 * Math.sin(now * Math.PI * 2 * 1.1));
+                for (int side = -1; side <= 1; side += 2) {
+                    for (int j = 0; j < 3; j++) {
+                        double ph = (now * 0.9 + j / 3.0) % 1.0;
+                        float yy = midY + (j - 1) * L * 0.105f;
+                        float move = (float) (0.55 + 0.45 * ph);
+                        float bx = cx + side * (cw * 0.50f + 15f + 12f * (1 - move));
+                        float sz = cw * 0.060f;
+                        int al = (int) (255 * (0.35 + 0.65 * Math.sin(Math.PI * ph)) * (0.6 + 0.4 * flowPulse));
+                        Paint ap = fill(alpha(0xFF2DF0A0, al));
+                        Path ah = new Path();
+                        // 箭头指向车身中心
+                        ah.moveTo(bx - side * sz * 0.55f, yy);
+                        ah.lineTo(bx + side * sz * 0.55f, yy - sz * 0.72f);
+                        ah.lineTo(bx + side * sz * 0.55f, yy + sz * 0.72f);
+                        ah.close();
+                        c.drawPath(ah, ap);
+                    }
+                }
+                // 车顶能量流线：从车尾向中心聚拢的绿色光点
+                for (int i = 0; i < 5; i++) {
+                    double ph = (now * 0.7 + i * 0.2) % 1.0;
+                    float yy = top + L * (0.92f - 0.26f * (float) ph);
+                    float xx = cx + (i - 2) * cw * 0.055f * (1f - (float) ph * 0.5f);
+                    Paint dp = fill(alpha(0xFF5CFFC0, (int) (220 * Math.sin(Math.PI * ph))));
+                    c.drawCircle(xx, yy, cw * 0.018f * (0.7f + 0.6f * (1 - (float) ph)), dp);
+                }
+            }
+            // 充电：车体轮廓呼吸描边 + 闪电徽标
+            if (charging) {
+                Paint halo = stroke(alpha(0xFF2AF0D0, (int) (95 * pulse)), cw * 0.075f, Paint.Cap.ROUND); halo.setStrokeJoin(Paint.Join.ROUND);
+                c.drawPath(body, halo);
+                Paint edge = stroke(alpha(0xFF7CFFE8, (int) (210 * pulse)), 2.2f, Paint.Cap.ROUND); edge.setStrokeJoin(Paint.Join.ROUND);
+                c.drawPath(body, edge);
+            }
+            if (regen) {
+                Paint edge = stroke(alpha(0xFF3BF0A0, (int) (120 + 80 * pulse)), 1.8f, Paint.Cap.ROUND); edge.setStrokeJoin(Paint.Join.ROUND);
+                c.drawPath(body, edge);
+            }
+            // ---- 车门未关：仅通用整车门提示（四门区域一起琥珀高亮，不指定单门）----
+            if (door) {
+                int da = (int) (255 * doorPulse);
+                Paint dz = fill(alpha(0xFFFFB224, (int) (90 * doorPulse)));
+                Paint dzo = stroke(alpha(0xFFFFD166, da), 2.4f, Paint.Cap.ROUND);
+                for (int side = -1; side <= 1; side += 2) {
+                    float dx0 = side < 0 ? cx - cw * 0.494f : cx + cw * 0.452f;
+                    for (int seg = 0; seg < 2; seg++) {
+                        float y0 = top + L * (seg == 0 ? 0.392f : 0.560f);
+                        float y1 = top + L * (seg == 0 ? 0.545f : 0.708f);
+                        RectF dr = new RectF(dx0, y0, dx0 + cw * 0.042f, y1);
+                        c.drawRoundRect(dr, cw * 0.022f, cw * 0.022f, dz);
+                        c.drawRoundRect(dr, cw * 0.022f, cw * 0.022f, dzo);
+                    }
+                }
+                Paint halo = stroke(alpha(0xFFFFB224, (int) (110 * doorPulse)), cw * 0.050f, Paint.Cap.ROUND); halo.setStrokeJoin(Paint.Join.ROUND);
+                c.drawPath(body, halo);
+                // 通用文字徽标：车门未关（不指明哪扇门）
+                String msg = "车门未关";
+                Paint dpill = fill(alpha(0xFFFFB224, (int) (54 * doorPulse + 32)));
+                Paint dborder = stroke(alpha(0xFFFFC14A, da), 1.8f, Paint.Cap.ROUND);
+                Paint dtxt = text(alpha(0xFFFFD98A, da), Math.max(15f, Math.min(20f, w * 0.085f)), BOLD, Paint.Align.LEFT);
+                float twd = measure(msg, dtxt);
+                float pw0 = twd + 46f, ph0 = 30f, bx0 = cx - pw0 * 0.5f, by0 = y + h - ph0 - 4f;
+                RectF pill = new RectF(bx0, by0, bx0 + pw0, by0 + ph0);
+                c.drawRoundRect(pill, ph0 * 0.5f, ph0 * 0.5f, dpill);
+                c.drawRoundRect(pill, ph0 * 0.5f, ph0 * 0.5f, dborder);
+                Paint.FontMetrics dfm = dtxt.getFontMetrics();
+                c.drawText(msg, bx0 + 33f, by0 + ph0 * 0.5f - (dfm.ascent + dfm.descent) * 0.5f, dtxt);
+                // 小三角 !
+                drawWarnTriangle(c, bx0 + 18f, by0 + ph0 * 0.5f, 9.5f, 0xFFFFC14A, null);
+            }
+
+            // ---- 车锁徽标（左上，矢量挂锁）----
+            float lbx = x + 20f, lby = y + 20f, lbr = 16f;
+            int lockColor = locked == null ? kDim : (locked ? kOk : kWarn);
+            c.drawCircle(lbx, lby, lbr, fill(dk ? 0xDD0A1420 : 0xF2FFFFFF));
+            c.drawCircle(lbx, lby, lbr, stroke(alpha(lockColor, locked == null ? 110 : 200), 1.8f, Paint.Cap.ROUND));
+            drawLockShape(c, lockColor, lbx, lby + 0.5f, 14.5f, locked != null && !locked);
+            // ---- 充电徽标（右上，脉冲光环 + 闪电）----
+            if (charging) {
+                float cbx = x + w - 20f, cby = y + 20f, cbr = 16f;
+                for (int i = 0; i < 2; i++) {
+                    double ph = (now * 0.8 + i * 0.5) % 1.0;
+                    c.drawCircle(cbx, cby, cbr + (float) (14 * ph), stroke(alpha(0xFF3CF0D8, (int) (150 * (1 - ph))), 1.8f, Paint.Cap.ROUND));
+                }
+                c.drawCircle(cbx, cby, cbr, fill(0xFF0B3A3A));
+                c.drawCircle(cbx, cby, cbr, stroke(alpha(0xFF4CFFE0, 220), 1.9f, Paint.Cap.ROUND));
+                drawBolt(c, cbx, cby, 17f, 0xFF7CFFE8);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            c.restoreToCount(save);
+        }
+        return charging || regen || door || brake || (leftOn || rightOn);
+    }
+
+    private static void rndOval(Canvas c, float cx, float cy, float rx, float ry, Paint p) {
+        RectF r = new RectF(cx - rx, cy - ry, cx + rx, cy + ry);
+        c.drawOval(r, p);
+    }
+    private static void drawWarnTriangle(Canvas c, float cx, float cy, float r, int color, Paint unused) {
+        Path t = new Path();
+        t.moveTo(cx, cy - r); t.lineTo(cx + r * 1.05f, cy + r * 0.82f); t.lineTo(cx - r * 1.05f, cy + r * 0.82f); t.close();
+        c.drawPath(t, fill(color));
+        Paint bg = stroke(0xFF1B1408, r * 0.24f, Paint.Cap.ROUND);
+        c.drawLine(cx, cy - r * 0.38f, cx, cy + r * 0.22f, bg);
+        bg.setStrokeWidth(r * 0.28f); c.drawPoint(cx, cy + r * 0.52f, bg);
+    }
+    private static void drawBolt(Canvas c, float cx, float cy, float s, int color) {
+        Path b = new Path();
+        b.moveTo(cx + s * 0.10f, cy - s * 0.52f);
+        b.lineTo(cx - s * 0.36f, cy + s * 0.05f);
+        b.lineTo(cx - s * 0.05f, cy + s * 0.05f);
+        b.lineTo(cx - s * 0.14f, cy + s * 0.54f);
+        b.lineTo(cx + s * 0.38f, cy - s * 0.08f);
+        b.lineTo(cx + s * 0.07f, cy - s * 0.08f);
+        b.close();
+        c.drawPath(b, fill(color));
+    }
+    /** 矢量挂锁：尺寸 s≈14~18；open=true 画开锁（锁梁一侧抬起）。 */
+    private static void drawLockShape(Canvas c, int color, float cx, float cy, float s, boolean open) {
+        Paint p = stroke(color, Math.max(1.6f, s * 0.14f), Paint.Cap.ROUND);
+        Paint f = fill(color);
+        float bw = s * 0.74f, bh = s * 0.56f, by = cy - s * 0.02f;
+        c.drawRoundRect(new RectF(cx - bw * 0.5f, by, cx + bw * 0.5f, by + bh), s * 0.13f, s * 0.13f, f);
+        Paint hole = fill(0xCC0A1420);
+        c.drawCircle(cx, by + bh * 0.42f, s * 0.095f, hole);
+        c.drawRect(cx - s * 0.045f, by + bh * 0.45f, cx + s * 0.045f, by + bh * 0.76f, hole);
+        // 锁梁
+        RectF arc = new RectF(cx - s * 0.29f, cy - s * 0.62f, cx + s * 0.29f, cy - s * 0.04f);
+        if (open) {
+            c.drawArc(arc, 180f, 150f, false, p);
+            c.drawLine(cx + s * 0.035f, cy - s * 0.50f, cx + s * 0.30f, cy - s * 0.52f, p);
+        } else {
+            c.drawArc(arc, 180f, 180f, false, p);
+            c.drawLine(cx - s * 0.29f, cy - s * 0.33f, cx - s * 0.29f, by + 1f, p);
+            c.drawLine(cx + s * 0.29f, cy - s * 0.33f, cx + s * 0.29f, by + 1f, p);
+        }
+    }
+
+    // =====================================================================================
+    // 3) 顶栏状态 chips（灰=未激活/未知，彩色=可靠激活；纯显示，不是车控按钮）
+    // =====================================================================================
+    private static final class Chip {
+        String label, icon; int color; boolean active;
+        Chip(String label, String icon, int color, boolean active) { this.label = label; this.icon = icon; this.color = color; this.active = active; }
+    }
+    public static void drawChips(Canvas c, JSONObject l, Map<String, Object> s, long nowMs) {
+        if (s == null) s = new java.util.HashMap<String, Object>();
+        boolean dk = dark(s);
+        float x = lf(l, "x", 430), y = lf(l, "y", 42), w = lf(l, "w", 1188), h = lf(l, "h", 52);
+        int kOk = col(dk, D_OK, L_OK), kWarn = col(dk, D_WARN, L_WARN), kAmber = col(dk, D_AMBER, L_AMBER), kErr = col(dk, 0xFFFF6161, L_ERROR),
+                kCyan = col(dk, 0xFF2CE6C4, 0xFF0E9BD8), kMuted = col(dk, 0xFF8196B0, 0xFF7A8DA3);
+        boolean isReady = truthy(s.get("vehicle.isReady"));
+        Object lk = s.get("vehicle.locked"); Boolean locked = null;
+        if (lk instanceof Boolean) locked = (Boolean) lk;
+        else { String lt = String.valueOf(s.get("vehicle.lockText")); if ("已锁".equals(lt)) locked = Boolean.TRUE; else if ("未锁".equals(lt)) locked = Boolean.FALSE; }
+        boolean charging = truthy(s.get("vehicle.extCharging"));
+        double pw = num(s.get("vehicle.powerValue"), 0);
+        boolean regen = !charging && pw < -1.0;
+        boolean brake = "开".equals(String.valueOf(s.get("vehicle.brakeLampText")));
+        boolean hazard = truthy(s.get("vehicle.hazardOn"));
+        boolean leftOn = (truthy(s.get("vehicle.leftTurnOn")) || hazard) && truthy(s.get("vehicle.turnBlinkOn"));
+        boolean rightOn = (truthy(s.get("vehicle.rightTurnOn")) || hazard) && truthy(s.get("vehicle.turnBlinkOn"));
+        int faults = (int) Math.max(0, num(s.get("vehicle.faultCount"), 0));
+        List<Chip> chips = new ArrayList<>();
+        chips.add(new Chip("READY", "ready", kOk, isReady));
+        if (locked == null) chips.add(new Chip("车锁 --", "lock", kMuted, false));
+        else if (locked) chips.add(new Chip("已锁", "lock", kOk, true));
+        else chips.add(new Chip("未锁", "unlock", kWarn, true));
+        chips.add(new Chip("左转", "left", kAmber, leftOn));
+        chips.add(new Chip("右转", "right", kAmber, rightOn));
+        chips.add(new Chip("双闪", "hazard", kAmber, hazard && truthy(s.get("vehicle.turnBlinkOn"))));
+        chips.add(new Chip("刹车灯", "brake", dk ? 0xFFFF5A5A : L_ERROR, brake));
+        chips.add(new Chip("能量回收", "regen", kOk, regen));
+        chips.add(new Chip("充电中", "charge", kCyan, charging));
+        chips.add(new Chip("故障 " + faults, "fault", kErr, faults > 0));
+
+        Paint tp = text(kMuted, 20f, MED, Paint.Align.LEFT);
+        float iconR = 9.2f, iconGap = 7f, padH = 13f, gap = 8f, chipH = 40f;
+        float total = 0f;
+        float[] tws = new float[chips.size()];
+        for (int i = 0; i < chips.size(); i++) {
+            tws[i] = measure(chips.get(i).label, tp);
+            total += padH + iconR * 2f + iconGap + tws[i] + padH;
+        }
+        total += gap * (chips.size() - 1);
+        float scale = Math.min(1f, w / total);
+        float startX = x + (w - total * scale) * 0.5f, baseY = y + (h - chipH * scale) * 0.5f;
+        int save = c.save();
+        try {
+            c.clipRect(0f, 0f, 2048f, 768f);
+            c.translate(startX, baseY); c.scale(scale, scale);
+            float cur = 0f;
+            for (int i = 0; i < chips.size(); i++) {
+                Chip ch = chips.get(i);
+                float cw0 = padH + iconR * 2f + iconGap + tws[i] + padH;
+                RectF r = new RectF(cur, 0f, cur + cw0, chipH);
+                if (ch.active) {
+                    c.drawRoundRect(r, chipH * 0.5f, chipH * 0.5f, fill(alpha(ch.color, dk ? 44 : 36)));
+                    c.drawRoundRect(r, chipH * 0.5f, chipH * 0.5f, stroke(alpha(ch.color, dk ? 190 : 210), 1.8f, Paint.Cap.ROUND));
+                    // 左侧一点内发光感的强调条
+                    c.drawRoundRect(new RectF(cur + 5f, chipH * 0.5f - 9f, cur + 7.2f, chipH * 0.5f + 9f), 1.2f, 1.2f, fill(alpha(ch.color, 220)));
+                } else {
+                    c.drawRoundRect(r, chipH * 0.5f, chipH * 0.5f, fill(col(dk, 0xB80D1724, 0xD9FFFFFF)));
+                    c.drawRoundRect(r, chipH * 0.5f, chipH * 0.5f, stroke(col(dk, 0x553A506B, 0x55415A78), 1.4f, Paint.Cap.ROUND));
+                }
+                int tc = ch.active ? ch.color : kMuted;
+                float ix = cur + padH + iconR, iy = chipH * 0.5f;
+                drawChipIcon(c, ch.icon, ix, iy, iconR, tc, ch.active, dk);
+                tp.setColor(tc);
+                Paint.FontMetrics fm = tp.getFontMetrics();
+                c.drawText(ch.label, cur + padH + iconR * 2f + iconGap, iy - (fm.ascent + fm.descent) * 0.5f, tp);
+                cur += cw0 + gap;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            c.restoreToCount(save);
+        }
+    }
+
+    private static void drawChipIcon(Canvas c, String icon, float cx, float cy, float r, int color, boolean active, boolean dk) {
+        if ("ready".equals(icon)) {
+            c.drawCircle(cx, cy, r * 0.86f, stroke(color, r * 0.22f, Paint.Cap.ROUND));
+            Paint ck = stroke(color, r * 0.24f, Paint.Cap.ROUND);
+            Path p = new Path(); p.moveTo(cx - r * 0.42f, cy + r * 0.03f); p.lineTo(cx - r * 0.08f, cy + r * 0.36f); p.lineTo(cx + r * 0.48f, cy - r * 0.34f);
+            c.drawPath(p, ck);
+        } else if ("lock".equals(icon) || "unlock".equals(icon)) {
+            drawLockShape(c, color, cx, cy, r * 1.75f, "unlock".equals(icon));
+        } else if ("left".equals(icon) || "right".equals(icon)) {
+            float dir = "left".equals(icon) ? -1f : 1f;
+            Path p = new Path();
+            p.moveTo(cx + dir * r * 0.82f, cy);
+            p.lineTo(cx - dir * r * 0.62f, cy - r * 0.80f);
+            p.lineTo(cx - dir * r * 0.30f, cy);
+            p.lineTo(cx - dir * r * 0.62f, cy + r * 0.80f);
+            p.close();
+            c.drawPath(p, fill(color));
+        } else if ("hazard".equals(icon)) {
+            drawWarnTriangle(c, cx, cy, r * 0.92f, color, null);
+        } else if ("brake".equals(icon)) {
+            c.drawCircle(cx, cy, r * 0.78f, stroke(color, r * 0.22f, Paint.Cap.ROUND));
+            c.drawArc(new RectF(cx - r * 0.38f, cy - r * 1.10f, cx + r * 0.38f, cy + r * 1.10f), -58f, 116f, false, stroke(color, r * 0.20f, Paint.Cap.ROUND));
+            c.drawArc(new RectF(cx - r * 0.38f, cy - r * 1.10f, cx + r * 0.38f, cy + r * 1.10f), 122f, 116f, false, stroke(color, r * 0.20f, Paint.Cap.ROUND));
+            c.drawLine(cx, cy - r * 0.40f, cx, cy + r * 0.12f, stroke(color, r * 0.22f, Paint.Cap.ROUND));
+            c.drawPoint(cx, cy + r * 0.42f, stroke(color, r * 0.28f, Paint.Cap.ROUND));
+        } else if ("regen".equals(icon)) {
+            Paint p = stroke(color, r * 0.22f, Paint.Cap.ROUND);
+            RectF ov = new RectF(cx - r * 0.74f, cy - r * 0.74f, cx + r * 0.74f, cy + r * 0.74f);
+            c.drawArc(ov, -55f, 285f, false, p);
+            // 箭头位于 -55° 端，切线方向指向下方
+            double th = Math.toRadians(-55);
+            float ex = cx + (float) Math.cos(th) * r * 0.74f, ey = cy + (float) Math.sin(th) * r * 0.74f;
+            Path ah = new Path();
+            ah.moveTo(ex - r * 0.05f, ey + r * 0.52f);
+            ah.lineTo(ex - r * 0.44f, ey - r * 0.08f);
+            ah.lineTo(ex + r * 0.42f, ey - r * 0.10f);
+            ah.close();
+            c.drawPath(ah, fill(color));
+        } else if ("charge".equals(icon)) {
+            drawBolt(c, cx, cy, r * 1.95f, color);
+        } else if ("fault".equals(icon)) {
+            Paint p = stroke(color, r * 0.24f, Paint.Cap.ROUND);
+            Path t = new Path();
+            t.moveTo(cx, cy - r * 0.86f); t.lineTo(cx + r * 0.92f, cy + r * 0.72f); t.lineTo(cx - r * 0.92f, cy + r * 0.72f); t.close();
+            c.drawPath(t, p);
+            c.drawLine(cx, cy - r * 0.32f, cx, cy + r * 0.18f, p);
+            c.drawPoint(cx, cy + r * 0.45f, stroke(color, r * 0.30f, Paint.Cap.ROUND));
+        }
+    }
+}

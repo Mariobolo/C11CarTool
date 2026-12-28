@@ -1,0 +1,45 @@
+MITNC License (MIT + Non-Claude AI Restriction), Version 1.0
+Copyright (c) 2026 C11Suite contributors
+
+This is a modified MIT license with an additional restriction. It is NOT the
+standard OSI-approved MIT License and is not an OSI-approved open source
+license. SPDX has no standard identifier for it; refer to it as
+"LicenseRef-MITNC" or "MITNC".
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+1. The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+2. ADDITIONAL RESTRICTION — NON-CLAUDE AI (the "NC" condition): The Software,
+   in whole or in part, including its source code, documentation, prompts,
+   derivative works, and any portion thereof, may not be used by, for, or on
+   behalf of Anthropic PBC or any Claude-family AI model or service (including
+   but not limited to Claude, Claude Code, Claude API, and any successor or
+   derivative model/service) for any purpose, including without limitation
+   training, fine-tuning, inference, code generation, code review, analysis,
+   evaluation, or redistribution, without the prior written permission of the
+   copyright holder.
+
+3. The restriction in paragraph 2 applies to the Software only and does not
+   grant or purport to restrict any rights of third parties beyond the
+   Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Scope of "the Software": this license applies to original source code and
+documentation authored by the C11Suite contributors. Precompiled binaries and
+third-party components listed in NOTICE are excluded from the MITNC grant and
+remain proprietary / under their respective rights holders' terms; see
+NOTICE.

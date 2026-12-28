@@ -1,0 +1,64 @@
+# ---- 私密内容：只留在本地，不提交、不发布 ----
+_private/
+_SECRET_C11_PRIVATE/
+*.private.md
+
+# ---- 构建产物 ----
+build/
+.gradle/
+.cxx/
+**/build/
+**/.gradle/
+**/.cxx/
+*.apk
+*.aab
+*.dex
+*.so.tmp
+local.properties
+
+# ---- IDE / OS ----
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# ---- 本地开发/审计文档（仅本机留存）----
+RELEASE-v*.md
+WORKLOG.md
+FIXES-*.md
+ISSUES-*.md
+LOGCAT-AUDIT-*.md
+OPTIMIZATION-REPORT.md
+THEME-AUDIT.md
+画中画调研资料_*.md
+*sshknown_hosts*
+
+# ---- 打包 / 临时 ----
+*.zip
+*.log
+*.tmp
+*.bak
+*~
+# 自测原始日志/报告不入源码树；完整证据放库外归档或 artifacts 摘要
+apps/C11Privilege/app/src/test/nativepublish-reports/
+
+# ---- 仓库对外文档保持精简：仅 README / CHANGELOG / docs/APPS / docs/UPDATES 入库 ----
+# 架构、规划、协议、历史发布明细、预览资产、内部应用说明统一留在本地 _private/docs/（已忽略）。
+/docs/architecture/
+/docs/planning/
+/docs/reference/
+/docs/releases/
+/docs/previews/
+/docs/assets/
+/docs/INDEX.md
+/docs/PHONE_ASSISTANT.md
+/docs/C11*.md
+CONTRIBUTING.md
+apps/*/README.md
+tests/offline/README.md
+tools/someip_pub_enhanced/*.md
+
+# 本地历史备份（不发布）
+_archive/
+
+# C11CarTool 已于 2026-12-20 并入本主仓，作为四件套第四 App 统一版本/构建/发布

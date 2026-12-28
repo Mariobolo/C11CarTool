@@ -1,0 +1,207 @@
+PASS A1 argv[0] helper path (actual=/dev/someip_enh/someip_pub_enhanced, expected=/dev/someip_enh/someip_pub_enhanced)
+PASS A1 argv has --app c11test_pub
+PASS A1 argv has --service 32785
+PASS A1 argv has --instance 32786
+PASS A1 argv has --group 32768
+PASS A1 argv has --event 1004
+PASS A1 argv has --value 1
+PASS A1 argv has --reliability udp
+PASS A1 argv has --count 1 / --interval-ms 100 / --timeout-ms 8000 / --stop-ms 300
+PASS A1 argv no shell metacharacters
+PASS A1 buildArgv matches argv (actual=[/dev/someip_enh/someip_pub_enhanced, --app, c11test_pub, --service, 32785, --instance, 32786, --group, 32768, --event, 1004, --value, 1, --reliability, udp, --count, 1, --interval-ms, 100, --timeout-ms, 8000, --stop-ms, 300], expected=[/dev/someip_enh/someip_pub_enhanced, --app, c11test_pub, --service, 32785, --instance, 32786, --group, 32768, --event, 1004, --value, 1, --reliability, udp, --count, 1, --interval-ms, 100, --timeout-ms, 8000, --stop-ms, 300])
+PASS A1 hardTimeoutMs finite & bounded
+PASS A2 groups deduped (actual=[32768, 32769], expected=[32768, 32769])
+PASS A2 event specs (actual=[1004:tcp, 1005:udp], expected=[1004:tcp, 1005:udp])
+PASS A2 argv has --event 1004:tcp and 1005:udp
+PASS A2 reliability both
+PASS A2 max bounds accepted
+PASS A3 hex emitted as --hex without prefix
+PASS A4 pulse argv
+PASS A5 check-lib argv (actual=[/dev/someip_enh/someip_pub_enhanced, --check-lib], expected=[/dev/someip_enh/someip_pub_enhanced, --check-lib])
+PASS A5 check-lib never emits --allow-unverified-lib
+PASS B1 occupied app car_maincar_sub: field (actual=app, expected=app)
+PASS B1 occupied app camera_face_pub: field (actual=app, expected=app)
+PASS B1 occupied app car_main_pub: field (actual=app, expected=app)
+PASS B1 occupied app gaode_pub: field (actual=app, expected=app)
+PASS B1 occupied app camera_face_sub: field (actual=app, expected=app)
+PASS B1 occupied app car_maincar_pub: field (actual=app, expected=app)
+PASS B1 occupied app meditation_pub: field (actual=app, expected=app)
+PASS B1 allowOccupied opt-in works
+PASS B2 app uppercase: field (actual=app, expected=app)
+PASS B2 app dash: field (actual=app, expected=app)
+PASS B2 app semicolon: field (actual=app, expected=app)
+PASS B2 app empty: field (actual=app, expected=app)
+PASS B2 app null: field (actual=app, expected=app)
+PASS B2 app 65 chars: field (actual=app, expected=app)
+PASS B2 app 64 chars accepted
+PASS B3 service 0: field (actual=service, expected=service)
+PASS B3 service 65536: field (actual=service, expected=service)
+PASS B3 service -1: field (actual=service, expected=service)
+PASS B3 instance 65536: field (actual=instance, expected=instance)
+PASS B3 group 65536: field (actual=group, expected=group)
+PASS B3 event 65536: field (actual=event, expected=event)
+PASS B3 duplicate event: field (actual=event, expected=event)
+PASS B3 no group: field (actual=group, expected=group)
+PASS B3 no event: field (actual=event, expected=event)
+PASS B3 missing service: field (actual=service, expected=service)
+PASS B3 missing instance: field (actual=instance, expected=instance)
+PASS B3 event 0/group 0/instance 0 accepted
+PASS B4 reliability tcp,UDP: field (actual=reliability, expected=reliability)
+PASS B4 reliability empty: field (actual=reliability, expected=reliability)
+PASS B4 reliability null: field (actual=reliability, expected=reliability)
+PASS B4 reliability tcp accepted
+PASS B4 reliability both accepted
+PASS B4 event bad protocol: field (actual=event, expected=event)
+PASS B5 count 0: field (actual=count, expected=count)
+PASS B5 count 1001: field (actual=count, expected=count)
+PASS B5 interval 9: field (actual=interval-ms, expected=interval-ms)
+PASS B5 interval 60001: field (actual=interval-ms, expected=interval-ms)
+PASS B5 timeout 499: field (actual=timeout-ms, expected=timeout-ms)
+PASS B5 timeout 30001: field (actual=timeout-ms, expected=timeout-ms)
+PASS B5 stop 5001: field (actual=stop-ms, expected=stop-ms)
+PASS B5 hard timeout 499: field (actual=hard-timeout-ms, expected=hard-timeout-ms)
+PASS B5 hard timeout 60001: field (actual=hard-timeout-ms, expected=hard-timeout-ms)
+PASS B5 pulse gap 49: field (actual=pulse-gap-ms, expected=pulse-gap-ms)
+PASS B5 pulse gap 5001: field (actual=pulse-gap-ms, expected=pulse-gap-ms)
+PASS B5 pulse interval < gap: field (actual=interval-ms, expected=interval-ms)
+PASS B5 pulse missing low: field (actual=pulse, expected=pulse)
+PASS B5 pulse with global value: field (actual=pulse, expected=pulse)
+PASS B5 pulse 100/100 accepted
+PASS B6 value empty: field (actual=value, expected=value)
+PASS B6 value null: field (actual=value, expected=value)
+PASS B6 value control char: field (actual=value, expected=value)
+PASS B6 value overlong 65536B: field (actual=value, expected=value)
+PASS B6 hex empty: field (actual=value, expected=value)
+PASS B6 hex odd: field (actual=value, expected=value)
+PASS B6 hex nonhex: field (actual=value, expected=value)
+PASS B6 hex injection: field (actual=value, expected=value)
+PASS B6 hex overlong 65536B: field (actual=value, expected=value)
+PASS B6 hex exact 65535B accepted
+PASS B6 literal exact 65535B accepted
+PASS B6 pulse-high bad hex: field (actual=pulse-high, expected=pulse-high)
+PASS B6 pulse-low empty: field (actual=pulse-low, expected=pulse-low)
+PASS B7 allowUnverifiedLib: field (actual=allow-unverified-lib, expected=allow-unverified-lib)
+PASS B7 helper path with ..: field (actual=helper-path, expected=helper-path)
+PASS B7 helper path with semicolon: field (actual=helper-path, expected=helper-path)
+PASS B7 helper path relative: field (actual=helper-path, expected=helper-path)
+PASS B7 helper path empty: field (actual=helper-path, expected=helper-path)
+PASS B7 custom safe helper path accepted
+PASS C1 classify 0 (actual=OK, expected=OK)
+PASS C1 classify 2 (actual=BAD_ARGS, expected=BAD_ARGS)
+PASS C1 classify 3 (actual=LIB_VERIFY_FAILED, expected=LIB_VERIFY_FAILED)
+PASS C1 classify 4 (actual=INIT_FAILED, expected=INIT_FAILED)
+PASS C1 classify 5 (actual=REG_TIMEOUT, expected=REG_TIMEOUT)
+PASS C1 classify 6 (actual=REG_LOST, expected=REG_LOST)
+PASS C1 classify 7 (actual=INTERRUPTED, expected=INTERRUPTED)
+PASS C1 classify 8 (actual=STOP_FAILED, expected=STOP_FAILED)
+PASS C1 classify 137 (actual=UNKNOWN, expected=UNKNOWN)
+PASS C1 classify -1 (actual=UNKNOWN, expected=UNKNOWN)
+PASS C2 exit 0 status (actual=OK, expected=OK)
+PASS C2 exit 0 exitCode (actual=0, expected=0)
+PASS C2 exit 0 attempted=true
+PASS C2 exit 0 deliveredKnown=false
+PASS C2 exit 0 logTail kept
+PASS C2 exit 0 warnings present
+PASS C2 exit 2 status (actual=BAD_ARGS, expected=BAD_ARGS)
+PASS C2 exit 2 exitCode (actual=2, expected=2)
+PASS C2 exit 2 attempted=true
+PASS C2 exit 2 deliveredKnown=false
+PASS C2 exit 2 logTail kept
+PASS C2 exit 2 warnings present
+PASS C2 exit 3 status (actual=LIB_VERIFY_FAILED, expected=LIB_VERIFY_FAILED)
+PASS C2 exit 3 exitCode (actual=3, expected=3)
+PASS C2 exit 3 attempted=true
+PASS C2 exit 3 deliveredKnown=false
+PASS C2 exit 3 logTail kept
+PASS C2 exit 3 warnings present
+PASS C2 exit 4 status (actual=INIT_FAILED, expected=INIT_FAILED)
+PASS C2 exit 4 exitCode (actual=4, expected=4)
+PASS C2 exit 4 attempted=true
+PASS C2 exit 4 deliveredKnown=false
+PASS C2 exit 4 logTail kept
+PASS C2 exit 4 warnings present
+PASS C2 exit 5 status (actual=REG_TIMEOUT, expected=REG_TIMEOUT)
+PASS C2 exit 5 exitCode (actual=5, expected=5)
+PASS C2 exit 5 attempted=true
+PASS C2 exit 5 deliveredKnown=false
+PASS C2 exit 5 logTail kept
+PASS C2 exit 5 warnings present
+PASS C2 exit 6 status (actual=REG_LOST, expected=REG_LOST)
+PASS C2 exit 6 exitCode (actual=6, expected=6)
+PASS C2 exit 6 attempted=true
+PASS C2 exit 6 deliveredKnown=false
+PASS C2 exit 6 logTail kept
+PASS C2 exit 6 warnings present
+PASS C2 exit 7 status (actual=INTERRUPTED, expected=INTERRUPTED)
+PASS C2 exit 7 exitCode (actual=7, expected=7)
+PASS C2 exit 7 attempted=true
+PASS C2 exit 7 deliveredKnown=false
+PASS C2 exit 7 logTail kept
+PASS C2 exit 7 warnings present
+PASS C2 exit 8 status (actual=STOP_FAILED, expected=STOP_FAILED)
+PASS C2 exit 8 exitCode (actual=8, expected=8)
+PASS C2 exit 8 attempted=true
+PASS C2 exit 8 deliveredKnown=false
+PASS C2 exit 8 logTail kept
+PASS C2 exit 8 warnings present
+PASS C2 exit 99 status (actual=UNKNOWN, expected=UNKNOWN)
+PASS C2 exit 99 exitCode (actual=99, expected=99)
+PASS C2 exit 99 attempted=true
+PASS C2 exit 99 deliveredKnown=false
+PASS C2 exit 99 logTail kept
+PASS C2 exit 99 warnings present
+PASS D1 no RouteState status (actual=ROUTE_NOT_READY, expected=ROUTE_NOT_READY)
+PASS D1 no RouteState attempted=false
+PASS D1 no RouteState deliveredKnown=false
+PASS D2 route=0 status (actual=ROUTE_NOT_READY, expected=ROUTE_NOT_READY)
+PASS D2 route=0 reason mentions 0
+PASS D2b route=0 starter calls (actual=0, expected=0)
+PASS D2b route=0 attempted=false
+PASS D3 first process started
+PASS D3 concurrent status (actual=BUSY, expected=BUSY)
+PASS D3 concurrent attempted=false
+PASS D3 concurrent did not start second process (actual=1, expected=1)
+PASS D3 first run finished
+PASS D4 first run OK (actual=OK, expected=OK)
+PASS D4 within minInterval status (actual=THROTTLED, expected=THROTTLED)
+PASS D4 throttled attempted=false
+PASS D4 throttled starter calls (actual=1, expected=1)
+PASS D4 after minInterval status (actual=OK, expected=OK)
+PASS D4 starter calls after cooldown (actual=2, expected=2)
+PASS E1 timeout status (actual=TIMEOUT, expected=TIMEOUT)
+PASS E1 timeout flagged
+PASS E1 timeout attempted=true
+PASS E1 timeout exitCode=NO_EXIT_CODE
+PASS E1 timeout deliveredKnown=false
+PASS E1 destroy called
+PASS E1 destroyForcibly called
+PASS E1 bounded by hard timeout
+PASS E1 logTail captured
+PASS E1 timeout warning mentions残留
+PASS E2 destroy throws => still ST_TIMEOUT (actual=TIMEOUT, expected=TIMEOUT)
+PASS E2 timedOut/attempted true, exit=-1, deliveredKnown=false
+PASS E2 destroy attempted and destroyForcibly still called
+PASS E2 warnings mention残留
+PASS E2 reason mentions cleanup exception
+PASS E2 log tail still captured
+PASS E3 both cleanup calls throw => still ST_TIMEOUT (actual=TIMEOUT, expected=TIMEOUT)
+PASS E3 both destroy and force attempted
+PASS E3 timeout flags intact
+PASS E3 warnings mention清理异常/残留
+PASS E3 reason mentions destroyForcibly
+PASS E4 waitFor interrupted => ST_INTERRUPTED, cleanup does not propagate (actual=INTERRUPTED, expected=INTERRUPTED)
+PASS E4 interrupt cleanup attempted destroy/destroyForcibly
+PASS E4 reason says interrupt and cleanup attempted
+PASS E4 interrupt flag preserved by guard
+PASS E5 cross-boundary UTF-8 exit 0 (actual=OK, expected=OK)
+PASS E5 no U+FFFD replacement character
+PASS E5 tail keeps END and CJK
+PASS E5 logTail bounded to 2000 chars
+PASS E5b over-cap stream tail bounded and intact
+PASS F1 async callback invoked
+PASS F1 async status (actual=OK, expected=OK)
+PASS F1 callback matches future (actual=com.c11.cartool.someip.EnhancedHelperGuard$Result@41cf53f9, expected=com.c11.cartool.someip.EnhancedHelperGuard$Result@41cf53f9)
+PASS F1 async deliveredKnown=false
+PASS G1 shared guard rejects unconfigured route (actual=ROUTE_NOT_READY, expected=ROUTE_NOT_READY)
+==================================================
+EnhancedHelperGuardSelfTest: passed=205 failed=0

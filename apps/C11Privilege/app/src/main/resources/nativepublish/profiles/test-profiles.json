@@ -1,0 +1,39 @@
+[
+  {
+    "schemaVersion": 1,
+    "id": "c11test_pub",
+    "tier": "TEST",
+    "appName": "c11test_pub",
+    "serviceRange": {"min": 1, "max": 65535},
+    "instanceRange": {"min": 0, "max": 65535},
+    "groupRanges": [{"min": 0, "max": 65535}],
+    "eventRanges": [{"min": 0, "max": 65535}],
+    "allowedOperations": ["SINGLE_PUBLISH", "MULTI_EVENT", "PULSE", "PERIODIC"],
+    "allowedProtocols": ["udp", "tcp", "both"],
+    "allowedProviders": ["c11d-helper"],
+    "allowedCallers": ["native2"],
+    "allowedEnvironments": ["TEST_BENCH", "VEHICLE_PARKED"],
+    "limits": {
+      "maxGroups": 8,
+      "maxEvents": 16,
+      "count": {"min": 1, "max": 1000},
+      "intervalMs": {"min": 10, "max": 60000},
+      "timeoutMs": {"min": 500, "max": 30000},
+      "stopMs": {"min": 0, "max": 5000},
+      "pulseGapMs": {"min": 50, "max": 5000},
+      "maxHardTimeoutMs": 28000,
+      "deriveExtraMs": 2000,
+      "maxPayloadBytes": 65535
+    },
+    "requiredEvidence": "PROVIDER_REPORTED",
+    "risk": "LOW",
+    "validFromMs": 1798329600000,
+    "validUntilMs": 1829865600000,
+    "approval": {
+      "status": "APPROVED",
+      "approvedBy": "test-fixture",
+      "approvedAtMs": 1798329600000,
+      "expiresAtMs": 1829865600000
+    }
+  }
+]

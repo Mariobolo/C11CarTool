@@ -1,0 +1,35 @@
+# Build
+build/
+.gradle/
+local.properties
+*.apk
+!app/src/main/assets/boost/c11_boost.apk
+*.aab
+*.log
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# OS
+Thumbs.db
+*sshknown_hosts*
+
+# Local-only working/audit docs (kept on disk, not published to GitHub)
+/FIXES-*.md
+/ISSUES-*.md
+/LOGCAT-AUDIT-*.md
+/OPTIMIZATION-REPORT.md
+/RELEASE-v*.md
+/THEME-AUDIT.md
+/WORKLOG.md
+
+# CMake build artifacts
+.cxx/
+**/.cxx/
+
+# 原生载荷资产（2026-12-17 起随公开仓库提交预编译二进制，保证 clone 后可直接 assembleDebug）
+# 当前必需：assets/dfx、assets/pubinit、assets/someip/vsomeip_sub
+# 兼容保留：assets/someip/c11sub（旧 SOME/IP-SD/UDP 采样路径）
+# 已废弃并删除：assets/bridge.dex（旧 BridgeServer/通道3）、assets/splicehelper（无引用）

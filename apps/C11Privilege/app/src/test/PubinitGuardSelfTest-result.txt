@@ -1,0 +1,216 @@
+﻿PASS A1 clean+registered: success=true
+PASS A1 registered=true
+PASS A1 deliveryKnown=true
+PASS A1 attempted=true
+PASS A1 notified=true
+PASS A1 helperCompleted=true
+PASS A1 status (actual=ok, expected=ok)
+PASS A1 errorCode (actual=null, expected=null)
+PASS A1 evidence (actual=helper_log+logcat, expected=helper_log+logcat)
+PASS A1 registrationEvidence (actual=positive, expected=positive)
+PASS A1 warnings mention reliability
+PASS A1 warnings disclaim peer ack
+PASS A2 not_registered: success=false
+PASS A2 not_registered: registered=false
+PASS A2 not_registered: deliveryKnown=false
+PASS A2 not_registered: status (actual=not_registered, expected=not_registered)
+PASS A2 not_registered: errorCode (actual=PUBINIT_NOT_REGISTERED, expected=PUBINIT_NOT_REGISTERED)
+PASS A2 notified raw=true (helper printed notify returned)
+PASS A2 attempted=true
+PASS A2 helperCompleted=false (definite failure)
+PASS A2 registrationEvidence (actual=negative, expected=negative)
+PASS A2 no success true in serialized concept
+PASS A3 init_failed: success=false
+PASS A3 init_failed: registered=false
+PASS A3 init_failed: deliveryKnown=false
+PASS A3 init_failed: status (actual=init_failed, expected=init_failed)
+PASS A3 init_failed: errorCode (actual=PUBINIT_INIT_FAILED, expected=PUBINIT_INIT_FAILED)
+PASS A3b init_failed from helper log: success=false
+PASS A3b init_failed from helper log: registered=false
+PASS A3b init_failed from helper log: deliveryKnown=false
+PASS A3b init_failed from helper log: status (actual=init_failed, expected=init_failed)
+PASS A3b init_failed from helper log: errorCode (actual=PUBINIT_INIT_FAILED, expected=PUBINIT_INIT_FAILED)
+PASS A4 missing(null): success=false
+PASS A4 missing(null): registered=false
+PASS A4 missing(null): deliveryKnown=false
+PASS A4 missing(null): status (actual=missing, expected=missing)
+PASS A4 missing(null): errorCode (actual=PUBINIT_LOG_MISSING, expected=PUBINIT_LOG_MISSING)
+PASS A4 missing attempted=false
+PASS A4 missing(empty string): success=false
+PASS A4 missing(empty string): registered=false
+PASS A4 missing(empty string): deliveryKnown=false
+PASS A4 missing(empty string): status (actual=missing, expected=missing)
+PASS A4 missing(empty string): errorCode (actual=PUBINIT_LOG_MISSING, expected=PUBINIT_LOG_MISSING)
+PASS A4 empty(whitespace): success=false
+PASS A4 empty(whitespace): registered=false
+PASS A4 empty(whitespace): deliveryKnown=false
+PASS A4 empty(whitespace): status (actual=empty, expected=empty)
+PASS A4 empty(whitespace): errorCode (actual=PUBINIT_LOG_EMPTY, expected=PUBINIT_LOG_EMPTY)
+PASS A5a stale by mtime: success=false
+PASS A5a stale by mtime: registered=false
+PASS A5a stale by mtime: deliveryKnown=false
+PASS A5a stale by mtime: status (actual=stale, expected=stale)
+PASS A5a stale by mtime: errorCode (actual=PUBINIT_LOG_STALE, expected=PUBINIT_LOG_STALE)
+PASS A5a attempted=false (not this run)
+PASS A5a notified=false even though old log had notify returned
+PASS A5b stale by unchanged snapshot: success=false
+PASS A5b stale by unchanged snapshot: registered=false
+PASS A5b stale by unchanged snapshot: deliveryKnown=false
+PASS A5b stale by unchanged snapshot: status (actual=stale, expected=stale)
+PASS A5b stale by unchanged snapshot: errorCode (actual=PUBINIT_LOG_STALE, expected=PUBINIT_LOG_STALE)
+PASS A5c fresh within tolerance not stale: success=true
+PASS A6 console unavailable: success=false
+PASS A6 console unavailable: registered=false
+PASS A6 console unavailable: deliveryKnown=false
+PASS A6 console unavailable: status (actual=unverified, expected=unverified)
+PASS A6 console unavailable: errorCode (actual=PUBINIT_CONSOLE_UNAVAILABLE, expected=PUBINIT_CONSOLE_UNAVAILABLE)
+PASS A6 attempted=true
+PASS A6 notified=true
+PASS A6 helperCompleted=true
+PASS A6 registrationEvidence (actual=unknown, expected=unknown)
+PASS A6 evidence (actual=helper_log, expected=helper_log)
+PASS A6b console whitespace only: success=false
+PASS A6b console whitespace only: registered=false
+PASS A6b console whitespace only: deliveryKnown=false
+PASS A6b console whitespace only: status (actual=unverified, expected=unverified)
+PASS A6b console whitespace only: errorCode (actual=PUBINIT_CONSOLE_UNAVAILABLE, expected=PUBINIT_CONSOLE_UNAVAILABLE)
+PASS A7 old-window registered line ignored: success=false
+PASS A7 old-window registered line ignored: registered=false
+PASS A7 old-window registered line ignored: deliveryKnown=false
+PASS A7 old-window registered line ignored: status (actual=unverified, expected=unverified)
+PASS A7 old-window registered line ignored: errorCode (actual=PUBINIT_REGISTRATION_UNVERIFIED, expected=PUBINIT_REGISTRATION_UNVERIFIED)
+PASS A7 attempted=true
+PASS A7 helperCompleted=true
+PASS A7 registrationEvidence (actual=none, expected=none)
+PASS A7 warnings mention silent drop
+PASS A7b positive then negative => negative wins: success=false
+PASS A7b positive then negative => negative wins: registered=false
+PASS A7b positive then negative => negative wins: deliveryKnown=false
+PASS A7b positive then negative => negative wins: status (actual=not_registered, expected=not_registered)
+PASS A7b positive then negative => negative wins: errorCode (actual=PUBINIT_NOT_REGISTERED, expected=PUBINIT_NOT_REGISTERED)
+PASS A7c registered then unregistered => unregistered: success=false
+PASS A7c registered then unregistered => unregistered: registered=false
+PASS A7c registered then unregistered => unregistered: deliveryKnown=false
+PASS A7c registered then unregistered => unregistered: status (actual=unregistered, expected=unregistered)
+PASS A7c registered then unregistered => unregistered: errorCode (actual=PUBINIT_UNREGISTERED, expected=PUBINIT_UNREGISTERED)
+PASS A7d reconnect failure: success=false
+PASS A7d reconnect failure: registered=false
+PASS A7d reconnect failure: deliveryKnown=false
+PASS A7d reconnect failure: status (actual=registration_failed, expected=registration_failed)
+PASS A7d reconnect failure: errorCode (actual=PUBINIT_REGISTRATION_FAILED, expected=PUBINIT_REGISTRATION_FAILED)
+PASS A8 dlopen FAIL: success=false
+PASS A8 dlopen FAIL: registered=false
+PASS A8 dlopen FAIL: deliveryKnown=false
+PASS A8 dlopen FAIL: status (actual=helper_load_failed, expected=helper_load_failed)
+PASS A8 dlopen FAIL: errorCode (actual=PUBINIT_HELPER_LOAD_FAILED, expected=PUBINIT_HELPER_LOAD_FAILED)
+PASS A8 attempted=true
+PASS A8b dlsym FAIL: success=false
+PASS A8b dlsym FAIL: registered=false
+PASS A8b dlsym FAIL: deliveryKnown=false
+PASS A8b dlsym FAIL: status (actual=helper_load_failed, expected=helper_load_failed)
+PASS A8b dlsym FAIL: errorCode (actual=PUBINIT_HELPER_LOAD_FAILED, expected=PUBINIT_HELPER_LOAD_FAILED)
+PASS A9 interrupted: success=false
+PASS A9 interrupted: registered=false
+PASS A9 interrupted: deliveryKnown=false
+PASS A9 interrupted: status (actual=interrupted, expected=interrupted)
+PASS A9 interrupted: errorCode (actual=PUBINIT_NOTIFY_INTERRUPTED, expected=PUBINIT_NOTIFY_INTERRUPTED)
+PASS A9 notified raw=true
+PASS A9 attempted=true
+PASS A9b done before notify-returned (out of order) => incomplete: success=false
+PASS A9b done before notify-returned (out of order) => incomplete: registered=false
+PASS A9b done before notify-returned (out of order) => incomplete: deliveryKnown=false
+PASS A9b done before notify-returned (out of order) => incomplete: status (actual=incomplete, expected=incomplete)
+PASS A9b done before notify-returned (out of order) => incomplete: errorCode (actual=PUBINIT_HELPER_INCOMPLETE, expected=PUBINIT_HELPER_INCOMPLETE)
+PASS A10 value/app echo with failed/error not misclassified: success=true
+PASS A10 status (actual=ok, expected=ok)
+PASS A11 window includes +250ms line, excludes -100s line => success=true
+PASS A12 sequenceComplete(OK_LOG)=true
+PASS A12 sequenceComplete(TRUNCATED_LOG)=false
+PASS B1 default app (actual=car_main_pub, expected=car_main_pub)
+PASS B1 default instance (actual=32786, expected=32786)
+PASS B1 default group (actual=32768, expected=32768)
+PASS B1 default value (actual=1, expected=1)
+PASS B1 service (actual=36935, expected=36935)
+PASS B1 event (actual=1004, expected=1004)
+PASS B1 no prestop
+PASS B1b service max 65535 (actual=65535, expected=65535)
+PASS B1b instance min 1 (actual=1, expected=1)
+PASS B1b group min 0 (actual=0, expected=0)
+PASS B1b event min 0 (actual=0, expected=0)
+PASS B1b hex value preserved (actual=hex:01000000, expected=hex:01000000)
+PASS B1b prestop (actual=[com.leapmotor.meditation], expected=[com.leapmotor.meditation])
+PASS B2 app with space: code (actual=1711, expected=1711)
+PASS B2 app with semicolon: code (actual=1711, expected=1711)
+PASS B2 app with backtick: code (actual=1711, expected=1711)
+PASS B2 app with $(...): code (actual=1711, expected=1711)
+PASS B2 app with dash: code (actual=1711, expected=1711)
+PASS B2 app with quote: code (actual=1711, expected=1711)
+PASS B2 app with newline: code (actual=1711, expected=1711)
+PASS B2 app 65 chars: code (actual=1711, expected=1711)
+PASS B2 app 64 chars length (actual=64, expected=64)
+PASS B2 app 64 chars accepted
+PASS B2 app empty-ish space treated nonempty invalid: code (actual=1711, expected=1711)
+PASS B3 service 0: code (actual=1712, expected=1712)
+PASS B3 service 65536: code (actual=1712, expected=1712)
+PASS B3 service negative: code (actual=1712, expected=1712)
+PASS B3 service hex literal: code (actual=1712, expected=1712)
+PASS B3 service alpha: code (actual=1712, expected=1712)
+PASS B3 service injection: code (actual=1712, expected=1712)
+PASS B3 service empty: code (actual=1712, expected=1712)
+PASS B3 service spaces: code (actual=1712, expected=1712)
+PASS B3 instance 0: code (actual=1713, expected=1713)
+PASS B3 instance 65536: code (actual=1713, expected=1713)
+PASS B3 instance injection: code (actual=1713, expected=1713)
+PASS B3 group negative: code (actual=1714, expected=1714)
+PASS B3 group 65536: code (actual=1714, expected=1714)
+PASS B3 group $(id): code (actual=1714, expected=1714)
+PASS B3 event negative: code (actual=1715, expected=1715)
+PASS B3 event 65536: code (actual=1715, expected=1715)
+PASS B3 event injection: code (actual=1715, expected=1715)
+PASS B3 event empty: code (actual=1715, expected=1715)
+PASS B3 event 65535 accepted (actual=65535, expected=65535)
+PASS B3 trimmed numeric accepted (actual=42, expected=42)
+PASS B4 hex empty: code (actual=1716, expected=1716)
+PASS B4 hex odd: code (actual=1716, expected=1716)
+PASS B4 hex nonhex: code (actual=1716, expected=1716)
+PASS B4 hex injection chars: code (actual=1716, expected=1716)
+PASS B4 hex 257 bytes: code (actual=1716, expected=1716)
+PASS B4 hex 256 bytes accepted (actual=hex:0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A, expected=hex:0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A0A)
+PASS B4 raw 257 bytes: code (actual=1716, expected=1716)
+PASS B4 raw 256 bytes accepted (actual=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, expected=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)
+PASS B4 raw newline: code (actual=1716, expected=1716)
+PASS B4 raw tab: code (actual=1716, expected=1716)
+PASS B4 raw DEL: code (actual=1716, expected=1716)
+PASS B4 utf8 85 CJK chars = 255 bytes accepted (actual=中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中, expected=中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中)
+PASS B4 utf8 86 CJK chars = 258 bytes rejected: code (actual=1716, expected=1716)
+PASS B4 evil payload accepted verbatim (actual=a b;$(id)`id`'"$HOME"&|>x\n, expected=a b;$(id)`id`'"$HOME"&|>x\n)
+PASS B5 multi package (actual=[com.a.b, com.c.d_e], expected=[com.a.b, com.c.d_e])
+PASS B5 semicolon: code (actual=1717, expected=1717)
+PASS B5 space arg: code (actual=1717, expected=1717)
+PASS B5 backtick: code (actual=1717, expected=1717)
+PASS B5 no dot: code (actual=1717, expected=1717)
+PASS B5 leading dot: code (actual=1717, expected=1717)
+PASS B5 digit segment start: code (actual=1717, expected=1717)
+PASS B5 too many packages: code (actual=1717, expected=1717)
+PASS B5 eight packages accepted (actual=8, expected=8)
+PASS B6 shQuote plain (actual='car_main_pub', expected='car_main_pub')
+PASS B6 shQuote single quote (actual='a'\''b c', expected='a'\''b c')
+PASS B6 shQuote evil starts with single quote
+PASS B6 shQuote evil: every inner quote is closed-escaped-reopened
+PASS B6 shQuote evil segments contain no single quote
+PASS B6 shQuote evil: no bare single quote inside a quoted segment
+PASS B6 cmd has no unquoted value
+PASS B6 cmd value preserved verbatim inside quotes
+PASS B6 cmd uses single-quoted app
+PASS B6 cmd prestop quoted
+PASS B6 cmd removes old logs
+PASS B6 cmd captures logcat window to console log
+PASS B6 cmd keeps LD_LIBRARY_PATH
+PASS B6 cmd semicolon count = 7 fixed separators + 1 literal inside quotes
+PASS B6 normal cmd has exactly 6 shell separators (5 prologue + before logcat)
+PASS B6 normal cmd no prestop
+PASS B6 normal cmd ends with logcat redirect
+PASS B6 hex cmd quoted verbatim
+==================================================
+SelfTest: passed=213 failed=0
+

@@ -1,0 +1,24 @@
+﻿built_utc      : 2026-12-26T08:34:47Z
+host           : Microsoft Windows NT 10.0.26100.0
+toolchain      : Android (8481493, based on r416183c2) clang version 12.0.9 (https://android.googlesource.com/toolchain/llvm-project c935d99d7cf2016289302412d708641d52d2f7ee)
+target         : aarch64-linux-android28
+source         : D:\Stu\Android\03_逆向分析\projects\someip_pub_enhanced\src\someip_pub_enhanced.cpp
+vendor_lib     : D:\Stu\Android\03_逆向分析\projects\dds_location_bridge\android_app\app\src\main\jniLibs\arm64-v8a\libsomeip.leapmotor.so
+vendor_lib_size: 68944
+vendor_lib_sha : E9949AD76C6833EE92FFA1596AAE67CB41C5CCE75843E4BC94B7E92720627A05
+static_libcxx : True
+binary         : D:\Stu\Android\03_逆向分析\projects\someip_pub_enhanced\bin\arm64-v8a\someip_pub_enhanced
+binary_size    : 1763976
+binary_sha256  : 162F8556C78C1F1799C6C7D7E1B5AE245E571EF5D294B2883EA05FF409E3C915
+needed_someip  : True
+runpath_origin : True
+textrel        : False
+vendor_symbols_imported: 8/8
+  U _ZN15leap_someip_pubC1Ev
+  U _ZN15leap_someip_pub4initEN9leapmotor11someip_infoE
+  U _ZN15leap_someip_pub9add_groupEt
+  U _ZN15leap_someip_pub9add_eventEt
+  U _ZN15leap_someip_pub21add_event_by_protocolEtN10vsomeip_v318reliability_type_eE
+  U _ZN15leap_someip_pub5startEv
+  U _ZN15leap_someip_pub6notifyEtPKhj
+  U _ZN15leap_someip_pub4stopEv

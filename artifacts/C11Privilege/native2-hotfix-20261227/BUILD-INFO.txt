@@ -1,0 +1,7 @@
+artifact=C11Privilege-0.9.0-rc.20-native2-hotfix-debug.apk
+bytes=2828020
+sha256=db4d35bee8777ec772f0dec9efe2dd3e9231c66b8a84fad73882d06d4230c868
+builtFromHead=dbb51ddf803359186cd69a837f8b2596235e6eb2
+sourceState=uncommitted native2 hotfix on top of HEAD
+tests=Native2SelfTest 895/895; Native2HardeningSelfTest 61/61; EnhancedHelperGuardSelfTest 205/205
+deviceStatus=not installed; device remains rc.19/vc26
