@@ -9,8 +9,8 @@ android {
         applicationId "com.c11.cartool"
         minSdk 28
         targetSdk 28
-        versionCode 100
-        versionName "0.10.1"
+        versionCode 101
+        versionName "0.10.2"
     }
     buildTypes {
         debug { minifyEnabled false }
@@ -19,6 +19,12 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
+    }
+    // 共享客户端权威源（BaseClient + ActiveLinkClient）：CarTool 不再保留私有副本。
+    sourceSets {
+        main {
+            java.srcDirs += ['../../../shared/C11Privilege']
+        }
     }
 }
 

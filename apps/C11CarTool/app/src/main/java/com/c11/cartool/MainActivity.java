@@ -161,6 +161,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // 使用共享 BaseClient 的权威实现；ACL 观察仍以本应用包名标识调用方。
+        BaseClient.setClientId("com.c11.cartool");
         store = CarStateStore.get(this);
         monitor = ActiveLinkMonitor.get();
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);

@@ -44,6 +44,58 @@ public final class BaseClient {
     /** 当前每日 token（供 ActiveLinkClient 等需要显式 token 的组件使用）。 */
     public static String currentToken() { return token(); }
 
+    /** 通用 GET（自动附带当前每日 token；供全接口演示页直接调用任意底座 HTTP 路由）。 */
+    public static String getApi(String path, long timeoutMs) {
+        return get(path, timeoutMs);
+    }
+
+    /**
+     * 只读 GET 的结果明细：供只读状态面板区分「底座不可达 / HTTP 非 200 / 401 鉴权失败」。
+     * 与 {@link #getApi} 共用同一条 token 获取、401 刷新重试与 X-C11-Client 逻辑，不新增任何绕过通道。
+     */
+    public static final class ApiResult {
+        /** HTTP 状态码；0 表示未拿到任何 HTTP 响应（连接失败/超时）。 */
+        public final int code;
+        /** 仅 code==200 时为响应体，否则为 null。 */
+        public final String body;
+        /** 人类可读错误（null 表示成功）。 */
+        public final String error;
+        public final long elapsedMs;
+
+        ApiResult(int code, String body, String error, long elapsedMs) {
+            this.code = code; this.body = body; this.error = error; this.elapsedMs = elapsedMs;
+        }
+        public boolean ok() { return code == 200 && body != null; }
+    }
+
+    /**
+     * GET 请求明细（带状态码/错误说明，自动附带当前每日 token；401 时刷新 token 重试一次，
+     * 其它 HTTP 错误与传输失败不重试）。仅读取返回值/错误，不改变服务端状态。
+     */
+    public static ApiResult getApiResult(String path, long timeoutMs) {
+        long t0 = System.currentTimeMillis();
+        HttpResult r = getEx(path, timeoutMs);
+        long el = System.currentTimeMillis() - t0;
+        String err = null;
+        if (r.code == 200 && r.body != null) err = null;
+        else if (r.code == 401) err = "HTTP 401 鉴权失败（已刷新 token 重试 1 次）";
+        else if (r.code == 403) err = "HTTP 403 拒绝访问（底座 ACL 不允许）";
+        else if (r.code > 0) err = "HTTP " + r.code;
+        else err = r.error == null || r.error.isEmpty() ? "底座不可达（无 HTTP 响应）" : r.error;
+        return new ApiResult(r.code, r.code == 200 ? r.body : null, err, el);
+    }
+
+    /** 固定车控原语（/api/car/control：cmd + 声明参数；仅目录内命令）。 */
+    public static String carControl(String cmd, String... kv) {
+        StringBuilder p = new StringBuilder("/api/car/control?cmd=").append(enc(cmd));
+        if (kv != null) {
+            for (int i = 0; i + 1 < kv.length; i += 2) {
+                p.append("&").append(enc(kv[i])).append("=").append(enc(kv[i + 1]));
+            }
+        }
+        return get(p.toString(), 30_000L);
+    }
+
     /** 常用超时 */
     public static final long T_QUICK   = 1_500;    // 状态探测
     public static final long T_INFO    = 5_000;    // 信息查询
@@ -111,6 +163,21 @@ public final class BaseClient {
      */
     public static String vehicle(String method) {
         return get("/api/vehicle?get=" + enc(method), T_INFO);
+    }
+
+    /** 车辆自描述（只读，get 9 项说明与当前值）。 */
+    public static String vehicleInfo() {
+        return get("/api/vehicle", T_INFO);
+    }
+
+    /** 固定车控目录（只读，6 条受控原语定义）。 */
+    public static String carCatalog() {
+        return get("/api/car/catalog", T_INFO);
+    }
+
+    /** 方向盘服务状态（只读，mode/keys 等）。 */
+    public static String wheelInfo() {
+        return get("/api/wheel", T_INFO);
     }
 
     /** 写位置/地址。 */
@@ -380,17 +447,24 @@ public final class BaseClient {
 
     /** GET 请求（自动附带当前每日 token；401 时刷新 token 重试一次），失败返回 null。 */
     private static String get(String path, long timeoutMs) {
+        HttpResult r = getEx(path, timeoutMs);
+        return r.code == 200 ? r.body : null;
+    }
+
+    /** GET 请求明细（自动附带当前每日 token；401 时刷新 token 重试一次）。 */
+    private static HttpResult getEx(String path, long timeoutMs) {
+        HttpResult last = new HttpResult();
         for (int attempt = 0; attempt < 2; attempt++) {
             String tk = token();
             String p = withTokenIfMissing(path, tk);
             HttpResult r = httpGet(p, timeoutMs);
-            if (r.code == 401 && attempt == 0) {
-                refreshToken();
-                continue;
-            }
-            return r.code == 200 ? r.body : null;
+            last = r;
+            if (r.code == 200) return r;
+            // 传输层失败（code==0）重试没有意义；非 401 的 HTTP 错误也不重试。
+            if (r.code != 401) return r;
+            if (attempt == 0) refreshToken();
         }
-        return null;
+        return last;
     }
 
     /**
@@ -417,6 +491,7 @@ public final class BaseClient {
     private static final class HttpResult {
         int code;
         String body;
+        String error;
     }
 
     private static HttpResult httpGet(String path, long timeoutMs) {
@@ -442,6 +517,8 @@ public final class BaseClient {
             res.body = sb.toString();
             return res;
         } catch (Throwable t) {
+            String m = t.getMessage();
+            res.error = t.getClass().getSimpleName() + (m == null || m.isEmpty() ? "" : ": " + m);
             return res;
         } finally {
             if (c != null) {
