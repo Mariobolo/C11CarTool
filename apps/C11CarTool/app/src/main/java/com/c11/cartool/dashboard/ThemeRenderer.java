@@ -1723,7 +1723,19 @@ public final class ThemeRenderer {
         configureTextPaint(textPaint, size, lWeight, lFont, ls);
         if (has(l, "maxWidth")) {
             float mw = fn(l, "maxWidth", 0);
-            if (mw > 0) txt = ellipsize(textPaint, txt, mw);
+            if (mw > 0) {
+                // v1.19 text.minTextSize：仅在设置了 maxWidth 且 minTextSize>0 时缩字，放不下才省略。
+                float minSize = has(l, "minTextSize") ? fn(l, "minTextSize", 0) : 0f;
+                final String fitted = txt;
+                float chosen = TextFitPolicy.fitSize(size, minSize, mw, new TextFitPolicy.Measure() {
+                    @Override public float widthAt(float textSize) {
+                        configureTextPaint(textPaint, textSize, lWeight, lFont, ls);
+                        return textPaint.measureText(fitted);
+                    }
+                });
+                configureTextPaint(textPaint, chosen, lWeight, lFont, ls);
+                txt = ellipsize(textPaint, txt, mw);
+            }
         }
         if (txt.isEmpty()) return;
         textPaint.setTextAlign(alignOf(align));
