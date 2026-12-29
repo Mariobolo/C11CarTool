@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="C11Suite 驾驶动效演示台：用自有四款仪表主题与纯浏览器 Canvas 近似展示油门蓝弧、功率橙弧、速度射线、回收雨和充电蓄能池。纯本地模拟，不连接车辆。">
+  <title>C11Suite 驾驶动效演示台 · 浏览器近似复现</title>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="fatal" class="fatal hidden" role="alert"></div>
+  <div class="app">
+    <main class="left">
+      <header class="hero">
+        <div class="brand">
+          <span class="logo" aria-hidden="true">C11</span>
+          <div>
+            <div class="eyebrow">C11SUITE · DRIVING FX STUDIO</div>
+            <h1>驾驶动效演示台</h1>
+            <p class="hero-sub">在四款自研仪表主题上，观察驾驶能量如何流动。</p>
+          </div>
+        </div>
+        <div class="hero-tags" aria-label="演示性质">
+          <span class="tag offline"><i></i>纯本地模拟 · 不连接车辆</span>
+          <span class="tag"><i></i>浏览器 Canvas 近似</span>
+        </div>
+      </header>
+
+      <section class="stage-card" aria-label="驾驶动效舞台">
+        <div class="stage-bar">
+          <div class="theme-tabs" role="group" aria-label="仪表主题">
+            <button type="button" class="theme-tab on" data-theme="default" aria-pressed="true"><span class="tdot"></span>简约车速</button>
+            <button type="button" class="theme-tab" data-theme="full" aria-pressed="false"><span class="tdot"></span>全量信息</button>
+            <button type="button" class="theme-tab" data-theme="full_clear" aria-pressed="false"><span class="tdot"></span>全量·留空</button>
+            <button type="button" class="theme-tab" data-theme="minimal_clear" aria-pressed="false"><span class="tdot"></span>简约·留空</button>
+          </div>
+          <div class="stage-tools">
+            <button type="button" class="ghost-btn" id="btnGrid" aria-pressed="false" title="同帧对比四款主题，不改变当前模拟时间">四款总览</button>
+            <span class="divider" aria-hidden="true"></span>
+            <button type="button" class="ghost-btn" id="btnDay" aria-pressed="false" title="切换昼夜主题调色板">夜间</button>
+            <button type="button" class="ghost-btn on" id="btnMap" aria-pressed="true" title="留空主题的中央是否显示演示用飞屏地图示意">模拟地图</button>
+          </div>
+        </div>
+
+        <div class="stage" id="singleWrap">
+          <canvas id="single" width="2048" height="768" role="img" aria-label="C11Suite 仪表主题与驾驶动效模拟画布，当前显示简约车速主题"></canvas>
+        </div>
+
+        <div class="overview hidden" id="overview" aria-label="四款主题同帧总览">
+          <figure data-theme="default">
+            <canvas id="cv_default" width="2048" height="768" role="img" aria-label="简约车速主题缩略图"></canvas>
+            <figcaption><b>01</b>简约车速</figcaption>
+          </figure>
+          <figure data-theme="full">
+            <canvas id="cv_full" width="2048" height="768" role="img" aria-label="全量信息主题缩略图"></canvas>
+            <figcaption><b>02</b>全量信息</figcaption>
+          </figure>
+          <figure data-theme="full_clear">
+            <canvas id="cv_full_clear" width="2048" height="768" role="img" aria-label="全量信息留空背景主题缩略图"></canvas>
+            <figcaption><b>03</b>全量·留空</figcaption>
+          </figure>
+          <figure data-theme="minimal_clear">
+            <canvas id="cv_minimal_clear" width="2048" height="768" role="img" aria-label="简约车速留空背景主题缩略图"></canvas>
+            <figcaption><b>04</b>简约·留空</figcaption>
+          </figure>
+        </div>
+
+        <div class="transport" role="group" aria-label="时间线播放控制">
+          <button type="button" class="play-btn" id="btnPlay" aria-label="暂停时间线" title="播放 / 暂停">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.6v10.8c0 .8.9 1.3 1.6.9l8.6-5.4c.7-.4.7-1.4 0-1.8L7.6 2.7C6.9 2.3 6 2.8 6 3.6Z"/></svg>
+          </button>
+          <div class="clock" aria-label="当前模拟时间"><span id="clockNow">00:00.00</span><small id="clockTotal">/ 00:41.50</small></div>
+          <div class="seek-wrap">
+            <input type="range" id="seek" min="0" max="41.5" step="0.01" value="0" aria-label="时间线定位">
+            <span class="seek-meta" id="seekMeta">41.5 秒 · 8 章</span>
+          </div>
+          <div class="rate-box" id="rateBox" role="group" aria-label="播放倍率">
+            <button type="button" class="rate-btn" data-rate="0.5" aria-pressed="false">0.5×</button>
+            <button type="button" class="rate-btn on" data-rate="1" aria-pressed="true">1×</button>
+          </div>
+          <label class="check-inline" title="到达 41.5 秒后从 00:00 重新开始"><input type="checkbox" id="chkLoop" checked>循环</label>
+          <button type="button" class="icon-btn" id="btnReset" aria-label="复位到驻车起点并恢复 1×" title="复位到 00:00（驻车待机）">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.55"/><path d="M3 2.8v2.9h2.9"/></svg>
+          </button>
+        </div>
+
+        <div class="chapters" id="chapters" role="group" aria-label="八段模拟剧本。点击章节将从此处开始播放。"></div>
+        <div class="scene-note" id="sceneNote"><strong id="sceneTitle">01 · 驻车待机</strong><p id="sceneDesc">正在载入模拟剧本…</p></div>
+      </section>
+
+      <section class="guide" aria-labelledby="guideTitle">
+        <div class="section-head">
+          <h2 id="guideTitle">五条动效通道 · 读图指南</h2>
+          <p>阈值与调色板对照本仓库 Android 动效与车模源码；图形与动画节奏是演示近似。</p>
+        </div>
+        <div class="cards">
+          <div class="card" style="--c:#63b8ff">
+            <div class="mark"></div>
+            <h3>油门蓝弧</h3>
+            <p>非充电且油门 <code>&gt; 1%</code> 时出现。归一化油门 <code>th = 原始值 / 100</code>，弧高 <code>h = 240·th<sup>0.9</sup></code>；512×192 羽化能量弧整屏拉伸，夜间电蓝、日间偏浅蓝白。</p>
+          </div>
+          <div class="card" style="--c:#ff9d66">
+            <div class="mark"></div>
+            <h3>功率橙弧</h3>
+            <p>在蓝弧之上叠加。功率 <code>P &gt; 15 kW</code> 后 <code>pInt = clamp((P−15)/15, 0, 1)</code>，达 30 kW 满强度；高度 <code>0.8h</code>，整体透明度 <code>byte(255·pInt)/255</code>，是 45° 斜向的橙红弧带。</p>
+          </div>
+          <div class="card" style="--c:#ffc488">
+            <div class="mark"></div>
+            <h3>速度透视射线</h3>
+            <p>速度 <code>&gt; 4 km/h</code> 时由视点向下方放射 20 条。强度 <code>clamp(0.58 + v/125, 0.58, 1)</code>，回收功率低于 −1 kW 时再乘 <code>0.7</code>。每条是 6.2 宽外焰 + 2.3 宽内芯；夜间 SCREEN 叠光，日间为暖橙实线。</p>
+          </div>
+          <div class="card" style="--c:#50e7ac">
+            <div class="mark"></div>
+            <h3>绿色回收雨</h3>
+            <p>功率 <code>P &lt; −0.8 kW</code> 出现。强度 <code>clamp(−P/18, 0.18, 1)</code>：底雾向上渐亮，26 颗回收珠从底部回升，其中 9 颗在底边留有压扁倒影。夜间底雾正常叠绘、回升雨珠与倒影用 SCREEN，日间全部正常叠绘。</p>
+          </div>
+          <div class="card" style="--c:#43e7c6">
+            <div class="mark"></div>
+            <h3>充电蓄能池与充电雨</h3>
+            <p>充电状态独占画面，驾驶三件套与回收雨全部停用。池宽 <code>max(2, 2048·SOC)</code>，强度 <code>clamp(|P|/25, 0.42, 1)</code>；6 团池内柔光、20 个漂流光点、32 颗雨滴由右向左汇入右池沿（尾迹在雨头右侧）。</p>
+          </div>
+        </div>
+        <div class="disclosure">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 14.2 13H1.8L8 1.8Z"/><path d="M8 6v3.3"/><circle cx="8" cy="11.2" r=".5" fill="currentColor"/></svg>
+          <p><strong>模拟边界.</strong> 本页是独立的纯本地演示，不加载车载 APK，不连接车辆、底座或 ADB，也不控制车锁、刹车、空调等任何实车功能。页面里的速度、踏板、功率、电量、车门、告警与灯光都是虚构剧本或手动输入。浏览器对 Canvas 2D 的模糊滤镜、SCREEN 混合、字体栅格化与位图有自身实现，原生 <code>BlurMaskFilter</code> / <code>PorterDuff</code> 只能近似；方向盘正负与左右、颜色观感及实车手性均未经真机逐像素验收。PNG / WebM 是当前浏览器画面或模拟章节的导出，不代表实车性能。</p>
+        </div>
+        <div class="foot"><span>参考自有源码：DashboardFx.java · VehicleVisuals.java · 四款 Theme Studio 主题文档</span><span>页面打开后默认自动播放 · 41.5 秒循环 · 可随时暂停或手动接管</span></div>
+      </section>
+    </main>
+
+    <aside class="right" aria-label="遥测、手动参数与导出">
+      <section class="panel telemetry" aria-labelledby="telemetryTitle">
+        <div class="panel-head">
+          <div><div class="eyebrow">SIMULATED TELEMETRY</div><h2 id="telemetryTitle">实时动效遥测</h2></div>
+          <span class="pill blue" id="fxMode">空闲</span>
+        </div>
+        <div class="quad">
+          <div><span>车速</span><strong><span id="tSpeed">0</span><small>km/h</small></strong></div>
+          <div><span>功率</span><strong><span id="tPower">0.0</span><small>kW</small></strong></div>
+          <div><span>油门</span><strong><span id="tThr">0%</span></strong></div>
+          <div><span>SOC</span><strong><span id="tSoc">0%</span></strong></div>
+        </div>
+        <div class="fx-head"><b>五条通道 · 本帧实际绘制</b><small>引擎回报 / 非实车采值</small></div>
+        <ul class="fx-list">
+          <li class="fx-blue" id="fxBlue"><span class="fx-dot" aria-hidden="true"></span><div><b>油门蓝弧</b><small id="dBlue">条件：非充电 且 油门 &gt; 1%</small></div><span class="fx-val" id="vBlue">OFF</span></li>
+          <li class="fx-orange" id="fxOrange"><span class="fx-dot" aria-hidden="true"></span><div><b>功率橙弧</b><small id="dOrange">条件：油门 &gt; 1% 且 功率 &gt; 15 kW</small></div><span class="fx-val" id="vOrange">OFF</span></li>
+          <li class="fx-rays" id="fxRays"><span class="fx-dot" aria-hidden="true"></span><div><b>速度透视射线</b><small id="dRays">条件：速度 &gt; 4 km/h（充电时停用）</small></div><span class="fx-val" id="vRays">OFF</span></li>
+          <li class="fx-regen" id="fxRegen"><span class="fx-dot" aria-hidden="true"></span><div><b>绿色回收雨</b><small id="dRegen">条件：非充电 且 功率 &lt; −0.8 kW</small></div><span class="fx-val" id="vRegen">OFF</span></li>
+          <li class="fx-charge" id="fxCharge"><span class="fx-dot" aria-hidden="true"></span><div><b>充电蓄能池</b><small id="dCharge">条件：extCharging = true（本演示中纯模拟）</small></div><span class="fx-val" id="vCharge">OFF</span></li>
+        </ul>
+        <p class="cache-note" id="cacheNote">精灵缓存：等待首帧…</p>
+      </section>
+
+      <section class="panel manual" aria-labelledby="manualTitle">
+        <div class="panel-head">
+          <div><div class="eyebrow">MANUAL OVERRIDE</div><h2 id="manualTitle">手动参数 · 静态帧</h2></div>
+          <span class="pill blue" id="manualPill">自动时间线</span>
+        </div>
+        <div class="presets" id="presets" role="group" aria-label="手动静态预设（点击后暂停剧本）"></div>
+        <div class="sliders">
+          <div class="slider-row"><label for="rSpeed">车速</label><input type="range" id="rSpeed" min="0" max="160" step="1" value="0" aria-label="车速"><output id="oSpeed" for="rSpeed">0<small>km/h</small></output></div>
+          <div class="slider-row"><label for="rPower">功率</label><input type="range" id="rPower" min="-40" max="90" step="0.1" value="0" aria-label="功率"><output id="oPower" for="rPower">0.0<small>kW</small></output></div>
+          <div class="slider-row"><label for="rThr">油门</label><input type="range" id="rThr" min="0" max="100" step="0.5" value="0" aria-label="油门"><output id="oThr" for="rThr">0<small>%</small></output></div>
+          <div class="slider-row"><label for="rSoc">SOC</label><input type="range" id="rSoc" min="0" max="100" step="0.1" value="0" aria-label="电池电量 SOC"><output id="oSoc" for="rSoc">0.0<small>%</small></output></div>
+          <div class="slider-row"><label for="rSteer">转向</label><input type="range" id="rSteer" min="-540" max="540" step="1" value="0" aria-label="方向盘转角（正角左转，离线约定）"><output id="oSteer" for="rSteer">0<small>°</small></output></div>
+          <div class="slider-row"><label for="rOut">车外</label><input type="range" id="rOut" min="-30" max="60" step="0.5" value="0" aria-label="车外温度"><output id="oOut" for="rOut">0.0<small>°C</small></output></div>
+        </div>
+        <div class="state-grid">
+          <div class="gear-row"><label for="sGear">挡位</label><select id="sGear"><option value="P">P</option><option value="R">R</option><option value="N">N</option><option value="D">D</option></select></div>
+          <div class="gear-row"><label for="sTurn">转向灯</label><select id="sTurn"><option value="off">关</option><option value="left">左转</option><option value="right">右转</option><option value="hazard">双闪</option></select></div>
+          <div class="gear-row"><label for="sFault">告警</label><select id="sFault"><option value="0">无告警</option><option value="1">1 项</option><option value="2">2 项</option></select></div>
+          <label class="check-card"><input type="checkbox" id="cLock">已锁车</label>
+          <label class="check-card"><input type="checkbox" id="cReady">READY</label>
+          <label class="check-card"><input type="checkbox" id="cBrake">刹车灯亮</label>
+          <label class="check-card"><input type="checkbox" id="cDoor">车门未关</label>
+          <label class="check-card wide"><input type="checkbox" id="cCharge">充电中（手动模拟）</label>
+        </div>
+        <p class="hint">任何手动改动都会立即暂停时间线并进入手动接管，不会被播放指针覆盖；手动帧按亮相位定格。点击播放、章节或拖动时间轴回到剧本即可恢复。<br>模拟约束：P / N 挡下速度、功率、油门归零；充电强制 P 挡且停用转向、转向灯与刹车灯，抬起充电会进入轻踩油门驱动态。勾选只修改本页内存状态。</p>
+      </section>
+
+      <section class="panel export" aria-labelledby="exportTitle">
+        <div class="panel-head"><div><div class="eyebrow">LOCAL EXPORT</div><h2 id="exportTitle">带走这一帧或这段演示</h2></div></div>
+        <p class="export-copy">导出只在本机浏览器生成文件：PNG 是 2048×768 的画面快照；四款总览 PNG 为 2048×768，同帧满幅渲染四款主题（2×2 四等分）；WebM 按 30 fps 实时录制当前章节的模拟时间线（约 4.5–7 秒，请保持页面在前台）。</p>
+        <div class="export-actions">
+          <button type="button" class="export-btn" id="btnPng"><strong><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><circle cx="5.6" cy="6" r="1.1"/><path d="m2.5 11 3.3-3.1 2.4 2.2 2-1.8 3.3 3"/></svg>单帧 PNG</strong><small>2048×768 · 当前主题</small></button>
+          <button type="button" class="export-btn" id="btnGridPng"><strong><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="1.8" width="5.2" height="5.2" rx="1"/><rect x="9" y="1.8" width="5.2" height="5.2" rx="1"/><rect x="1.8" y="9" width="5.2" height="5.2" rx="1"/><rect x="9" y="9" width="5.2" height="5.2" rx="1"/></svg>四款总览 PNG</strong><small>2048×768 · 同帧 2×2</small></button>
+          <button type="button" class="export-btn" id="btnWebm"><strong><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="3.3" width="8.2" height="9.4" rx="2"/><path d="m10 6.8 4.2-2.1v6.6L10 9.2"/></svg><span id="webmLabel">录制本章 WebM</span></strong><small id="webmSmall">30 fps · 当前主题 · 下一章不会入镜</small></button>
+        </div>
+        <div class="export-tip" id="exportTip" role="status" aria-live="polite">文件只保存在你选择的本机下载位置。</div>
+      </section>
+    </aside>
+  </div>
+
+  <script src="core.js"></script>
+  <script src="fx.js"></script>
+  <script src="sim.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
