@@ -164,6 +164,7 @@ $carToolDeps = @(
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ThemeAssetPolicy.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ThemeImportCore.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\TextFitPolicy.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\SteeringHorizonPolicy.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\api\ApiWritePolicy.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\api\AcPowerPolicy.java')
 )
@@ -171,6 +172,7 @@ $carToolTests = [ordered]@{
     'ExprHardeningSelfTest' = 'com.c11.cartool.dashboard.ExprHardeningSelfTest'
     'ThemeHardeningSelfTest' = 'com.c11.cartool.dashboard.ThemeHardeningSelfTest'
     'TextFitPolicySelfTest' = 'com.c11.cartool.dashboard.TextFitPolicySelfTest'
+    'SteeringHorizonPolicySelfTest' = 'com.c11.cartool.dashboard.SteeringHorizonPolicySelfTest'
     'AcPowerPolicySelfTest' = 'com.c11.cartool.api.AcPowerPolicySelfTest'
     'ApiWritePolicySelfTest' = 'com.c11.cartool.api.ApiWritePolicySelfTest'
 }

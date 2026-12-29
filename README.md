@@ -38,7 +38,7 @@ CarTool 是展示底座完整能力的**完全体参考客户端**，并非只�
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\offline\run.ps1
 ```
 
-当前包含 **37 组**：17 组旧基线（含共享 BaseClient token 边界 14 项、共享 API 表面与 localhost HTTP 行为 38 项）、13 组受管发布自测（3197 项，含 pubinit 293 项与运行时治理 63 项）、2 组 DVR 组件自测（40 项）、5 组 CarTool 纯 JVM 自测（主题表达式加固 20 项 + 主题资源/ID/原子导入/v1.19规则加固 110 项 + 文本自适应缩字策略 19 项 + 空调ON风量策略 23 项 + 写操作回执分级 31 项 = 203 项）。均为离线/合成输入验证，不等同于真机验收。
+当前包含 **38 组**：17 组旧基线（含共享 BaseClient token 边界 14 项、共享 API 表面与 localhost HTTP 行为 38 项）、13 组受管发布自测（3197 项，含 pubinit 293 项与运行时治理 63 项）、2 组 DVR 组件自测（40 项）、6 组 CarTool 纯 JVM 自测（主题表达式加固 20 项 + 主题资源/ID/原子导入/v1.19规则加固 110 项 + 文本自适应缩字策略 19 项 + 水平姿态球方向/电量策略 24 项 + 空调ON风量策略 23 项 + 写操作回执分级 31 项 = 227 项）。均为离线/合成输入验证，不等同于真机验收。
 
 Android 应用使用 JDK 17、Android SDK 28、Gradle 7.6.4 离线构建。CarTool 示例：
 
