@@ -104,11 +104,6 @@ public final class VehicleVisuals {
     // 1) 方向盘：固定外圈刻度盘 + 可旋转三辐轮盘 + 中心回正/角度/百分比
     // =====================================================================================
     public static boolean drawSteering(Canvas c, JSONObject l, Map<String, Object> s, long nowMs) {
-        if ("horizon".equalsIgnoreCase(l == null ? "" : l.optString("variant", ""))) {
-            drawHorizon(c, l, s);
-            return false; // 数据驱动的姿态变化，不增加自动滚动的唤醒。
-        }
-        try {
         boolean dk = dark(s);
         int kText = col(dk, D_TEXT, L_TEXT), kSub = col(dk, D_SUB, L_SUB), kDim = col(dk, D_DIM, L_DIM), kAcc = col(dk, D_ACCENT, L_ACCENT),
                 kCyan = col(dk, D_CYAN, L_CYAN), kOk = col(dk, D_OK, L_OK), kWarn = col(dk, D_WARN, L_WARN), kTrack = col(dk, D_TRACK, L_TRACK);
@@ -253,107 +248,154 @@ public final class VehicleVisuals {
             c.restoreToCount(save);
         }
         return known && Math.abs(a) > 0.5;
-        } catch (RuntimeException e) { return false; }
     }
 
-    /** 姿态球：矢量（Canvas Path）实现的水平仪。转向角只影响地平线倾角，电量只影响地平线高度；两者缺数据时各自回中。 */
-    private static void drawHorizon(Canvas c, JSONObject l, Map<String, Object> s) {
-        if (c == null || l == null) return;
-        boolean dk = dark(s);
-        int ink = col(dk, 0xFFF3FAFF, 0xFF071525);
-        int glow = col(dk, 0xFF59D6FF, 0xFF075E88);
-        int cool = col(dk, 0xFF47F3D4, 0xFF007C71);
-        int warn = col(dk, 0xFFFFB75A, 0xFFA45100);
-        float x = lf(l, "x", 0), y = lf(l, "y", 0), w = lf(l, "w", 320), h = lf(l, "h", 320);
-        float r = Math.min(w * 0.37f, h * 0.33f);
-        float cx = x + w * 0.5f, cy = y + h * 0.46f;
-        if (r < 16) return;
-        Object sa = s == null ? null : s.get("vehicle.steeringAngle");
-        boolean known = sa instanceof Number && Double.isFinite(((Number) sa).doubleValue());
-        SteeringHorizonPolicy.Pose p = SteeringHorizonPolicy.pose(sa, lf(l, "maxAngle", 540f));
-        Double pct = SteeringHorizonPolicy.percent(s == null ? null : s.get("vehicle.socPercent"));
-        float ratio = pct == null ? 0.5f : (float) (pct / 100.0);
-        int accent = (pct != null && pct <= 20) ? warn : cool;
-        float rollDeg = (float) -p.bankDeg; // 左转为正，地平线逆时针；右转相反。
-        float horizonY = cy + r * (0.34f - 0.68f * ratio); // 0%=低位，100%=高位，缺数据居中。
+    private static final WaterMotion WATER_MOTION = new WaterMotion();
+    private static final Paint WATER_FILL = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint WATER_LINE = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint WATER_GLOW = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint WATER_SHADE = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static long sWaterLastFrameMs = Long.MIN_VALUE;
 
+    /**
+     * 全屏“水箱”背景：空气与水体着色层用静态位图，受转向驱动的表层由逐帧波形路径重绘。
+     * 水量内存顺序：WATER_SHADE(水体深部) → 水体填色 → 水线光晕与高光 → WATER_SHADE(玻璃暗角)。
+     * 水位、配色与原低电提示保留；波浪公式与旧预览台共用。返回值仅表示本帧是否绘出水体。
+     */
+    static boolean drawWaterBackground(Canvas c, JSONObject l, Map<String, Object> s, float tiltDeg, long nowMs) {
+        if (c == null) return false;
+        boolean dk = dark(s);
+        Double pct = SteeringHorizonPolicy.percent(s == null ? null : s.get("vehicle.socPercent"));
+        int soc = pct == null ? -1 : (int) Math.round(pct);
+        float ratio = soc < 0 ? 0.5f : soc / 100f;
+        final float W = 2048f, H = 768f;
+        // 电量映射水位（0.22..0.88），未知电量取中间值；不是剩余驾驶时间估计。
+        float levelY = H * (1f - (0.22f + 0.66f * ratio));
+        if (sWaterLastFrameMs == Long.MIN_VALUE) sWaterLastFrameMs = nowMs;
+        long dt = Math.max(0L, nowMs - sWaterLastFrameMs);
+        sWaterLastFrameMs = nowMs; // 时钟回退或暂停后的间隔按 0..80ms 处理，不把空档一次补进相位
+        WATER_MOTION.step(dt, tiltDeg);
+        WaterMotion motion = WATER_MOTION;
+        double travel = motion.travelPx(), t = motion.elapsedMs() / 1000.0;
+        drawWaterBackdrop(c, dk, soc, true);
+        WATER_SHADE.setAntiAlias(true);
+        WATER_SHADE.setFilterBitmap(true);
         int save = c.save();
         try {
-            c.clipRect(0f, 0f, 2048f, 768f);
-            Paint halo = new Paint(Paint.ANTI_ALIAS_FLAG);
-            halo.setShader(new RadialGradient(cx, cy, r * 1.38f,
-                    new int[]{alpha(glow, dk ? 65 : 40), 0}, null, Shader.TileMode.CLAMP));
-            c.drawCircle(cx, cy, r * 1.38f, halo);
-
-            Paint ball = new Paint(Paint.ANTI_ALIAS_FLAG);
-            ball.setShader(new LinearGradient(cx, cy - r, cx, cy + r,
-                    dk ? new int[]{0xFF10344B, 0xFF06111F} : new int[]{0xFFE6F7FF, 0xFF9FC8E7}, null, Shader.TileMode.CLAMP));
-            c.drawCircle(cx, cy, r, ball);
-
-            int lens = c.save();
-            c.clipPath(spherePath(cx, cy, r));
-            c.rotate(rollDeg, cx, cy);
-            Paint ground = new Paint(Paint.ANTI_ALIAS_FLAG);
-            ground.setShader(new LinearGradient(cx, horizonY, cx, horizonY + r * 1.25f,
-                    new int[]{alpha(accent, dk ? 120 : 105), alpha(accent, dk ? 14 : 18)}, null, Shader.TileMode.CLAMP));
-            c.drawRect(cx - r * 2f, horizonY, cx + r * 2f, cy + r * 1.8f, ground);
-            // 球面经纬线采用 SVG 风格三次/二次路径；地平线为当前电量高度处的亮线。
-            Paint grid = stroke(alpha(cool, dk ? 118 : 105), Math.max(1f, r * 0.012f), Paint.Cap.ROUND);
-            for (int i = 1; i <= 4; i++) {
-                float yy = horizonY + i * r * 0.17f;
-                if (yy > cy + r) continue;
-                Path lat = new Path();
-                lat.moveTo(cx - r * 1.30f, yy - r * 0.055f);
-                lat.quadTo(cx, yy + r * 0.155f, cx + r * 1.30f, yy - r * 0.055f);
-                c.drawPath(lat, grid);
+            c.translate(1024f, 384f);
+            c.rotate(tiltDeg);
+            WATER_FILL.setShader(new LinearGradient(0f, levelY, 0f, levelY + H * 1.2f,
+                    dk ? new int[]{0xFF168EA7, 0xFF0A617C, 0xFF074358, 0xFF042C3D}
+                       : new int[]{0xFFBCEFFA, 0xFF85DCF0, 0xFF4BBADB, 0xFF259CC4},
+                    new float[]{0f, 0.25f, 0.65f, 1f}, Shader.TileMode.CLAMP));
+            Path surface = new Path();
+            surface.moveTo(-480f, (float) WaterMotion.surfaceY(-480, levelY, travel));
+            for (int x = -448; x <= 2528; x += 32) surface.lineTo(x, (float) WaterMotion.surfaceY(x, levelY, travel));
+            Path body = new Path(surface);
+            body.lineTo(2528f, 3000f); body.lineTo(-480f, 3000f); body.close();
+            c.drawPath(body, WATER_FILL);
+            // 起伏的水体明暗带：直接填充曲线之间的区域，随行波流向低侧，而非只平移描边。
+            WATER_SHADE.setStyle(Paint.Style.FILL);
+            for (int layer = 0; layer < 4; layer++) {
+                Path band = new Path();
+                band.moveTo(-480f, (float) WaterMotion.innerY(-480, levelY, travel, layer));
+                for (int x = -448; x <= 2528; x += 32) {
+                    band.lineTo(x, (float) WaterMotion.innerY(x, levelY, travel, layer));
+                }
+                for (int x = 2528; x >= -480; x -= 64) band.lineTo(x, (float) (WaterMotion.innerY(x, levelY, travel, layer) + (layer < 2 ? 22.0 : 28.0) + layer * 3.0));
+                band.close();
+                int rgb = layer == 0 ? (dk ? 0xFF7AE6FF : 0xFFF1FDFF) : layer == 1 ? 0xFF45CDE8 : layer == 2 ? (dk ? 0xFF0DB7D6 : 0xFF08789D) : 0xFFB2F6FF;
+                int[] alphas = dk ? new int[]{62, 58, 43, 34} : new int[]{86, 62, 48, 62};
+                WATER_SHADE.setColor(alpha(rgb, alphas[layer]));
+                c.drawPath(band, WATER_SHADE);
+                WATER_LINE.setStyle(Paint.Style.STROKE);
+                WATER_LINE.setStrokeCap(Paint.Cap.ROUND);
+                WATER_LINE.setStrokeJoin(Paint.Join.ROUND);
+                WATER_LINE.setStrokeWidth(layer == 0 ? 2.2f : 1.8f);
+                WATER_LINE.setColor(alpha(layer == 0 ? (dk ? 0xFF8EF1FF : 0xFFFFFFFF) : 0xFF5BC9E8, dk ? (layer < 2 ? 72 : 41) : (layer < 2 ? 141 : 65)));
+                c.drawPath(band, WATER_LINE);
             }
-            Paint above = stroke(alpha(glow, dk ? 72 : 65), Math.max(1f, r * 0.010f), Paint.Cap.ROUND);
-            for (int i = 1; i <= 2; i++) {
-                float yy = horizonY - i * r * 0.19f;
-                if (yy < cy - r) continue;
-                Path lat = new Path();
-                lat.moveTo(cx - r * 1.25f, yy + r * 0.055f);
-                lat.quadTo(cx, yy - r * 0.13f, cx + r * 1.25f, yy + r * 0.055f);
-                c.drawPath(lat, above);
+            // 水线：三遍描边（外晕、亮带、细芯）。每帧路径真随相位变化；低电仅换色不换形。
+            WATER_LINE.setStyle(Paint.Style.STROKE); WATER_LINE.setStrokeCap(Paint.Cap.ROUND); WATER_LINE.setStrokeJoin(Paint.Join.ROUND);
+            WATER_LINE.setStrokeWidth(18f); WATER_LINE.setColor(alpha(0xFF83ECFF, 84)); c.drawPath(surface, WATER_LINE);
+            WATER_LINE.setStrokeWidth(6f); WATER_LINE.setColor(alpha(0xFFA1F4FF, dk ? 120 : 135)); c.drawPath(surface, WATER_LINE);
+            WATER_LINE.setStrokeWidth(2.8f); WATER_LINE.setColor(soc >= 0 && soc <= 20 ? 0xFFFFD08A : (dk ? 0xFFD6FBFF : 0xFFFFFFFF)); c.drawPath(surface, WATER_LINE);
+            // 随水面流动的碎光：位置跟着水体位移走，在低侧转向时被拉长；回到中间恢复短圆光。
+            int currentDir = Math.abs(motion.current()) < 0.025 ? 0 : (motion.current() > 0 ? 1 : -1);
+            for (int i = 0; i < 22; i++) {
+                double baseX = ((i * 197 + 83) % W) / (double) W;
+                double rawX = baseX + travel * (0.72 + (i % 4) * 0.14) / W;
+                float fx = (float) (((rawX % 1.0 + 1.0) % 1.0) * W);
+                double depth = 28 + (i * 71 + Math.sin(t * (0.52 + (i % 3) * 0.17) + i * 2.1) * 24) * (i % 4) + ((i * 113) % 80);
+                double breathing = 0.5 + 0.5 * Math.sin(t * (0.74 + (i % 5) * 0.13) + i * 1.37);
+                float flicker = (float) (i % 3 == 0 ? 0.56 + 0.44 * breathing : 0.26 + 0.30 * breathing);
+                int wa = (int) ((dk ? 185 : 215) * flicker);
+                float stre = (float) (2.0 + (i % 4) * 0.65 + Math.abs(motion.current()) * (6.0 + (i % 5) * 2.4));
+                float ffx = fx + currentDir * stre * 0.25f;
+                float fy = (float) (levelY + depth);
+                if (i % 5 == 4) { // 表面反光，跟随主水面，不是固定的圆点阵列
+                    float waveY = (float) WaterMotion.surfaceY(ffx + currentDir * 18, levelY, travel);
+                    WATER_GLOW.setColor(alpha(dk ? 0xFFBDF7FF : 0xFFFFFFFF, wa));
+                    c.drawOval(new RectF(ffx - stre * 1.3f, waveY - 1.4f, ffx + stre * 1.3f, waveY + 1.4f), WATER_GLOW);
+                } else {
+                    WATER_GLOW.setColor(alpha(dk ? 0xFFADF7FF : 0xFFFFFFFF, wa));
+                    c.drawOval(new RectF(ffx - stre, fy - 1.6f - (i % 3) * 0.40f, ffx + stre, fy + 1.6f + (i % 3) * 0.40f), WATER_GLOW);
+                }
             }
-            for (int i = -2; i <= 2; i++) {
-                float dx = i * r * 0.39f;
-                Path meridian = new Path();
-                meridian.moveTo(cx + dx * 1.42f, horizonY - r * 1.45f);
-                meridian.quadTo(cx + dx * 0.45f, horizonY, cx + dx * 1.42f, horizonY + r * 1.45f);
-                c.drawPath(meridian, stroke(alpha(cool, dk ? 48 : 42), Math.max(1f, r * 0.010f), Paint.Cap.ROUND));
-            }
-            Paint soft = stroke(alpha(glow, dk ? 105 : 75), r * 0.105f, Paint.Cap.ROUND);
-            c.drawLine(cx - r * 1.45f, horizonY, cx + r * 1.45f, horizonY, soft);
-            Paint line = stroke(alpha(accent, 245), r * 0.029f, Paint.Cap.ROUND);
-            c.drawLine(cx - r * 1.45f, horizonY, cx + r * 1.45f, horizonY, line);
-            c.restoreToCount(lens);
-
-            // 固定基准：外圈与左右水平短线，方便看出倾斜后的差值。
-            c.drawCircle(cx, cy, r * 1.02f, stroke(alpha(glow, dk ? 215 : 190), r * 0.036f, Paint.Cap.ROUND));
-            Paint beadP = stroke(accent, r * 0.040f, Paint.Cap.ROUND);
-            c.drawLine(cx - r * 1.24f, horizonY, cx - r * 1.075f, horizonY, beadP);
-            c.drawLine(cx + r * 1.075f, horizonY, cx + r * 1.24f, horizonY, beadP);
-            c.drawLine(cx - r * 1.31f, horizonY, cx - r * 1.27f, horizonY, stroke(alpha(ink, 140), r * 0.022f, Paint.Cap.ROUND));
-            c.drawLine(cx + r * 1.27f, horizonY, cx + r * 1.31f, horizonY, stroke(alpha(ink, 140), r * 0.022f, Paint.Cap.ROUND));
-
-            String title = known ? (p.bankDeg > 0 ? "左倾向 " + Math.round(p.bankDeg) + "°" : p.bankDeg < 0 ? "右倾向 " + Math.round(-p.bankDeg) + "°" : "水平 · 0°") : "转角 --";
-            c.drawText(title, cx, cy - r * 1.34f, text(alpha(ink, dk ? 220 : 200), r * 0.118f, BOLD, Paint.Align.CENTER));
-            String levelText = pct == null ? "电量 --" : "电量 " + Math.round(pct) + "%";
-            c.drawText(levelText, cx, cy + r * 1.38f, text(pct == null ? alpha(ink, 150) : accent, r * 0.125f, BOLD, Paint.Align.CENTER));
-            // 中心小十字，始终不随球内旋转。
-            Paint fix = stroke(alpha(ink, known ? 170 : 80), Math.max(1.2f, r * 0.017f), Paint.Cap.ROUND);
-            c.drawLine(cx - r * 0.085f, cy, cx + r * 0.085f, cy, fix);
-            c.drawLine(cx, cy - r * 0.085f, cx, cy + r * 0.085f, fix);
+            WATER_GLOW.setAlpha(255);
         } finally {
             c.restoreToCount(save);
         }
+        // 暗角在屏幕坐标系中叠加，不参与液面旋转。
+        WATER_SHADE.setAlpha(255);
+        drawWaterBackdrop(c, dk, soc, false);
+        return true;
     }
 
-    private static Path spherePath(float cx, float cy, float r) {
-        Path p = new Path();
-        p.addCircle(cx, cy, r, Path.Direction.CW);
-        return p;
+    private static Bitmap sWaterAir, sWaterVignette;
+    private static boolean sWaterCacheDark;
+    private static int sWaterCacheSoc = Integer.MIN_VALUE;
+    private static final RectF WATER_BACKDROP_DST = new RectF(0f, 0f, 2048f, 768f);
+
+    /** 只缓存不随动画变化的空气着色（先画）与暗角（最后画）；不包含水体、水线或碎光。 */
+    private static void drawWaterBackdrop(Canvas c, boolean dk, int soc, boolean air) {
+        if (sWaterCacheDark != dk || sWaterCacheSoc != soc || sWaterAir == null || sWaterVignette == null
+                || sWaterAir.isRecycled() || sWaterVignette.isRecycled()) {
+            Bitmap a = makeWaterBackdrop(dk, true), v = makeWaterBackdrop(dk, false);
+            if (a != null && v != null) {
+                sWaterAir = a; sWaterVignette = v;
+                sWaterCacheDark = dk; sWaterCacheSoc = soc;
+            }
+        }
+        Bitmap target = air ? sWaterAir : sWaterVignette;
+        if (target != null && !target.isRecycled()) c.drawBitmap(target, null, WATER_BACKDROP_DST, WATER_SHADE);
+    }
+
+    private static Bitmap makeWaterBackdrop(boolean dk, boolean air) {
+        try {
+            Bitmap bitmap = Bitmap.createBitmap(1024, 768, Bitmap.Config.ARGB_8888);
+            Canvas bc = new Canvas(bitmap);
+            bc.scale(0.5f, 0.5f);
+            final float W = 2048f, H = 768f;
+            if (air) {
+                Paint airPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                airPaint.setShader(new LinearGradient(0, 0, 0, H,
+                        dk ? new int[]{0xFF020812, 0xFF071B2D, 0xFF0B2B3D} : new int[]{0xFFF8FCFF, 0xFFE4F4FC, 0xFFCFEAF7},
+                        new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+                bc.drawRect(0f, 0f, W, H, airPaint);
+                Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
+                sheen.setColor(alpha(dk ? 0xFF54C8FF : 0xFFFFFFFF, dk ? 18 : 55));
+                Path beam = new Path();
+                beam.moveTo(-100f, 40f); beam.lineTo(700f, -40f); beam.lineTo(1350f, H + 40f); beam.lineTo(500f, H + 80f); beam.close();
+                bc.drawPath(beam, sheen);
+            } else {
+                Paint vignette = new Paint(Paint.ANTI_ALIAS_FLAG);
+                vignette.setShader(new RadialGradient(W / 2, H / 2, W * 0.72f,
+                        new int[]{0x00000000, dk ? 0xB3000610 : 0x33072035}, new float[]{0.55f, 1f}, Shader.TileMode.CLAMP));
+                bc.drawRect(0f, 0f, W, H, vignette);
+            }
+            return bitmap;
+        } catch (Throwable t) { return null; }
     }
 
     // =====================================================================================

@@ -698,6 +698,12 @@ public final class ThemeRenderer {
             // [0.8.0-rc.26] 只读拟真矢量可视化：方向盘 / 车辆俯视图 / 顶栏状态 chips
             case "vehicle_steering": if (VehicleVisuals.drawSteering(c, l, work, nowMs)) animSeen = true; break;
             case "vehicle_topview": if (VehicleVisuals.drawTopView(c, l, work, nowMs)) animSeen = true; break;
+            case "vehicle_water_bg": {
+                double target = SteeringHorizonPolicy.pose(work.get("vehicle.steeringAngle"), rawNum(l, "maxAngle", 540)).bankDeg;
+                double tilt = sample(n, SLOT_ROT, target, 0.05);
+                if (VehicleVisuals.drawWaterBackground(c, l, work, (float) tilt, nowMs)) animSeen = true;
+                break;
+            }
             case "vehicle_chips": VehicleVisuals.drawChips(c, l, work, nowMs); break;
             default: break;
         }

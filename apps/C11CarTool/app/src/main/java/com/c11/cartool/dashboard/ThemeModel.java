@@ -253,7 +253,7 @@ public final class ThemeModel {
             "widget_navi_card", "widget_maneuver", "widget_traffic_light", "widget_lane_bar", "widget_tire_car",
             "widget_cruise_status",
             // [0.8.0-rc.26] 原生只读矢量可视化（Canvas 自绘，无外部图片依赖）
-            "vehicle_steering", "vehicle_topview", "vehicle_chips"
+            "vehicle_steering", "vehicle_topview", "vehicle_chips", "vehicle_water_bg"
     ));
 
     private static final class Stats {

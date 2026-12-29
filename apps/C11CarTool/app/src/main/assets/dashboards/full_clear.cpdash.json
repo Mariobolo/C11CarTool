@@ -980,16 +980,6 @@
       ]
     },
     {
-      "id": "clear_viz_steering",
-      "type": "vehicle_steering",
-      "x": 314,
-      "y": 286,
-      "w": 214,
-      "h": 276,
-      "maxAngle": 540,
-      "variant": "horizon"
-    },
-    {
       "id": "clear_viz_topview",
       "type": "vehicle_topview",
       "x": 1523,

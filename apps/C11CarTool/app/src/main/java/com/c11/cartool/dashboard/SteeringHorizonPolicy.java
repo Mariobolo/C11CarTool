@@ -1,33 +1,32 @@
 package com.c11.cartool.dashboard;
 
-/** 方向盘内嵌 HUD 球的显示变换；输入为实际接收的转角/电量，不是车控接口。 */
+/**
+ * 车机水箱背景的倾角/电量映射（纯 Java，可离线单测）。
+ *
+ * <p>实车标定：6106 原始角度左转为负、右转为正；转弯时车体外的水面因惯性向弯外抬升，
+ * 所以左转(raw&lt;0)应让背景水平面左低右高（Canvas 逆时针），右转相反。映射只描述视觉方向与幅度，
+ * 不是车辆姿态/防侧翻控制信号。</p>
+ */
 final class SteeringHorizonPolicy {
-    static final double MAX_ROLL_DEG = 26.0;
+    /** 全屏背景最大视觉倾斜（度）；±540° 方向盘转角对应 ±34°。 */
+    static final double MAX_ROLL_DEG = 34.0;
     static final double ROLL_RANGE_LIMIT = 540.0;
-    static final double MAX_ACCEL_G = 0.32;
-    static final double MAX_YAW_DEG = 3.2;
 
     static final class Pose {
-        final double bankDeg;  // 左转正值，与旧方向盘正角约定同向
-        final double vy;       // 以屏幕中心为原点的重力向下分量 g
-        final double vx;
-        final double visibleVx; // 仰视球面把重力投到可见的屏幕 X 轴
-        final double leftToRight; // 视界中 A 到 B 的向量
+        /** 已按实车符号映射的视觉倾角：负=左转(左低右高)，正=右转(右低左高)。 */
+        final double bankDeg;
 
-        Pose(double bankDeg, double vy, double vx) {
+        Pose(double bankDeg) {
             this.bankDeg = bankDeg;
-            this.vy = vy;
-            this.vx = vx;
-            this.visibleVx = 0.94 * vx;
-            this.leftToRight = rollOf(bankDeg - MAX_YAW_DEG);
         }
     }
 
     private SteeringHorizonPolicy() { }
 
-    /** 画面绕中心顺时针滚动 θ；左低右高时曲线朝下方为负，倾斜的重力矢量方向因此取相反数。 */
-    private static double rollOf(double clockwiseDeg) { return -clockwiseDeg * Math.PI / 180.0; }
-
+    /**
+     * @param rawAngle 6106 原始角度（度）；null/NaN/Infinity 视为无数据回中
+     * @param maxAngle 主题配置的满偏转角，至少90°；非法时回退540°
+     */
     static Pose pose(Object rawAngle, double maxAngle) {
         double a = 0;
         if (rawAngle instanceof Number) {
@@ -36,17 +35,10 @@ final class SteeringHorizonPolicy {
         }
         double range = (maxAngle >= 90 && !Double.isInfinite(maxAngle)) ? maxAngle : ROLL_RANGE_LIMIT;
         double turn = Math.max(-1, Math.min(1, a / range));
-        double bank = MAX_ROLL_DEG * turn;
-        double t = rollOf(bank);
-        double lat = MAX_ACCEL_G * (0.45 + 0.55 * Math.abs(turn)) * turn;
-        return new Pose(bank, Math.cos(t), Math.sin(t) - lat);
+        return new Pose(MAX_ROLL_DEG * turn);
     }
 
-    /** 以 SVG 球心为原点，沿角度 θ 画球，参数 r、ux/uy 由此方向确定并抵消重力，保持地心方向不变。 */
-    static double gy(double theta, Pose p) { return p.vy * Math.cos(theta) - p.vx * Math.sin(theta); }
-    static double gx(double theta, Pose p) { return p.vy * Math.sin(theta) + p.vx * Math.cos(theta); }
-
-    /** 电量取协议规范的有效 0..100 百分比；未知、越界保持缺失。 */
+    /** 电量取协议规范的有效 0..100 百分比；未知、越界保持缺失，由绘制方使用中性水位。 */
     static Double percent(Object raw) {
         double n;
         if (raw instanceof Number) n = ((Number) raw).doubleValue();

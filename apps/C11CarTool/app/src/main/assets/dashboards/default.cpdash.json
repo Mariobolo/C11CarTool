@@ -6,7 +6,7 @@
     "name": "简约车速",
     "author": "C11Suite",
     "version": "1.1.0",
-    "description": "简约车速仪表：中央大号车速、左侧挡位、右侧能量卡；rc.26 新增原生矢量方向盘（6106 实时转角）、右侧车辆俯视图与顶栏状态图标。",
+    "description": "简约车速仪表：中央大号车速、左侧挡位、右侧能量卡；整屏背景改为随6106转向倾斜的水箱液面（电量控制水位），并保留右侧透明底车辆俯视图与顶栏状态图标。",
     "scene": "driving"
   },
   "params": [],
@@ -115,6 +115,19 @@
         0,
         1
       ]
+    },
+    {
+      "id": "water_bg",
+      "type": "vehicle_water_bg",
+      "x": 0,
+      "y": 0,
+      "w": 2048,
+      "h": 768,
+      "maxAngle": 540,
+      "anim": {
+        "type": "lerp",
+        "durationMs": 260
+      }
     },
     {
       "id": "edge_turn_left",
@@ -682,16 +695,6 @@
       "y": 40,
       "w": 1188,
       "h": 52
-    },
-    {
-      "id": "viz_steering",
-      "type": "vehicle_steering",
-      "x": 450,
-      "y": 208,
-      "w": 380,
-      "h": 384,
-      "maxAngle": 540,
-      "variant": "horizon"
     },
     {
       "id": "viz_topview",
