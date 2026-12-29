@@ -13,12 +13,15 @@ public final class ThemeAssetPolicy {
     public static final int MAX_ASSET_BYTES = 1024 * 1024;
     /** 标准带填充 Base64 解码到约 1MB 所需的最大编码字符数（不含允许剥离的空白）。 */
     public static final int MAX_BASE64_CHARS = ((MAX_ASSET_BYTES + 2) / 3) * 4;
-    public static final int MAX_SOURCE_SIDE = 16384;
+    /** 车友主题规范 v1.19：主题内嵌单张图片分辨率上限。本地图标等自有资源不在此列。 */
+    public static final int MAX_SOURCE_WIDTH = 1920;
+    public static final int MAX_SOURCE_HEIGHT = 720;
     public static final int MAX_SAMPLE = 16;
-    public static final int MAX_DECODED_SIDE = 4096;
-    /** 单张解码像素上限（约 8MB ARGB_8888）；画面 2048x768 约 1.57M 像素仍可原尺寸。 */
-    public static final int MAX_DECODED_PIXELS = 2_000_000;
+    /** 单张主题内嵌图片按 v1.19 源分辨率上限解码的像素数（1920x720，约 5.27MB ARGB_8888）。 */
+    public static final int MAX_DECODED_PIXELS = MAX_SOURCE_WIDTH * MAX_SOURCE_HEIGHT;
     public static final long MAX_DECODED_BYTES = (long) MAX_DECODED_PIXELS * 4L;
+    /** v1.19：主题内全部内嵌图片解码总显存上限16MB；本地资源/图标不占该预算。 */
+    public static final long MAX_TOTAL_DECODED_BYTES = 16L * 1024L * 1024L;
 
     private ThemeAssetPolicy() { }
 
@@ -71,18 +74,19 @@ public final class ThemeAssetPolicy {
     }
 
     /**
-     * 根据源图宽高计算 2 的幂采样率，使宽、高均 ≤MAX_DECODED_SIDE 且总像素 ≤MAX_DECODED_PIXELS。
-     * 非法/过大源尺寸或无法在 MAX_SAMPLE 内达到上限时抛 IllegalArgumentException。
+     * v1.19 主题内嵌图片来源上限 1920x720：超限直接拒绝，不靠采样掩盖资源违约；
+     * 合规源尺寸在安全上限内，返回采样率1（保持创作者预期清晰度）。保留采样循环为防御性不变量。
      */
     public static int sampleSizeForDimensions(int width, int height) {
         if (width <= 0 || height <= 0) throw new IllegalArgumentException("图片尺寸无效");
-        if (width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE) {
-            throw new IllegalArgumentException("图片源尺寸超过 " + MAX_SOURCE_SIDE + " 像素边长安全上限");
+        if (width > MAX_SOURCE_WIDTH || height > MAX_SOURCE_HEIGHT) {
+            throw new IllegalArgumentException("主题内嵌图片分辨率 " + width + "x" + height
+                    + " 超过车友主题规范上限 " + MAX_SOURCE_WIDTH + "x" + MAX_SOURCE_HEIGHT);
         }
         for (int sample = 1; sample <= MAX_SAMPLE; sample <<= 1) {
             long w = ((long) width + sample - 1L) / sample;
             long h = ((long) height + sample - 1L) / sample;
-            if (w <= MAX_DECODED_SIDE && h <= MAX_DECODED_SIDE && w * h <= MAX_DECODED_PIXELS) return sample;
+            if (w <= MAX_SOURCE_WIDTH && h <= MAX_SOURCE_HEIGHT && w * h <= MAX_DECODED_PIXELS) return sample;
         }
         throw new IllegalArgumentException("图片过大，无法在安全采样上限内解码");
     }

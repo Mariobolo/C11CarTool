@@ -1514,6 +1514,20 @@ public final class ThemeRenderer {
                     if (pixels <= 0L || pixels > ThemeAssetPolicy.MAX_DECODED_PIXELS) {
                         try { bmp.recycle(); } catch (Throwable ignored) { }
                         bmp = null;
+                    } else {
+                        // v1.19：主题内全部内嵌图片解码总显存预算16MB；超出则不再缓存该额外图片，不驱逐已绘制资源。
+                        long used = 0L;
+                        for (Bitmap cached : bitmapCache.values()) {
+                            if (cached != null && !cached.isRecycled()) {
+                                long cachedBytes = (long) cached.getWidth() * (long) cached.getHeight() * 4L;
+                                used += cachedBytes;
+                            }
+                        }
+                        long newBytes = pixels * 4L;
+                        if (used + newBytes > ThemeAssetPolicy.MAX_TOTAL_DECODED_BYTES) {
+                            try { bmp.recycle(); } catch (Throwable ignored) { }
+                            bmp = null;
+                        }
                     }
                 }
             }

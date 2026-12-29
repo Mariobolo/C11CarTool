@@ -77,36 +77,30 @@ public final class ThemeHardeningSelfTest {
             eq("largest base64 that decodes under 1MB accepted", ThemeAssetPolicy.decodeDataUri(maxFits).length, ThemeAssetPolicy.MAX_ASSET_BYTES - 1);
             String decodesTwoOver = "data:image/png;base64," + repeat('A', ThemeAssetPolicy.MAX_BASE64_CHARS);
             expectIae("encoded cap still decoding over 1MB rejected after exact byte count", new Runnable() { @Override public void run() { ThemeAssetPolicy.decodeDataUri(decodesTwoOver); } });
-            check("asset limits sane", ThemeAssetPolicy.MAX_ASSET_BYTES == 1024 * 1024 && ThemeAssetPolicy.MAX_BASE64_CHARS == 1_398_104
-                    && ThemeAssetPolicy.MAX_DECODED_PIXELS == 2_000_000 && ThemeAssetPolicy.MAX_SOURCE_SIDE == 16384);
+            check("v1.19 asset limits sane", ThemeAssetPolicy.MAX_ASSET_BYTES == 1024 * 1024 && ThemeAssetPolicy.MAX_BASE64_CHARS == 1_398_104
+                    && ThemeAssetPolicy.MAX_SOURCE_WIDTH == 1920 && ThemeAssetPolicy.MAX_SOURCE_HEIGHT == 720
+                    && ThemeAssetPolicy.MAX_DECODED_PIXELS == 1_382_400 && ThemeAssetPolicy.MAX_DECODED_BYTES == 5_529_600L
+                    && ThemeAssetPolicy.MAX_TOTAL_DECODED_BYTES == 16L * 1024L * 1024L && ThemeAssetPolicy.MAX_SAMPLE == 16);
 
-            // ---------- 位图尺寸/采样 ----------
-            eq("1x1 sample", ThemeAssetPolicy.sampleSizeForDimensions(1, 1), 1);
-            eq("2048x768 canvas no downsample", ThemeAssetPolicy.sampleSizeForDimensions(2048, 768), 1);
-            eq("exact 2M pixels accepted at sample 1", ThemeAssetPolicy.sampleSizeForDimensions(2000, 1000), 1);
-            eq("just over 2M pixels samples to 2", ThemeAssetPolicy.sampleSizeForDimensions(2001, 1000), 2);
-            eq("3000x1000 samples to 2", ThemeAssetPolicy.sampleSizeForDimensions(3000, 1000), 2);
-            eq("2048 square samples to 2", ThemeAssetPolicy.sampleSizeForDimensions(2048, 2048), 2);
-            eq("4K UHD samples to 4", ThemeAssetPolicy.sampleSizeForDimensions(4096, 2160), 4);
-            eq("8K square samples to 8", ThemeAssetPolicy.sampleSizeForDimensions(8192, 8192), 8);
-            eq("16K square max source samples to 16", ThemeAssetPolicy.sampleSizeForDimensions(16384, 16384), 16);
-            eq("thin 16K strip samples to side cap", ThemeAssetPolicy.sampleSizeForDimensions(16384, 1), 4);
-            eq("thin vertical 16K strip samples to side cap", ThemeAssetPolicy.sampleSizeForDimensions(1, 16384), 4);
-            eq("4096 wide accepted sample1", ThemeAssetPolicy.sampleSizeForDimensions(4096, 1), 1);
-            eq("4097 wide samples to 2", ThemeAssetPolicy.sampleSizeForDimensions(4097, 1), 2);
-            for (final int[] bad : new int[][]{{0, 10}, {10, 0}, {-1, 10}, {10, -1}, {16385, 1}, {1, 16385}, {Integer.MAX_VALUE, Integer.MAX_VALUE}}) {
-                expectIae("bad/huge dimensions rejected " + bad[0] + "x" + bad[1], new Runnable() { @Override public void run() { ThemeAssetPolicy.sampleSizeForDimensions(bad[0], bad[1]); } });
+            // ---------- v1.19 主题内嵌图片：单张≤1920x720 原尺寸解码；超限直接拒绝 ----------
+            eq("1x1 accepted", ThemeAssetPolicy.sampleSizeForDimensions(1, 1), 1);
+            eq("1920x720 exact theme asset cap accepted", ThemeAssetPolicy.sampleSizeForDimensions(1920, 720), 1);
+            eq("1280x720 typical WebP/JPEG accepted", ThemeAssetPolicy.sampleSizeForDimensions(1280, 720), 1);
+            eq("1920x1 accepted", ThemeAssetPolicy.sampleSizeForDimensions(1920, 1), 1);
+            eq("1x720 accepted", ThemeAssetPolicy.sampleSizeForDimensions(1, 720), 1);
+            for (final int[] bad : new int[][]{{0, 10}, {10, 0}, {-1, 10}, {10, -1}, {1921, 1}, {1, 721}, {1920, 721}, {2048, 768}, {4096, 2160}, {12000, 12000}, {Integer.MAX_VALUE, Integer.MAX_VALUE}}) {
+                expectIae("v1.19 oversize/nonpositive theme asset rejected " + bad[0] + "x" + bad[1], new Runnable() { @Override public void run() { ThemeAssetPolicy.sampleSizeForDimensions(bad[0], bad[1]); } });
             }
-            // 所有允许源尺寸的实际采样结果都在像素/边长上限内（边界穷举）。
-            int[] dims = {1, 2, 1024, 2047, 2048, 2049, 2160, 3000, 4096, 4097, 8192, 12000, 16384};
-            boolean allWithin = true;
-            for (int w : dims) for (int h : dims) {
+            // 全部允许边界内尺寸都应原尺寸通过，且解码字节不超过单张预算。
+            int[] widths = {1, 64, 720, 1280, 1919, 1920};
+            int[] heights = {1, 64, 360, 480, 719, 720};
+            boolean allAllowed = true;
+            for (int w : widths) for (int h : heights) {
                 int s = ThemeAssetPolicy.sampleSizeForDimensions(w, h);
-                long dw = ((long) w + s - 1) / s, dh = ((long) h + s - 1) / s;
-                if (dw > ThemeAssetPolicy.MAX_DECODED_SIDE || dh > ThemeAssetPolicy.MAX_DECODED_SIDE
-                        || dw * dh > ThemeAssetPolicy.MAX_DECODED_PIXELS || (s & (s - 1)) != 0) { allWithin = false; break; }
+                long bytes = (long) w * h * 4L;
+                if (s != 1 || bytes > ThemeAssetPolicy.MAX_DECODED_BYTES || bytes > ThemeAssetPolicy.MAX_TOTAL_DECODED_BYTES) { allAllowed = false; break; }
             }
-            check("all allowed dimension combinations fit sample/pixel/side caps", allWithin);
+            check("all in-spec v1.19 dimensions decode at original size within memory budgets", allAllowed);
 
             // ---------- 真实临时目录：同名不覆盖/确认覆盖/原子替换/失败清理 ----------
             File dir = Files.createTempDirectory("c11-theme-import-core-").toFile();

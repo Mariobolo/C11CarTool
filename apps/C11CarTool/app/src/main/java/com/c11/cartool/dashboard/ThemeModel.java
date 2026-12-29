@@ -23,8 +23,8 @@ import java.util.regex.Pattern;
  */
 public final class ThemeModel {
     /** 当前支持的引擎版本。 */
-    public static final String ENGINE_VERSION = "1.16";
-    public static final int ENGINE_VERSION_CODE = 116;
+    public static final String ENGINE_VERSION = "1.19";
+    public static final int ENGINE_VERSION_CODE = 119;
 
     /** 固定逻辑画布尺寸（8:3）。 */
     public static final double CANVAS_W = 2048, CANVAS_H = 768;
