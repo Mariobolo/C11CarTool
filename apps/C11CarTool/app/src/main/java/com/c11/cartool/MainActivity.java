@@ -26,6 +26,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.c11.base.BaseClient;
+import com.c11.cartool.api.AcPowerPolicy;
 import com.c11.cartool.api.ApiWritePolicy;
 import com.c11.cartool.dashboard.DashboardController;
 import com.c11.cartool.dashboard.DashHandoff;
@@ -542,6 +543,10 @@ public final class MainActivity extends Activity {
                     ev += " " + CarStateStore.compact(body != null ? body : String.valueOf(transportError), 160);
                 }
                 store.addEvent("操作", ev);
+                if (outcome.status == ApiWritePolicy.Status.CONFIRMED) {
+                    int fs = AcPowerPolicy.fanSpeedFromControlPath(path);
+                    if (fs > 0) prefs.edit().putInt("ac_last_fan", fs).apply();
+                }
             }});
         }});
     }
@@ -553,6 +558,116 @@ public final class MainActivity extends Activity {
                     @Override public void onClick(DialogInterface d, int w) { callWriteApi(title, path, timeoutMs); }
                 }).setNegativeButton("取消", null).show();
     }
+    /** 空调 ON 不再只写电源：风量0时先确认并确保补写一个非零档，两步均有明确回读才显示绿色。 */
+    private void confirmAcOn() {
+        final int saved = AcPowerPolicy.storedFan(prefs.getInt("ac_last_fan", 0));
+        final int target = AcPowerPolicy.targetFan(saved);
+        String mem = saved > 0 ? ("使用上次成功记住的非零风量 " + saved + " 档") : ("尚无记住的非零档，首次保守默认 " + target + " 档");
+        new AlertDialog.Builder(this).setTitle("空调 ON（确保有效风量）")
+                .setMessage("先只读当前风量：\n"
+                        + "• 已是 1–7 档：只发送 ac.power state=on，不覆盖现有风量。\n"
+                        + "• 风量为 0：先发送 ac.power state=on；仅当电源回读证实，再发送 ac.fan speed=" + target + "（" + mem + "）。\n"
+                        + "• 风量读取失败或值越界：不写入，提示先检查状态。\n\n"
+                        + "只有两步都回读证实才显示绿色生效；任一步拒绝/未证实/未知立即停止，不盲目重复写。\n"
+                        + "OFF 只关闭电源；非零风量档位可能保留在车机并记忆供下次 ON 使用。\n\n"
+                        + "请确认车辆处于驻车/授权研究状态。")
+                .setPositiveButton("确认执行", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { executeAcOn(target); }
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private static final class WriteStep {
+        final ApiWritePolicy.Outcome outcome;
+        final long elapsedMs;
+        WriteStep(ApiWritePolicy.Outcome outcome, long elapsedMs) { this.outcome = outcome; this.elapsedMs = elapsedMs; }
+    }
+
+    private WriteStep performAcWrite(String path, long timeoutMs) {
+        final long t0 = System.currentTimeMillis();
+        BaseClient.ApiResult ar = null;
+        Throwable thrown = null;
+        try { ar = BaseClient.getApiResult(path, timeoutMs); } catch (Throwable t) { thrown = t; }
+        final long el = ar != null ? ar.elapsedMs : (System.currentTimeMillis() - t0);
+        final int code = ar != null ? ar.code : 0;
+        final String body = ar != null ? ar.body : null;
+        return new WriteStep(ApiWritePolicy.evaluate(code, body), el);
+    }
+
+    private void executeAcOn(final int targetForZeroWind) {
+        resultMeta.setText("空调 ON · 读取当前风量…"); resultMeta.setTextColor(UiKit.AMBER); resultBody.setText("…");
+        final long t0 = System.currentTimeMillis();
+        bg.execute(new Runnable() { @Override public void run() {
+            BaseClient.ApiResult sr = null;
+            Throwable se = null;
+            try { sr = BaseClient.getApiResult("/api/state?source=settings", 8000); } catch (Throwable t) { se = t; }
+            final int wind = (sr != null && sr.code == 200) ? AcPowerPolicy.parseWindFromSettingsJson(sr.body) : -1;
+            if (sr == null || sr.code != 200 || !AcPowerPolicy.knownWind(wind)) {
+                final String why = sr == null ? String.valueOf(se) : ("HTTP " + sr.code + (sr.error == null ? "" : " " + sr.error));
+                final long el = System.currentTimeMillis() - t0;
+                ui.post(new Runnable() { @Override public void run() {
+                    if (!alive) return;
+                    resultMeta.setText("◐ 空调 ON · 风量读取失败，未写入 · " + el + "ms");
+                    resultMeta.setTextColor(UiKit.AMBER);
+                    resultBody.setText("无法可靠读取当前风量，按保守策略没有发送 ac.power 或 ac.fan。\n" + why);
+                    store.addEvent("操作", "空调 ON 风量读取失败，未写入 " + el + "ms");
+                }});
+                return;
+            }
+            final WriteStep pw = performAcWrite("/api/car/control?cmd=ac.power&state=on", 30000);
+            if (pw.outcome.status != ApiWritePolicy.Status.CONFIRMED) {
+                final long el = System.currentTimeMillis() - t0;
+                final String detail = "当前风量=" + wind + "；电源 ON：" + pw.outcome.summary() + "（" + pw.elapsedMs + "ms）\n"
+                        + "电源未回读证实，未发送风量写入，不显示生效。";
+                final int color = pw.outcome.status == ApiWritePolicy.Status.REJECTED ? UiKit.RED : UiKit.AMBER;
+                ui.post(new Runnable() { @Override public void run() {
+                    if (!alive) return;
+                    resultMeta.setText((color == UiKit.RED ? "✕ " : "◐ ") + "空调 ON · 电源未证实，未写风量 · " + el + "ms");
+                    resultMeta.setTextColor(color); resultBody.setText(detail);
+                    store.addEvent("操作", "空调 ON 电源未证实，未写风量 " + pw.outcome.shortLabel() + " " + el + "ms");
+                }});
+                return;
+            }
+            if (!AcPowerPolicy.needsFanWrite(wind)) {
+                prefs.edit().putInt("ac_last_fan", wind).apply();
+                final long el = System.currentTimeMillis() - t0;
+                final String detail = "当前风量已是 " + wind + " 档，只写电源；步骤①电源 ON：" + pw.outcome.summary() + "（" + pw.elapsedMs + "ms）\n未覆盖现有风量。";
+                ui.post(new Runnable() { @Override public void run() {
+                    if (!alive) return;
+                    resultMeta.setText("● 空调 ON（已有风量 " + wind + " 档）· 已回读证实 · " + el + "ms");
+                    resultMeta.setTextColor(UiKit.GREEN); resultBody.setText(detail);
+                    store.addEvent("操作", "空调 ON（已有风量 " + wind + " 档）· 已回读证实 " + el + "ms");
+                }});
+                return;
+            }
+            final int target = AcPowerPolicy.targetFan(targetForZeroWind);
+            final WriteStep fw = performAcWrite("/api/car/control?cmd=ac.fan&speed=" + target, 30000);
+            final long el = System.currentTimeMillis() - t0;
+            if (fw.outcome.status == ApiWritePolicy.Status.CONFIRMED) {
+                prefs.edit().putInt("ac_last_fan", target).apply();
+                final String detail = "当前风量=0 → 步骤①电源 ON：" + pw.outcome.summary() + "（" + pw.elapsedMs + "ms）\n"
+                        + "步骤②风量 " + target + " 档：" + fw.outcome.summary() + "（" + fw.elapsedMs + "ms）\n"
+                        + "两步均已回读证实，已记住非零风量 " + target + " 档供下次使用。实际出风/制冷体感仍需车内确认。";
+                ui.post(new Runnable() { @Override public void run() {
+                    if (!alive) return;
+                    resultMeta.setText("● 空调 ON + 风量 " + target + " 档 · 已回读证实 · " + el + "ms");
+                    resultMeta.setTextColor(UiKit.GREEN); resultBody.setText(detail);
+                    store.addEvent("操作", "空调 ON + 风量 " + target + " 档 · 两步已回读证实 " + el + "ms");
+                }});
+            } else {
+                final int color = fw.outcome.status == ApiWritePolicy.Status.REJECTED ? UiKit.RED : UiKit.AMBER;
+                final String detail = "当前风量=0 → 步骤①电源 ON：" + pw.outcome.summary() + "（" + pw.elapsedMs + "ms，已回读证实）\n"
+                        + "步骤②风量 " + target + " 档：" + fw.outcome.summary() + "（" + fw.elapsedMs + "ms）\n"
+                        + "风量未回读证实：电源虽开但可能仍无气流，不显示绿色生效；不要盲目重复写，先检查车辆实际状态与风量。";
+                ui.post(new Runnable() { @Override public void run() {
+                    if (!alive) return;
+                    resultMeta.setText((color == UiKit.RED ? "✕ " : "◐ ") + "空调 ON · 电源已证实，风量未证实 · " + el + "ms");
+                    resultMeta.setTextColor(color); resultBody.setText(detail);
+                    store.addEvent("操作", "空调 ON 电源已证实但风量未证实 " + fw.outcome.shortLabel() + " " + el + "ms");
+                }});
+            }
+        }});
+    }
+
     private Button b(String text, int color, final String path, final long timeout) {
         return UiKit.btn(this, text, color, new View.OnClickListener() { @Override public void onClick(View v) { callApi(text, path, timeout); } });
     }
@@ -989,12 +1104,12 @@ public final class MainActivity extends Activity {
         page.addView(warn);
 
         LinearLayout ac = card("空调（固定车控 /api/car/control）", "风量 1–7、主副驾温度 16–32℃ 全范围下拉；无自由输入", UiKit.AMBER);
+        final Spinner fanSpin = spin(seq(1, 7, " 档"), 2);
         addFlow(ac,
-                c("空调 ON", UiKit.AMBER, "空调 ON", "cmd=ac.power&state=on", "/api/car/control?cmd=ac.power&state=on", 30000),
+                UiKit.btn(this, "空调 ON", UiKit.AMBER, new View.OnClickListener() { @Override public void onClick(View v) { confirmAcOn(); } }),
                 c("空调 OFF", UiKit.AMBER, "空调 OFF", "cmd=ac.power&state=off", "/api/car/control?cmd=ac.power&state=off", 30000),
                 c("外循环 out", UiKit.BLUE, "外循环", "cmd=ac.circulation&mode=out", "/api/car/control?cmd=ac.circulation&mode=out", 30000),
                 c("内循环 in", UiKit.BLUE, "内循环", "cmd=ac.circulation&mode=in", "/api/car/control?cmd=ac.circulation&mode=in", 30000));
-        final Spinner fanSpin = spin(seq(1, 7, " 档"), 2);
         addFlow(ac, labeled("风量", fanSpin), UiKit.btn(this, "应用风量", UiKit.BLUE, new View.OnClickListener() { @Override public void onClick(View v) {
             int val = fanSpin.getSelectedItemPosition() + 1;
             confirmApi("风量 " + val + " 档", "cmd=ac.fan&speed=" + val, "/api/car/control?cmd=ac.fan&speed=" + val, 30000);
@@ -1013,6 +1128,7 @@ public final class MainActivity extends Activity {
                 c("前除霜（受限）", UiKit.RED, "前除霜（受限）", "预期 code=1203", "/api/car/control?cmd=ac.defrost&position=front&state=on", 30000),
                 c("后除霜（受限）", UiKit.RED, "后除霜（受限）", "预期 code=1203", "/api/car/control?cmd=ac.defrost&position=rear&state=on", 30000),
                 c("后视镜加热（受限）", UiKit.RED, "后视镜加热（受限）", "预期 code=1203", "/api/car/control?cmd=mirror.heat&state=on", 30000));
+        note(ac, "空调 ON 生效策略：先只读当前风量；已有1–7档则只写电源，风量为0则电源回读证实后再写一个非零档（优先上次成功记忆档，首次默认1档）。两步都明确回读证实才显示绿色；任一步未证实/拒绝/未知会停止后续并提示。OFF只关闭电源，风量档位保留在车机并记忆供下次使用；是否实际出风/制冷仍需以车内体感与仪表为准，不能用开关字段代替。");
         note(ac, "受限 3 项 = 前除霜、后除霜、后视镜加热。原因：底座 CarCommands 将涉及视野/行车安全/热管理的动作标为 restricted（enabled=false）：仅登记参数、不写入任何 Setting；调用返回 code=1203 且不改状态，待实车评审后再单独放开。按钮保留用于演示保护逻辑，不是当前可用车控。");
         page.addView(ac);
 
