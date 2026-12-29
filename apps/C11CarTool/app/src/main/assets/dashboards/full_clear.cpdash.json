@@ -986,7 +986,8 @@
       "y": 286,
       "w": 214,
       "h": 276,
-      "maxAngle": 540
+      "maxAngle": 540,
+      "variant": "horizon"
     },
     {
       "id": "clear_viz_topview",

@@ -1134,7 +1134,8 @@
       "y": 196,
       "w": 284,
       "h": 330,
-      "maxAngle": 540
+      "maxAngle": 540,
+      "variant": "horizon"
     }
   ]
 }

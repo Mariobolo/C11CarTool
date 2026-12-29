@@ -87,6 +87,7 @@ public final class DashboardOverlay {
         }
         hideSync();
         Context app = ctx.getApplicationContext();
+        VehicleVisuals.setApplicationContext(app);
         DisplayManager dm = (DisplayManager) app.getSystemService(Context.DISPLAY_SERVICE);
         Display d = dm == null ? null : dm.getDisplay(DashboardController.INSTRUMENT_DISPLAY_ID);
         if (d == null) throw new Exception("未发现仪表副屏 display " + DashboardController.INSTRUMENT_DISPLAY_ID);
