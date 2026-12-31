@@ -270,25 +270,42 @@ public final class VehicleVisuals {
      * 消除栏内缘看起来被“一刀截断”的生硬感；中央 [w, W-w] 仍严格全透明。
      * 这里用一条全宽线性渐变：外缘不透明 → 栏内缘透明 → 中央透明 → 右缘恢复。
      */
-    private static void ensureWaterClearMask(float sideW) {
-        if (sWaterClearMask != null && sWaterClearMaskWidth == sideW) return;
+    private static String sWaterClearMaskKey;
+    private static void ensureWaterClearMask(float sideW, org.json.JSONObject spec) {
+        // 0.10.24：水栏羽化参数直接读取主题文件 water.fade（pos/alpha 归一化），与背景遮罩 gl/gr 使用同一套参数；
+        // 缺省时回落到内置曲线（42% 内实色，之后淡出到 0）。
+        float[] leftPos = {0f, 0.42f, 0.55f, 0.70f, 0.85f, 1f};
+        float[] leftAlpha = {1f, 1f, 0.85f, 0.65f, 0.30f, 0f};
+        org.json.JSONObject fade = spec == null ? null : spec.optJSONObject("fade");
+        if (fade != null) {
+            org.json.JSONArray ps = fade.optJSONArray("pos"), as = fade.optJSONArray("alpha");
+            if (ps != null && as != null && ps.length() >= 2 && ps.length() == as.length()) {
+                float[] p2 = new float[ps.length()], a2 = new float[as.length()];
+                boolean ok = true;
+                for (int i = 0; i < ps.length(); i++) {
+                    p2[i] = (float) ps.optDouble(i, 0); a2[i] = (float) as.optDouble(i, 0);
+                    if (i > 0 && p2[i] <= p2[i - 1]) ok = false;
+                    if (p2[i] < 0 || p2[i] > 1 || a2[i] < 0 || a2[i] > 1) ok = false;
+                }
+                if (ok) { leftPos = p2; leftAlpha = a2; }
+            }
+        }
+        String key = sideW + "/" + java.util.Arrays.toString(leftPos) + "/" + java.util.Arrays.toString(leftAlpha);
+        if (sWaterClearMask != null && key.equals(sWaterClearMaskKey)) return;
         final float W = WaterLayout.WIDTH;
         float k = sideW / W;
-        // 0.10.22：与主题背景遮罩 gl/gr 对齐——栏宽 42% 内保持不透明，42%→100% 平滑淡到 0。
-        // 这样中间留空宽度（每侧 288px、中央 1472px）和水栏渐隐观感都与背景渐变一致，不再比背景提前变淡/显窄。
-        int[] leftColors = {0xFF050505, 0xFF050505, 0xD9050505, 0xA6050505, 0x4D050505, 0x00050505};
-        float[] leftPos = {0f, 0.42f, 0.55f, 0.70f, 0.85f, 1f};
-        int n = leftColors.length;
+        int n = leftPos.length;
         int[] colors = new int[2 * n - 1];
         float[] pos = new float[2 * n - 1];
         for (int i = 0; i < n; i++) {
-            colors[i] = leftColors[i];
+            int a = Math.round(Math.max(0f, Math.min(1f, leftAlpha[i])) * 255f);
+            colors[i] = (a << 24) | 0x00050505;
             pos[i] = leftPos[i] * k;
-            colors[2 * n - 2 - i] = leftColors[i];
+            colors[2 * n - 2 - i] = colors[i];
             pos[2 * n - 2 - i] = 1f - leftPos[i] * k;
         }
         sWaterClearMask = new LinearGradient(0f, 0f, W, 0f, colors, pos, Shader.TileMode.CLAMP);
-        sWaterClearMaskWidth = sideW;
+        sWaterClearMaskWidth = sideW; sWaterClearMaskKey = key;
     }
 
     /**
@@ -366,7 +383,7 @@ public final class VehicleVisuals {
                 if (!layout.clearCenter) c.drawRect(0f, H - 0.75f, W, H + 4f, WATER_FILL);
                 if (layout.clearCenter) {
                     // 全宽蒙版：alpha 在外缘=1、内缘=0；中央两个 stop 都是 alpha=0，DST_IN 会把中央全部清零。
-                    ensureWaterClearMask(layout.leftStart);
+                    ensureWaterClearMask(layout.leftStart, spec);
                     WATER_FEATHER.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
                     WATER_FEATHER.setShader(sWaterClearMask);
                     c.drawRect(0f, 0f, W, H, WATER_FEATHER);
