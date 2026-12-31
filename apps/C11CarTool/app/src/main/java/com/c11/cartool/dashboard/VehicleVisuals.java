@@ -332,9 +332,14 @@ public final class VehicleVisuals {
             if (motion == null) { motion = new WaterMotion(); WATER_MOTION.put(l, motion); }
             long dt = sWaterLastFrameMs == Long.MIN_VALUE ? 0L : Math.max(0L, nowMs - sWaterLastFrameMs);
             sWaterLastFrameMs = nowMs;
-            motion.step(dt, tiltDeg);
+            // 只读车速/制动灯/功率仅用于视觉触发：急减速时注入一次水面涌动；不产生任何车控写入。
+            double speedKmh = num(s == null ? null : s.get("vehicle.speedKmh"), Double.NaN);
+            boolean braking = "开".equals(String.valueOf(s == null ? "" : s.get("vehicle.brakeLampText")));
+            double powerKw = num(s == null ? null : s.get("vehicle.powerValue"), 0.0);
+            motion.step(dt, tiltDeg, speedKmh, braking, powerKw);
+            // 总位移：转向余流 + 多频日常流动 + 急减速涌动位移。
             double travel = motion.travelPx();
-            // 真实水面倾斜：使用弹簧平滑后的 bankDeg（右转右低左高、左转左低右高），转向建立/回正都有短暂余势。
+            // 真实水面倾斜：弹簧平滑后的转向 bankDeg + 日常轻微摇摆 + 急减速涌动摇晃。
             double bank = motion.bankDeg();
             if (!layout.clearCenter) drawWaterBackdrop(c, dk, soc, true);
             int save = c.save();

@@ -158,7 +158,7 @@
       "y": 0,
       "w": 2048,
       "h": 768,
-      "maxAngle": 540,
+      "maxAngle": 360,
       "water": {
         "mode": "sides",
         "sideWidth": 208,

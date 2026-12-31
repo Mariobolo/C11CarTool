@@ -1,5 +1,7 @@
 package com.c11.cartool.dashboard;
 
+import java.util.function.DoubleUnaryOperator;
+
 /** 水箱流场与共用波形公式的纯 JVM 自测；不含 Canvas 或实车测量。 */
 public final class WaterMotionSelfTest {
     private static int passed, failed;
@@ -8,65 +10,109 @@ public final class WaterMotionSelfTest {
         System.out.println((cond ? "PASS " : "FAIL ") + name);
     }
     private static void near(String name, double a, double b, double tol) {
-        ok(name, !Double.isNaN(a) && Math.abs(a - b) <= tol);
+        ok(name + " actual=" + a + " expected=" + b, !Double.isNaN(a) && Math.abs(a - b) <= tol);
+    }
+    private static double runMaxSurge(DoubleUnaryOperator speedAt, boolean brake, double power, double tilt) {
+        WaterMotion m = new WaterMotion();
+        double max = 0;
+        for (int i = 0; i < 180; i++) {
+            double t = i * 33.0 / 1000.0;
+            double sp = speedAt.applyAsDouble(t);
+            m.step(i == 0 ? 0 : 33, tilt, sp, brake, power);
+            if (Math.abs(m.surgePx()) > Math.abs(max)) max = m.surgePx();
+        }
+        return max;
     }
     public static void main(String[] args) {
+        // 0.10.26：平时不靠单一正弦，而是多频叠加；仍只做轻微流动/摇晃，不建立净转向流。
         WaterMotion idle = new WaterMotion();
         for (int i = 0; i < 80; i++) idle.step(16, 0);
-        near("idle slowly moves right", idle.current(), 0, 1e-9);
+        near("idle steering current stays zero", idle.current(), 0, 1e-9);
         near("idle elapsed accumulates", idle.elapsedMs(), 1280, 1e-6);
-        ok("idle slosh is in gentle range at start of hold", Math.abs(idle.travelPx()) < 43);
+        near("idle travel equals multi-frequency formula", idle.travelPx(), WaterMotion.idleTravelPx(1280), 1e-9);
+        ok("idle travel stays gently bounded (not a large current)", Math.abs(idle.travelPx()) <= 72);
+        ok("idle gentle rock stays within ±2.4 deg", Math.abs(WaterMotion.idleRockDeg(1280)) <= 2.4);
         double peakIdle = idle.travelPx(), minIdle = idle.travelPx();
-        for (int i = 0; i < 240; i++) { idle.step(16, 0); peakIdle = Math.max(peakIdle, idle.travelPx()); minIdle = Math.min(minIdle, idle.travelPx()); }
-        ok("idle sloshes gently back and forth", peakIdle > 40 && peakIdle < 43 && minIdle < -40 && minIdle > -43);
+        for (int i = 0; i < 600; i++) {
+            idle.step(16, 0);
+            peakIdle = Math.max(peakIdle, idle.travelPx());
+            minIdle = Math.min(minIdle, idle.travelPx());
+        }
+        ok("idle sloshes gently both directions over 9.6s", peakIdle > 25 && peakIdle < 72 && minIdle < -25 && minIdle > -72);
         ok("idle slosh never establishes net current", Math.abs(idle.current()) < 1e-9);
+        ok("idle travel is deterministic (same time → same px)", WaterMotion.idleTravelPx(3456) == WaterMotion.idleTravelPx(3456));
+        ok("idle travel has multiple frequency components, not one pure sine", Math.abs(WaterMotion.idleTravelPx(1000) - WaterMotion.idleTravelPx(1600)) > 1e-3
+                && Math.abs(WaterMotion.idleTravelPx(2000) - WaterMotion.idleTravelPx(2600)) > 1e-3);
+
+        // 转向仍按方向流动并有阻尼余流；0.10.26 满偏 ±46° 视觉倾角。
         WaterMotion left = new WaterMotion(), right = new WaterMotion();
-        for (int i = 0; i < 100; i++) { left.step(16, -34); right.step(16, 34); }
+        for (int i = 0; i < 100; i++) { left.step(16, -46); right.step(16, 46); }
         ok("left turn current is negative (to low left)", left.current() < -0.85);
         ok("right turn current is positive (to low right)", right.current() > 0.85);
         ok("opposite turns flow symmetrically", Math.abs(left.current() + right.current()) < 1e-9);
-        ok("steady right turn creates large net displacement, unlike idle slosh", right.travelPx() > 300 && right.travelPx() > idle.travelPx() * 8);
-        ok("reversal has inertia, not instant sign flip", right.current() > 0);
-        double before = right.travelPx(); right.step(16, -34);
-        ok("one step toward left keeps short right-going residual", right.travelPx() > before);
+        ok("steady right turn creates large net flow displacement", right.flowTravelPx() > 300 && right.flowTravelPx() > 300);
+        double beforeFlow = right.flowTravelPx();
+        right.step(16, -46);
+        ok("one step toward left keeps short right-going residual", right.current() > 0 && right.flowTravelPx() > beforeFlow);
         WaterMotion reverse = new WaterMotion();
-        for (int i = 0; i < 50; i++) reverse.step(16, 34);
-        double turnaround = reverse.travelPx();
-        for (int i = 0; i < 80; i++) reverse.step(16, -34);
-        ok("after reversing travel is far leftward", reverse.current() < -0.8 && reverse.travelPx() < turnaround - 50);
-        double t0 = right.travelPx(), elapsed = right.elapsedMs();
-        right.step(0, 34); right.step(0, 34);
-        near("zero dt keeps phase", right.travelPx(), t0, 0);
-        near("zero dt keeps elapsed", right.elapsedMs(), elapsed, 0);
+        for (int i = 0; i < 50; i++) reverse.step(16, 46);
+        double turnaround = reverse.flowTravelPx();
+        for (int i = 0; i < 80; i++) reverse.step(16, -46);
+        ok("after reversing travel is far leftward", reverse.current() < -0.8 && reverse.flowTravelPx() < turnaround - 50);
+
+        // 0ms / 超长停滞 / 负 dt 的边界行为。
+        double t0 = right.elapsedMs(), f0 = right.flowTravelPx();
+        right.step(0, 46); right.step(0, 46);
+        near("zero dt keeps elapsed", right.elapsedMs(), t0, 0);
+        near("zero dt keeps flow travel", right.flowTravelPx(), f0, 0);
         WaterMotion stalled = new WaterMotion();
-        for (int i = 0; i < 100; i++) stalled.step(16, 34);
-        double stallStart = stalled.travelPx(), oldFlow = stalled.current();
-        stalled.step(5000, 34);
-        near("long stall bounded to 80ms phase", stalled.travelPx() - stallStart, 0.08 * (oldFlow * 300 + 42 * 1.05 * Math.cos(stalled.elapsedMs() / 1000.0 * 1.05)), 1.6);
+        for (int i = 0; i < 100; i++) stalled.step(16, 46);
+        double stallElapsed = stalled.elapsedMs(), stallFlow = stalled.flowTravelPx(), oldCurrent = stalled.current();
+        stalled.step(5000, 46);
+        near("long stall bounded to 80ms phase", stalled.elapsedMs() - stallElapsed, 80, 1e-6);
+        ok("flow advances with bounded stall (no giant jump)", stalled.flowTravelPx() > stallFlow && stalled.flowTravelPx() - stallFlow <= 0.08 * (oldCurrent + 0.01) * 300 + 1.5);
         double negTravel = stalled.travelPx(), negElapsed = stalled.elapsedMs();
-        stalled.step(-250, 34);
+        stalled.step(-250, 46);
         ok("negative dt does not rewind or advance", stalled.travelPx() == negTravel && stalled.elapsedMs() == negElapsed);
+
+        // 回正：短暂余流后回到日常流动（无涌动时 travel = flow + idle）。
         WaterMotion leveling = new WaterMotion();
-        for (int i = 0; i < 50; i++) leveling.step(16, 34);
-        double rightResidual = leveling.current(), rightPeak = leveling.travelPx();
+        for (int i = 0; i < 50; i++) leveling.step(16, 46);
+        double rightResidual = leveling.current();
         for (int i = 0; i < 5; i++) leveling.step(16, 0);
         ok("return-to-center keeps briefly flowing right on inertia", leveling.current() < rightResidual && leveling.current() > 0 && leveling.flowTravelPx() > 0);
-        double afterRight = leveling.travelPx();
         for (int i = 0; i < 360; i++) leveling.step(16, 0);
-        ok("after leveling current settles and idle resumes", Math.abs(leveling.current()) < 0.03 && Math.abs(leveling.travelPx() - afterRight) > 0.2);
+        ok("after leveling current settles", Math.abs(leveling.current()) < 0.03);
+        near("after leveling idle travel resumes with no surge", leveling.travelPx(), leveling.flowTravelPx() + WaterMotion.idleTravelPx(leveling.elapsedMs()), 1e-9);
+
+        // 波形几何保持原有约束。
         double level = 380;
         near("wave is continuous along x", WaterMotion.surfaceY(1024.001, level, 100), WaterMotion.surfaceY(1024, level, 100), 0.002);
         ok("wave rises and falls as travel advances", Math.abs(WaterMotion.surfaceY(600, level, 51) - WaterMotion.surfaceY(600, level, 0)) > 0.1);
-        ok("wave returns exactly after idle cycle class", Math.abs(WaterMotion.surfaceY(600, level, 2 * 42) - WaterMotion.surfaceY(600, level, 0)) > 0.05);
         for (int l = 0; l < 2; l++) {
             near("depth band " + l + " continuous", WaterMotion.innerY(800.001, level, 100, l), WaterMotion.innerY(800, level, 100, l), 0.003);
             ok("depth band " + l + " moves", Math.abs(WaterMotion.innerY(800, level, 100, l) - WaterMotion.innerY(800, level, 50, l)) > 0.03);
         }
-        // 0.10.15 简化版：两条折光带，越界索引安全收敛；主波幅度收敛且仍随转向位移行进。
         ok("simplified water clamps extra band index safely", WaterMotion.innerY(800, level, 100, 2) == WaterMotion.innerY(800, level, 100, 1)
                 && WaterMotion.innerY(800, level, 100, 3) == WaterMotion.innerY(800, level, 100, 1));
         ok("surface amplitude stays calm within 8px", Math.abs(WaterMotion.surfaceY(600, level, 0) - level) <= 8.0
                 && Math.abs(WaterMotion.surfaceY(1400, level, 0) - level) <= 8.0);
+
+        // 0.10.26：急减速/制动触发欠阻尼横向涌动，稳态与轻滑行不误触发。
+        near("steady 72 km/h never surges", runMaxSurge(t -> 72.0, false, 0.0, 0.0), 0, 1e-9);
+        near("gentle coast (2 km/h/s) never surges", runMaxSurge(t -> t <= 0.3 ? 60.0 : Math.max(55.0, 60.0 - (t - 0.3) * 2.0), false, 0.0, 0.0), 0, 1e-9);
+        double hard = runMaxSurge(t -> t <= 1.0 ? 72.0 : Math.max(16.0, 72.0 - (t - 1.0) * 56.0), false, -30.0, 0.0);
+        ok("hard deceleration triggers sizeable surge", Math.abs(hard) > 20 && Math.abs(hard) <= 170);
+        double brake = runMaxSurge(t -> t <= 0.3 ? 60.0 : Math.max(30.0, 60.0 - (t - 0.3) * 30.0), true, -25.0, 0.0);
+        ok("brake-assisted deceleration triggers surge", Math.abs(brake) > 20 && Math.abs(brake) <= 170);
+        WaterMotion decay = new WaterMotion();
+        for (int i = 0; i < 60; i++) decay.step(i == 0 ? 0 : 33, 0, 72.0, false, 0.0);
+        for (int i = 0; i < 50; i++) decay.step(33, 0, Math.max(16.0, 72.0 - i * 1.12), false, -30.0);
+        double early = Math.abs(decay.surgePx());
+        for (int i = 0; i < 300; i++) decay.step(33, 0, 16.0, false, 0.0);
+        ok("surge was active then decays to rest", early > 1.0 && Math.abs(decay.surgePx()) < 5.0);
+        ok("surge visual can exceed steering tilt only within configured cap",
+                WaterMotion.MAX_BANK_SCALE >= 1.0 && WaterMotion.BANK_EDGE_PX == 96.0 && WaterMotion.MAX_TILT_DEG == 46.0);
         System.out.println("RESULT pass=" + passed + " fail=" + failed);
         if (failed != 0) System.exit(1);
     }

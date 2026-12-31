@@ -2,28 +2,64 @@ package com.c11.cartool.dashboard;
 
 /**
  * 水箱表层流场：视觉近似，不是液位/姿态传感器或车辆物理模型。
- * 驻车只有小幅往复盘桓；转向的倾角建立横向流，带阻尼的二阶响应保留短时余流。
- * 波峰、波带和碎光都随同一个位移场前进，持续转弯时整片流向低侧。
- * 纯 Java，时间步长和方向可离线复现。
+ * 驻车/匀速时由多频伪随机分量做轻微流动与摇晃（不是单一正弦，观感更自然）；
+ * 转向的倾角建立横向流，带阻尼的二阶响应保留短时余流。
+ * 急刹车/急减速时注入一次欠阻尼的横向涌动振子，水面剧烈来回晃动约 2~3 秒后自然衰减。
+ * 波峰、波带都随同一个位移场前进，持续转弯时整片流向低侧。
+ * 纯 Java，时间步长和方向可离线复现；不使用 Math.random，便于回放/测试。
  */
 final class WaterMotion {
     static final double FLOW_GAIN_PX_S = 300.0;
+    /** 平时轻微流动/摇晃的基准幅度（兼容旧名）；实际由 idleTravelPx 多频叠加。 */
     static final double IDLE_SLOSH_PX = 42.0;
     static final double IDLE_RATE_RAD_S = 1.05;
-    static final double MAX_TILT_DEG = 34.0;
-    /** 满偏（±34°）时水面在屏幕左右边缘相对中心的升降像素；中央水位不随倾斜改变。 */
-    static final double BANK_EDGE_PX = 64.0;
+    static final double MAX_TILT_DEG = 46.0;
+    /** 满偏（±46°）时水面在屏幕左右边缘相对中心的升降像素；中央水位不随倾斜改变。 */
+    static final double BANK_EDGE_PX = 96.0;
+    /** 转向满偏 + 平时轻摇 + 减速涌动叠加后的视觉倾角上限倍数。 */
+    static final double MAX_BANK_SCALE = 1.25;
     private static final double STIFFNESS = 120.0;
     private static final double DAMPING = 14.0;
     private static final double MAX_STEP_MS = 80.0;
+
+    // 急减速涌动：欠阻尼横向振子（约 1.5s 周期、2~3s 衰减），只做视觉，不参与任何控制。
+    static final double SURGE_IMPULSE_PX_S = 480.0;
+    static final double SURGE_TILT_PER_PX = 0.12;
+    private static final double SURGE_K = 17.55;
+    private static final double SURGE_D = 1.55;
+    private static final double SURGE_MAX_POS_PX = 170.0;
+    private static final double SURGE_MAX_VEL_PX_S = 900.0;
+    private static final double SURGE_COOLDOWN_MS = 900.0;
+    private static final double SURGE_LOOKBACK_MS = 800.0;
+    private static final int HIST_CAP = 16;
 
     private double current;
     private double velocity;
     private double flowTravel;
     private double elapsedMs;
+    private double surgePos;
+    private double surgeVel;
+    private double surgeCooldownMs;
+    private final double[] histT = new double[HIST_CAP];
+    private final double[] histV = new double[HIST_CAP];
+    private int histNext;
+    private int histCount;
+    private double lastRecT = Double.NaN;
+    private double lastRecSpeed = Double.NaN;
 
-    /** @param dtMs 距上帧的毫秒数；dtMs=0不推进，超长停顿截到80ms，负值不倒退。 */
+    /** 兼容旧调用：不提供车速时只更新转向与日常流动。 */
     void step(double dtMs, double tiltDeg) {
+        step(dtMs, tiltDeg, Double.NaN, false, 0.0);
+    }
+
+    /**
+     * @param dtMs 距上帧的毫秒数；dtMs=0不推进，超长停顿截到80ms，负值不倒退
+     * @param tiltDeg 转向目标倾角（经主题 anim 平滑后的视觉角度）
+     * @param speedKmh 只读车速（km/h）；缺失/无效传 NaN 或负数
+     * @param braking 制动灯是否点亮（仅辅助触发，不替代减速度判断）
+     * @param powerKw 车辆功率（kW，负值为回馈/充电）；强回馈时辅助触发
+     */
+    void step(double dtMs, double tiltDeg, double speedKmh, boolean braking, double powerKw) {
         double dt = Math.max(0.0, Math.min(MAX_STEP_MS, dtMs)) / 1000.0;
         double target = Math.max(-1.0, Math.min(1.0, tiltDeg / MAX_TILT_DEG));
         if (dt > 0.0) {
@@ -32,21 +68,113 @@ final class WaterMotion {
             current += velocity * dt;
             flowTravel += current * FLOW_GAIN_PX_S * dt;
             elapsedMs += dt * 1000.0;
+
+            if (surgeCooldownMs > 0.0) surgeCooldownMs = Math.max(0.0, surgeCooldownMs - dt * 1000.0);
+            if (surgePos != 0.0 || surgeVel != 0.0) {
+                double sa = -SURGE_K * surgePos - SURGE_D * surgeVel;
+                surgeVel += sa * dt;
+                surgePos += surgeVel * dt;
+                if (Math.abs(surgePos) < 0.15 && Math.abs(surgeVel) < 0.5) {
+                    surgePos = 0.0;
+                    surgeVel = 0.0;
+                }
+                surgePos = Math.max(-SURGE_MAX_POS_PX, Math.min(SURGE_MAX_POS_PX, surgePos));
+                surgeVel = Math.max(-SURGE_MAX_VEL_PX_S, Math.min(SURGE_MAX_VEL_PX_S, surgeVel));
+            }
+            observeBraking(speedKmh, braking, powerKw);
         }
+    }
+
+    /**
+     * 用最近 0.8s 的车速滑窗估计减速度，只有“明显变慢”才注入涌动：
+     * 硬减速(≥8km/h/s 且掉速≥3km/h)；制动灯亮且减速(≥4km/h/s 且掉速≥1.5km/h)；或强回馈(≤-22kW)且掉速≥2km/h。
+     * 只在速度至少 10km/h 时才触发，避免驻车/挪车误动。
+     */
+    private void observeBraking(double speedKmh, boolean braking, double powerKw) {
+        if (Double.isNaN(speedKmh) || speedKmh < 0.0) return;
+        boolean changed = Double.isNaN(lastRecSpeed) || Math.abs(speedKmh - lastRecSpeed) >= 0.2;
+        boolean stale = Double.isNaN(lastRecT) || elapsedMs - lastRecT >= 500.0;
+        if (changed || stale) {
+            histT[histNext] = elapsedMs;
+            histV[histNext] = speedKmh;
+            histNext = (histNext + 1) % HIST_CAP;
+            if (histCount < HIST_CAP) histCount++;
+            lastRecT = elapsedMs;
+            lastRecSpeed = speedKmh;
+        }
+        if (speedKmh < 10.0 || surgeCooldownMs > 0.0) return;
+        double maxV = -1.0;
+        double maxT = elapsedMs;
+        for (int i = 0; i < histCount; i++) {
+            int j = (histNext - 1 - i + HIST_CAP) % HIST_CAP;
+            if (elapsedMs - histT[j] > SURGE_LOOKBACK_MS) continue;
+            if (histV[j] > maxV) {
+                maxV = histV[j];
+                maxT = histT[j];
+            }
+        }
+        double spanMs = elapsedMs - maxT;
+        double drop = maxV - speedKmh;
+        if (maxV < 0.0 || spanMs < 150.0 || drop < 1.5) return;
+        double decel = drop / (spanMs / 1000.0);
+        boolean hardDecel = decel >= 8.0 && drop >= 3.0;
+        boolean brakeAssist = braking && decel >= 4.0 && drop >= 1.5;
+        boolean regenAssist = powerKw <= -22.0 && drop >= 2.0;
+        if (!(hardDecel || brakeAssist || regenAssist)) return;
+        double strength = Math.max(0.3, Math.min(1.0,
+                Math.max(decel / 18.0, powerKw <= -22.0 ? (-powerKw) / 45.0 : 0.0)));
+        double sign = hash(elapsedMs * 0.001 + 3.7) < 0.5 ? -1.0 : 1.0;
+        surgeVel += sign * SURGE_IMPULSE_PX_S * strength;
+        surgeCooldownMs = SURGE_COOLDOWN_MS;
+    }
+
+    private static double hash(double n) {
+        return Math.abs(Math.sin(n * 127.1 + 311.7) * 43758.5453) % 1.0;
     }
 
     /** 归一化转向流速：正=向右（低侧），负=向左（低侧）；包含回正时的短暂余流。 */
     double current() { return current; }
-    /** 表层总位移（正=向右），由驻车小幅往复和转向定向流动叠加。 */
-    double travelPx() {
-        return flowTravel + IDLE_SLOSH_PX * Math.sin(elapsedMs / 1000.0 * IDLE_RATE_RAD_S);
-    }
-    /** 转向造成的净位移，不含驻车小幅往复盘桓。 */
+
+    /** 表层总位移（正=向右）：转向余流 + 多频日常流动 + 急减速涌动位移。 */
+    double travelPx() { return flowTravel + idleTravelPx(elapsedMs) + surgePos; }
+
+    /** 转向造成的净位移，不含日常流动和减速涌动。 */
     double flowTravelPx() { return flowTravel; }
+
     /** 水面已走的动画时间；暂停或帧间隔为零时不推进。 */
     double elapsedMs() { return elapsedMs; }
-    /** 经弹簧平滑后的视觉倾斜角（度）：正=右转→右侧水位更低（屏幕 y 更大）、左侧更高；负相反。 */
-    double bankDeg() { return current * MAX_TILT_DEG; }
+
+    /** 急减速涌动当前横向位移（像素），供调试/离线测试。 */
+    double surgePx() { return surgePos; }
+
+    /**
+     * 经弹簧平滑后的视觉倾斜角（度）：正=右转→右侧水位更低（屏幕 y 更大）、左侧更高；负相反。
+     * 叠加平时轻微摇摆与急减速涌动带来的横向摇晃。
+     */
+    double bankDeg() {
+        return current * MAX_TILT_DEG + idleRockDeg(elapsedMs) + surgePos * SURGE_TILT_PER_PX;
+    }
+
+    /**
+     * 平时轻微流动：五个不可通约的低频正弦叠加（0.21~2.31 rad/s），避免单一正弦的机械感；
+     * 位移是波形的水平平移量，典型幅度约 ±40px、最大约 ±68px，纯视觉、可复现。
+     */
+    static double idleTravelPx(double elapsedMs) {
+        double t = elapsedMs / 1000.0;
+        return 26.0 * Math.sin(t * 0.83 + 0.4)
+                + 12.0 * Math.sin(t * 1.47 + 2.1)
+                + 5.0 * Math.sin(t * 2.31 + 4.4)
+                + 18.0 * Math.sin(t * 0.21 + 1.7)
+                + 7.0 * Math.sin(t * 0.37 + 5.0);
+    }
+
+    /** 平时轻微摇晃：三个低频分量叠加，视觉倾角约 ±1.2°（最大约 ±2.3°）。 */
+    static double idleRockDeg(double elapsedMs) {
+        double t = elapsedMs / 1000.0;
+        return 1.25 * Math.sin(t * 0.61 + 0.7)
+                + 0.75 * Math.sin(t * 1.13 + 3.1)
+                + 0.35 * Math.sin(t * 1.97 + 5.0);
+    }
 
     /**
      * 主水线高度，逻辑坐标（2048×768）。只用两条主波，去除此前的四条高频叠加，
@@ -58,8 +186,9 @@ final class WaterMotion {
 
     /**
      * 带真实倾斜的水面高度。tiltDeg 为视觉倾斜角（正=右转→右侧低、左侧高；负反之），
-     * 夹在 ±MAX_TILT_DEG；中心 x=W/2 处偏移恒为 0，左右边缘各升降 BANK_EDGE_PX，
-     * 中间按 x 线性过渡，因此是一条连续斜线而不是整块旋转矩形。波形仍叠加在同一水面上。
+     * 中心 x=W/2 处偏移恒为 0，左右边缘按 BANK_EDGE_PX 升降；转向满偏 46° 对应边缘 ±96px，
+     * 额外叠加的日常轻摇/减速涌动会按 MAX_BANK_SCALE 限幅后一起作用（不会突变）。
+     * 波形仍叠加在同一水面上。
      */
     static double surfaceY(double x, double levelY, double travelPx, double tiltDeg) {
         double u = x - travelPx;
@@ -72,7 +201,7 @@ final class WaterMotion {
     static double bankOffsetPx(double x, double tiltDeg) {
         if (Double.isNaN(tiltDeg) || Double.isInfinite(tiltDeg)) tiltDeg = 0.0;
         if (Double.isNaN(x) || Double.isInfinite(x)) return 0.0;
-        double t = Math.max(-1.0, Math.min(1.0, tiltDeg / MAX_TILT_DEG));
+        double t = Math.max(-MAX_BANK_SCALE, Math.min(MAX_BANK_SCALE, tiltDeg / MAX_TILT_DEG));
         double nx = (x - WaterLayout.WIDTH * 0.5) / (WaterLayout.WIDTH * 0.5); // -1..1（越界线性外推，调用方只画屏内）
         return t * BANK_EDGE_PX * nx;
     }

@@ -8,9 +8,12 @@ package com.c11.cartool.dashboard;
  * 不是车辆姿态/防侧翻控制信号。</p>
  */
 final class SteeringHorizonPolicy {
-    /** 全屏背景最大视觉倾斜（度）；±540° 方向盘转角对应 ±34°。 */
-    static final double MAX_ROLL_DEG = 34.0;
-    static final double ROLL_RANGE_LIMIT = 540.0;
+    /**
+     * 全屏背景最大视觉倾斜（度）；主题 maxAngle=360° 时，方向盘半圈 180° 对应 23°，
+     * 360°（含）以上封顶 46°。比旧版 34°/540° 更易在常规转弯时看出来。
+     */
+    static final double MAX_ROLL_DEG = 46.0;
+    static final double ROLL_RANGE_LIMIT = 360.0;
 
     static final class Pose {
         /** 已按实车符号映射的视觉倾角：负=左转(左低右高)，正=右转(右低左高)。 */
@@ -25,7 +28,7 @@ final class SteeringHorizonPolicy {
 
     /**
      * @param rawAngle 6106 原始角度（度）；null/NaN/Infinity 视为无数据回中
-     * @param maxAngle 主题配置的满偏转角，至少90°；非法时回退540°
+     * @param maxAngle 主题配置的满偏转角，至少90°；非法时回退360°
      */
     static Pose pose(Object rawAngle, double maxAngle) {
         double a = 0;
