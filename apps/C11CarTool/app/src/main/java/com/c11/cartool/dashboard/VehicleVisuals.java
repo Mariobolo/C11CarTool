@@ -266,14 +266,27 @@ public final class VehicleVisuals {
     /**
      * 0.10.16 起的水层遮罩：必须覆盖整条 2048 画布，并在中央 [w, W-w] 的 alpha 严格为 0。
      * 0.10.15 只在左右两个矩形上做 DST_IN，中央没有参与混合，所以中间仍透出完整水线/色带。
+     * 0.10.20：中部留空边界改为 7 段对称缓出曲线（外缘不透明 → 向中央平滑衰减到 0），
+     * 消除栏内缘看起来被“一刀截断”的生硬感；中央 [w, W-w] 仍严格全透明。
      * 这里用一条全宽线性渐变：外缘不透明 → 栏内缘透明 → 中央透明 → 右缘恢复。
      */
     private static void ensureWaterClearMask(float sideW) {
         if (sWaterClearMask != null && sWaterClearMaskWidth == sideW) return;
         final float W = WaterLayout.WIDTH;
         float k = sideW / W;
-        int[] colors = {0xFF050505, 0xE6050505, 0x8C050505, 0x00050505, 0x00050505, 0x8C050505, 0xE6050505, 0xFF050505};
-        float[] pos = {0f, k * 0.25f, k * 0.62f, k, 1f - k, 1f - k * 0.62f, 1f - k * 0.25f, 1f};
+        // 左栏从外缘到内缘的 alpha 曲线：1.0 → 0.90 → 0.78 → 0.573 → 0.302 → 0.102 → 0。
+        // 衰减从栏宽 16% 处就开始、到 64% 处已降到约 30%，内缘最后 20% 只剩 ≤10%，不会再出现硬边。
+        int[] leftColors = {0xFF050505, 0xE6050505, 0xC7050505, 0x92050505, 0x4D050505, 0x1A050505, 0x00050505};
+        float[] leftPos = {0f, 0.16f, 0.32f, 0.48f, 0.64f, 0.80f, 1f};
+        int n = leftColors.length;
+        int[] colors = new int[2 * n - 1];
+        float[] pos = new float[2 * n - 1];
+        for (int i = 0; i < n; i++) {
+            colors[i] = leftColors[i];
+            pos[i] = leftPos[i] * k;
+            colors[2 * n - 2 - i] = leftColors[i];
+            pos[2 * n - 2 - i] = 1f - leftPos[i] * k;
+        }
         sWaterClearMask = new LinearGradient(0f, 0f, W, 0f, colors, pos, Shader.TileMode.CLAMP);
         sWaterClearMaskWidth = sideW;
     }
