@@ -5,8 +5,8 @@
     "id": "default",
     "name": "简约车速",
     "author": "C11Suite",
-    "version": "1.1.0",
-    "description": "简约车速仪表：中央大号车速、左侧挡位、右侧能量卡；整屏背景改为随6106转向倾斜的水箱液面（电量控制水位），并保留右侧透明底车辆俯视图与顶栏状态图标。",
+    "version": "1.1.3",
+    "description": "简约车速仪表：中央大号车速、左侧挡位、右侧能量卡；整屏背景改为随6106转向倾斜的水箱液面（电量控制水位），并保留右侧透明底车辆俯视图与顶栏状态图标。 0.10.16：程序水简化为单条低幅水线+一片渐变水体，去掉折光带/碎光；留空主题中央强制清零；告警徽标改用原厂日夜警告图标。 0.10.17：去掉与背景分离的内容卡片底和静态电池小图标，只保留电量数字/进度条与直接融入背景的信息；速度线仅>30km/h出现，动能回收绿短羽化常亮+小雨点且与充电互斥，水面按转向做平滑倾斜。 0.10.18：正式仪表清理——删除主题名、英文品牌/标语、留空/飞屏/未标定占位说明等全部装饰性文字，仅保留车速/挡位/电量/续航/温度等仪表功能标签与数值。",
     "scene": "driving"
   },
   "params": [],
@@ -267,19 +267,6 @@
       "letterSpacing": 0.16
     },
     {
-      "id": "brand",
-      "type": "text",
-      "x": 300,
-      "y": 656,
-      "size": 18,
-      "weight": "medium",
-      "font": "condensed",
-      "align": "center",
-      "color": "@textMuted",
-      "text": "C11  ·  PURE DRIVE",
-      "letterSpacing": 0.22
-    },
-    {
       "id": "speed_value",
       "type": "text",
       "x": 1024,
@@ -305,18 +292,6 @@
       "text": "km/h"
     },
     {
-      "id": "card",
-      "type": "rect",
-      "x": 1430,
-      "y": 128,
-      "w": 540,
-      "h": 530,
-      "fill": "@surface",
-      "cornerRadius": 36,
-      "stroke": "@stroke",
-      "strokeWidth": 1.2
-    },
-    {
       "id": "soc_label",
       "type": "text",
       "x": 1462,
@@ -328,38 +303,6 @@
       "color": "@textSecondary",
       "text": "电量",
       "letterSpacing": 0.07
-    },
-    {
-      "id": "batt_body",
-      "type": "rect",
-      "x": 1648,
-      "y": 166,
-      "w": 44,
-      "h": 24,
-      "fill": "@transparent",
-      "cornerRadius": 6,
-      "stroke": "@textSecondary",
-      "strokeWidth": 2
-    },
-    {
-      "id": "batt_cap",
-      "type": "rect",
-      "x": 1694,
-      "y": 174,
-      "w": 5,
-      "h": 8,
-      "fill": "@textSecondary",
-      "cornerRadius": 2
-    },
-    {
-      "id": "batt_fill",
-      "type": "rect",
-      "x": 1654,
-      "y": 172,
-      "w": 32,
-      "h": 12,
-      "fill": "@accent",
-      "cornerRadius": 3
     },
     {
       "id": "soc_value",
@@ -604,32 +547,6 @@
       ]
     },
     {
-      "id": "footer_l",
-      "type": "text",
-      "x": 96,
-      "y": 744,
-      "size": 18,
-      "weight": "medium",
-      "font": "sans",
-      "align": "left",
-      "color": "@textMuted",
-      "text": "C11  ·  简约车速",
-      "letterSpacing": 0.08
-    },
-    {
-      "id": "footer_r",
-      "type": "text",
-      "x": 1952,
-      "y": 744,
-      "size": 18,
-      "weight": "medium",
-      "font": "condensed",
-      "align": "right",
-      "color": "@textMuted",
-      "text": "PURE DRIVE",
-      "letterSpacing": 0.22
-    },
-    {
       "id": "fault_group",
       "type": "group",
       "visible": "{{vehicle.faultCount > 0}}",
@@ -647,32 +564,26 @@
           "strokeWidth": 1.2
         },
         {
-          "id": "fault_glow",
-          "type": "circle",
-          "cx": 920,
-          "cy": 673,
-          "radius": 17,
-          "fill": "{{vehicle.uiPulseOn ? '@error' : '@errorBorder'}}"
+          "id": "fault_oem_warning_night",
+          "type": "image",
+          "asset": "oem:telltale/warning_night_23",
+          "x": 900,
+          "y": 653,
+          "w": 40,
+          "h": 40,
+          "scaleMode": "contain",
+          "visible": "{{sys.darkMode}}"
         },
         {
-          "id": "fault_lamp",
-          "type": "circle",
-          "cx": 920,
-          "cy": 673,
-          "radius": 12,
-          "fill": "@error"
-        },
-        {
-          "id": "fault_excl",
-          "type": "text",
-          "x": 920,
-          "y": 681,
-          "size": 22,
-          "weight": "bold",
-          "font": "sans",
-          "align": "center",
-          "color": "@white",
-          "text": "!"
+          "id": "fault_oem_warning_day",
+          "type": "image",
+          "asset": "oem:telltale/warning_day_23",
+          "x": 900,
+          "y": 653,
+          "w": 40,
+          "h": 40,
+          "scaleMode": "contain",
+          "visible": "{{sys.darkMode == false}}"
         },
         {
           "id": "fault_text",

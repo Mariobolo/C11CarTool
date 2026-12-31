@@ -5,8 +5,8 @@
     "id": "full_clear",
     "name": "全量信息-留空背景",
     "author": "C11Suite",
-    "version": "1.0.0",
-    "description": "全量信息的留空背景版：全部信息压缩到左右羽化窄栏，中央大面积透明留给飞屏地图；速度缩小移至左侧。",
+    "version": "1.2.3",
+    "description": "全量信息的留空背景版：中央留空≥70%（单侧水栏最宽288/2048逻辑像素），水位、渐变与车辆俯视图均收进左右窄栏；动态水简化为两层折光带+14颗碎光，由外缘向中央羽化透明，保留飞屏地图。 0.10.16：程序水简化为单条低幅水线+一片渐变水体，去掉折光带/碎光；留空主题中央强制清零；告警徽标改用原厂日夜警告图标。 0.10.17：去掉与背景分离的内容卡片底和静态电池小图标，只保留电量数字/进度条与直接融入背景的信息；速度线仅>30km/h出现，动能回收绿短羽化常亮+小雨点且与充电互斥，水面按转向做平滑倾斜。 0.10.18：正式仪表清理——删除主题名、英文品牌/标语、留空/飞屏/未标定占位说明等全部装饰性文字，仅保留车速/挡位/电量/续航/温度等仪表功能标签与数值。",
     "scene": "driving"
   },
   "params": [],
@@ -72,9 +72,9 @@
       "type": "linear_gradient",
       "x": 0,
       "y": 0,
-      "w": 540,
+      "w": 288,
       "h": 768,
-      "x2": 540,
+      "x2": 288,
       "y2": 0,
       "colors": [
         "#FA070A10",
@@ -93,9 +93,9 @@
       "type": "linear_gradient",
       "x": 0,
       "y": 0,
-      "w": 540,
+      "w": 288,
       "h": 768,
-      "x2": 540,
+      "x2": 288,
       "y2": 0,
       "colors": [
         "#FAF4F6FA",
@@ -112,9 +112,9 @@
     {
       "id": "gr",
       "type": "linear_gradient",
-      "x": 1508,
+      "x": 1760,
       "y": 0,
-      "w": 540,
+      "w": 288,
       "h": 768,
       "x2": 2048,
       "y2": 0,
@@ -133,9 +133,9 @@
     {
       "id": "gr_light",
       "type": "linear_gradient",
-      "x": 1508,
+      "x": 1760,
       "y": 0,
-      "w": 540,
+      "w": 288,
       "h": 768,
       "x2": 2048,
       "y2": 0,
@@ -152,15 +152,32 @@
       "visible": "{{sys.darkMode == false}}"
     },
     {
+      "id": "water_sides",
+      "type": "vehicle_water_bg",
+      "x": 0,
+      "y": 0,
+      "w": 2048,
+      "h": 768,
+      "maxAngle": 540,
+      "water": {
+        "mode": "sides",
+        "sideWidth": 288
+      },
+      "anim": {
+        "type": "lerp",
+        "durationMs": 260
+      }
+    },
+    {
       "id": "glow_l",
       "type": "radial_gradient",
       "x": 0,
       "y": 90,
-      "w": 400,
+      "w": 288,
       "h": 560,
       "cx": 60,
       "cy": 380,
-      "radius": 360,
+      "radius": 250,
       "colors": [
         "#3332A4FF",
         "#0032A4FF"
@@ -176,11 +193,11 @@
       "type": "radial_gradient",
       "x": 0,
       "y": 90,
-      "w": 400,
+      "w": 288,
       "h": 560,
       "cx": 60,
       "cy": 380,
-      "radius": 360,
+      "radius": 250,
       "colors": [
         "#334D9BFF",
         "#004D9BFF"
@@ -194,13 +211,13 @@
     {
       "id": "glow_r",
       "type": "radial_gradient",
-      "x": 1648,
+      "x": 1760,
       "y": 90,
-      "w": 400,
+      "w": 288,
       "h": 560,
       "cx": 1988,
       "cy": 380,
-      "radius": 360,
+      "radius": 250,
       "colors": [
         "#3332A4FF",
         "#0032A4FF"
@@ -214,13 +231,13 @@
     {
       "id": "glow_r_light",
       "type": "radial_gradient",
-      "x": 1648,
+      "x": 1760,
       "y": 90,
-      "w": 400,
+      "w": 288,
       "h": 560,
       "cx": 1988,
       "cy": 380,
-      "radius": 360,
+      "radius": 250,
       "colors": [
         "#334D9BFF",
         "#004D9BFF"
@@ -538,19 +555,6 @@
       "text": "{{empty(vehicle.rangeText) ? '--' : vehicle.rangeText}}"
     },
     {
-      "id": "brand",
-      "type": "text",
-      "x": 1994,
-      "y": 90,
-      "size": 17,
-      "weight": "medium",
-      "font": "condensed",
-      "align": "right",
-      "color": "@textMuted",
-      "text": "C11  ·  FULL VIEW",
-      "letterSpacing": 0.22
-    },
-    {
       "id": "power_label",
       "type": "text",
       "x": 1994,
@@ -578,7 +582,7 @@
     {
       "id": "div",
       "type": "line",
-      "x": 1714,
+      "x": 1772,
       "y": 222,
       "x2": 1994,
       "y2": 222,
@@ -589,7 +593,7 @@
     {
       "id": "rr_l_0",
       "type": "text",
-      "x": 1714,
+      "x": 1772,
       "y": 262,
       "size": 19,
       "weight": "medium",
@@ -614,7 +618,7 @@
     {
       "id": "rr_l_1",
       "type": "text",
-      "x": 1714,
+      "x": 1772,
       "y": 294,
       "size": 19,
       "weight": "medium",
@@ -639,7 +643,7 @@
     {
       "id": "rr_l_2",
       "type": "text",
-      "x": 1714,
+      "x": 1772,
       "y": 326,
       "size": 19,
       "weight": "medium",
@@ -664,7 +668,7 @@
     {
       "id": "rr_l_3",
       "type": "text",
-      "x": 1714,
+      "x": 1772,
       "y": 358,
       "size": 19,
       "weight": "medium",
@@ -689,7 +693,7 @@
     {
       "id": "rr_l_4",
       "type": "text",
-      "x": 1714,
+      "x": 1772,
       "y": 390,
       "size": 19,
       "weight": "medium",
@@ -714,7 +718,7 @@
     {
       "id": "rr_l_5",
       "type": "text",
-      "x": 1714,
+      "x": 1772,
       "y": 422,
       "size": 19,
       "weight": "medium",
@@ -739,7 +743,7 @@
     {
       "id": "rr_l_6",
       "type": "text",
-      "x": 1714,
+      "x": 1772,
       "y": 454,
       "size": 19,
       "weight": "medium",
@@ -764,7 +768,7 @@
     {
       "id": "rr_l_7",
       "type": "text",
-      "x": 1714,
+      "x": 1772,
       "y": 486,
       "size": 19,
       "weight": "medium",
@@ -789,7 +793,7 @@
     {
       "id": "rr_l_8",
       "type": "text",
-      "x": 1714,
+      "x": 1772,
       "y": 518,
       "size": 19,
       "weight": "medium",
@@ -814,7 +818,7 @@
     {
       "id": "rr_l_9",
       "type": "text",
-      "x": 1714,
+      "x": 1772,
       "y": 550,
       "size": 19,
       "weight": "medium",
@@ -839,7 +843,7 @@
     {
       "id": "rr_l_10",
       "type": "text",
-      "x": 1714,
+      "x": 1772,
       "y": 582,
       "size": 19,
       "weight": "medium",
@@ -864,7 +868,7 @@
     {
       "id": "div2",
       "type": "line",
-      "x": 1714,
+      "x": 1772,
       "y": 608,
       "x2": 1994,
       "y2": 608,
@@ -938,32 +942,26 @@
           "strokeWidth": 1.2
         },
         {
-          "id": "fault_glow",
-          "type": "circle",
-          "cx": 920,
-          "cy": 45,
-          "radius": 16,
-          "fill": "{{vehicle.uiPulseOn ? '@error' : '@errorBorder'}}"
+          "id": "fault_oem_warning_night",
+          "type": "image",
+          "asset": "oem:telltale/warning_night_23",
+          "x": 900,
+          "y": 25,
+          "w": 40,
+          "h": 40,
+          "scaleMode": "contain",
+          "visible": "{{sys.darkMode}}"
         },
         {
-          "id": "fault_lamp",
-          "type": "circle",
-          "cx": 920,
-          "cy": 45,
-          "radius": 11,
-          "fill": "@error"
-        },
-        {
-          "id": "fault_excl",
-          "type": "text",
-          "x": 920,
-          "y": 53,
-          "size": 20,
-          "weight": "bold",
-          "font": "sans",
-          "align": "center",
-          "color": "@white",
-          "text": "!"
+          "id": "fault_oem_warning_day",
+          "type": "image",
+          "asset": "oem:telltale/warning_day_23",
+          "x": 900,
+          "y": 25,
+          "w": 40,
+          "h": 40,
+          "scaleMode": "contain",
+          "visible": "{{sys.darkMode == false}}"
         },
         {
           "id": "fault_text",
@@ -982,7 +980,7 @@
     {
       "id": "clear_viz_topview",
       "type": "vehicle_topview",
-      "x": 1523,
+      "x": 1804,
       "y": 132,
       "w": 176,
       "h": 480,

@@ -162,10 +162,18 @@ $carToolDeps = @(
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\Expr.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ThemeIdPolicy.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ThemeAssetPolicy.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\OemAssets.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ThemeImportCore.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\TextFitPolicy.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\SteeringHorizonPolicy.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\WaterMotion.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\MotionFxPolicy.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ChargingPolicy.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\FaultPolicy.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\WaterLayout.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\DashboardBootPolicy.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\FlickerPolicy.java'),
+    (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\dashboard\ThemeModel.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\api\ApiWritePolicy.java'),
     (Join-Path $root 'apps\C11CarTool\app\src\main\java\com\c11\cartool\api\AcPowerPolicy.java')
 )
@@ -175,20 +183,30 @@ $carToolTests = [ordered]@{
     'TextFitPolicySelfTest' = 'com.c11.cartool.dashboard.TextFitPolicySelfTest'
     'SteeringHorizonPolicySelfTest' = 'com.c11.cartool.dashboard.SteeringHorizonPolicySelfTest'
     'WaterMotionSelfTest' = 'com.c11.cartool.dashboard.WaterMotionSelfTest'
+    'WaterLayoutSelfTest' = 'com.c11.cartool.dashboard.WaterLayoutSelfTest'
+    'FlickerPolicySelfTest' = 'com.c11.cartool.dashboard.FlickerPolicySelfTest'
+    'DashboardBootPolicySelfTest' = 'com.c11.cartool.dashboard.DashboardBootPolicySelfTest'
     'AcPowerPolicySelfTest' = 'com.c11.cartool.api.AcPowerPolicySelfTest'
     'ApiWritePolicySelfTest' = 'com.c11.cartool.api.ApiWritePolicySelfTest'
+    'OemAssetsSelfTest' = 'com.c11.cartool.dashboard.OemAssetsSelfTest'
+    'MotionFxPolicySelfTest' = 'com.c11.cartool.dashboard.MotionFxPolicySelfTest'
+    'WaterSurfaceSelfTest' = 'com.c11.cartool.dashboard.WaterSurfaceSelfTest'
+    'ChargingPolicySelfTest' = 'com.c11.cartool.dashboard.ChargingPolicySelfTest'
 }
 $carToolTools = Join-Path $root 'apps\C11CarTool\tools'
 $carToolSources = @($carToolDeps)
+$carToolJson = @(Get-ChildItem -LiteralPath (Join-Path $here 'build\cartool') -Filter 'json-*.jar' -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath 'C:\Users\Mario\.gradle\caches\jars-9' -Filter 'json-*.jar' -Recurse -ErrorAction SilentlyContinue)
+if ($carToolJson.Count -eq 0) { throw 'offline org.json JAR missing for policy gates' }
+$carToolJson = $carToolJson[0].FullName
 foreach ($name in $carToolTests.Keys) { $carToolSources += Join-Path $carToolTools "$name.java" }
-& $javac -nowarn -encoding UTF-8 -d $carToolOut @carToolSources
+& $javac -nowarn -encoding UTF-8 -cp $carToolJson -d $carToolOut @carToolSources
 if ($LASTEXITCODE -ne 0) { throw "cartool javac failed ($LASTEXITCODE)" }
 
 $carToolFailures = 0
 $carToolChecks = 0
 foreach ($name in $carToolTests.Keys) {
     $log = Join-Path $carToolDir "$name.log"
-    & $java '-Dfile.encoding=UTF-8' -cp $carToolOut $carToolTests[$name] *> $log
+    & $java '-Dfile.encoding=UTF-8' -cp "$carToolOut$([System.IO.Path]::PathSeparator)$carToolJson" $carToolTests[$name] *> $log
     $code = $LASTEXITCODE
     $passed = 0
     $failedChecks = -1

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="12dp">
+    <CheckBox
+        android:id="@+id/dashboard_auto_enabled"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="打开本应用时自动进入仪表盘（默认关）" />
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="启动方式由上方“让位”选定；1004 适合继续试，失败不自动改用 1005。\n仅 App 启动时生效（不含车机冷启动自动拉起）；需要已允许此应用的悬浮窗权限和已知可用的仪表副屏。\n即使 Android 动画缩放为关闭，也只会改变主题装饰，不关闭安全显示。"
+        android:textSize="11sp" />
+</LinearLayout>

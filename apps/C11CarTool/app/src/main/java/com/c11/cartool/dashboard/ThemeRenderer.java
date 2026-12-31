@@ -21,12 +21,15 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.content.res.AssetManager;
 import android.os.SystemClock;
 import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -62,6 +65,10 @@ public final class ThemeRenderer {
     private static final String TAG = "C11Theme";
     private static final float DW = 2048f, DH = 768f;
 
+    /** 随 APK 打包的 OEM 本地资源由宿主注入 AssetManager；未注入时仅跳过本地图片层，不影响内嵌图片主题。 */
+    private static volatile AssetManager sAssetManager;
+    public static void setAssetManager(AssetManager am) { sAssetManager = am; }
+
     private static final int SLOT_DX = 0, SLOT_DY = 1, SLOT_SCALE = 2, SLOT_ROT = 3, SLOT_ALPHA = 4, SLOT_VAL = 5;
     private static final double EPS_DX = 0.2, EPS_SCALE = 0.002, EPS_ROT = 0.05, EPS_ALPHA = 0.02, EPS_VAL = 0.02;
 
@@ -79,6 +86,7 @@ public final class ThemeRenderer {
         Path svgPath;       // svg_path / path_gauge 的路径
         Path clipSvgPath;   // clip.type=svg_path 的路径
         float pathLen = -1f;
+        FlickerPolicy.Clip flicker;
 
         // anim spring/lerp 的逐属性平滑状态
         final double[] animCur = new double[6];
@@ -127,6 +135,19 @@ public final class ThemeRenderer {
     private FxPainter fxPainter;
     public void setFxPainter(FxPainter p) { fxPainter = p; }
     private boolean dark = true;
+    private boolean flickerEnabled = false, flickerTicker = false, flickerTimer = false;
+    private long flickerClockMs = Long.MIN_VALUE, flickerFrameMs = 0;
+    private boolean hasFlicker;
+    public boolean hasDecorativeFlicker() { return hasFlicker; }
+    private final FlickerPolicy.Clock flickerClock = new FlickerPolicy.Clock();
+    /** 非告警装饰动效的 opt-in；不修改系统设置、安全提醒或现有帧率。 */
+    public void setDecorativeMotion(boolean enabled) { flickerEnabled = enabled; }
+    /** 仅原生宿主：通过每秒的样式采样更新有限数量的主题装饰透明度。 */
+    public void setFlickerTicker(boolean enabled) { flickerTicker = enabled; }
+    /** 是否已启用了当前宿主的低频看门狗；仅在当前 Activity/overlay 存活且可见时生效。 */
+    public boolean hasFlickerTimer() { return flickerTimer; }
+    public void startFlickerTimer() { flickerTimer = true; }
+    public void stopFlickerTimer() { flickerTimer = false; }
     private boolean chargingScene = false;
     private int particleTotal = 0;
     private boolean springActive, animSeen, transitionActive, cycleUsed;
@@ -264,6 +285,8 @@ public final class ThemeRenderer {
             n.type = type;
             n.id = rawStr(l, "id", "");
             n.raw = l;
+            n.flicker = FlickerPolicy.compile(l.optJSONObject("anim"));
+            if (n.flicker != null && n.flicker.count > 0) hasFlicker = true;
             JSONObject anim = l.optJSONObject("anim");
             if (anim != null) {
                 String at = rawStr(anim, "type", "").trim().toLowerCase(Locale.US);
@@ -352,6 +375,13 @@ public final class ThemeRenderer {
         transitionActive = false;
         cycleFlag[0] = false;
         particleTotal = 0;
+        if (flickerEnabled && flickerTicker && t != flickerClockMs) {
+            // 低频 sampler 使用相位相对于本渲染实例启动；手动重绘只采样同相位，不会提前切帧。
+            if (flickerClockMs == Long.MIN_VALUE) flickerClock.start(t);
+            else flickerClock.advance(t);
+            flickerFrameMs = flickerClock.localAt(t);
+            flickerClockMs = t;
+        }
 
         // 1) 取数据快照并构建求值上下文
         Map<String, Object> snap = null;
@@ -571,7 +601,11 @@ public final class ThemeRenderer {
             if (hasTr) alpha *= (float) clamp(trAlpha, 0, 1);
             JSONObject anim = l.optJSONObject("anim");
             String animType = anim != null ? rawStr(anim, "type", "").trim().toLowerCase(Locale.US) : "";
-            if ("blink".equals(animType) || "pulse".equals(animType)) {
+            if (n.flicker != null && flickerEnabled && n.flicker.count > 0) {
+                // 低频 ticker 精确用本帧局部时钟；否则保持更细粒度的每帧采样。
+                long clock = flickerClockMs == Long.MIN_VALUE ? FlickerPolicy.mod(nowMs, 1000L) : flickerFrameMs;
+                alpha *= FlickerPolicy.alphaAt(n.flicker, clock);
+            } else if ("blink".equals(animType) || "pulse".equals(animType)) {
                 animSeen = true;
                 long p = Math.max(120L, Math.round(rawNum(anim, "periodMs", 700)));
                 long ph = nowMs % p;
@@ -586,6 +620,7 @@ public final class ThemeRenderer {
                 double aRaw = clamp(evalNum(l, "alpha", 1), 0, 1);
                 alpha *= (float) clamp(sample(n, SLOT_ALPHA, aRaw, EPS_ALPHA), 0, 1);
             }
+            if (n.flicker != null && n.flicker.count == 0) alpha = 0f;
             if (alpha <= 0.003f) return;
 
             // ---- 5) 变换（与预览器/车机一致的顺序：transition → 动态偏移 → scale/rotate → spin）
@@ -1501,6 +1536,12 @@ public final class ThemeRenderer {
     private Bitmap bitmapFor(String key) {
         if (key == null) return null;
         if (bitmapCache.containsKey(key)) return bitmapCache.get(key);
+        if (OemAssets.isBuiltin(key)) {
+            Bitmap builtin = decodeBuiltin(key);
+            if (builtin == null) Log.w(TAG, "OEM 本地资源不可用: " + key);
+            bitmapCache.put(key, builtin);
+            return builtin;
+        }
         Bitmap bmp = null;
         try {
             Object o = model.assets != null ? model.assets.opt(key) : null;
@@ -1542,6 +1583,46 @@ public final class ThemeRenderer {
         }
         bitmapCache.put(key, bmp);
         return bmp;
+    }
+
+    /**
+     * 解码打包的 OEM 本地图片（白名单逻辑名 → assets/oem/...）。单张读取最多 2MB，
+     * 像素尺寸不超过 2400×1200；这些本地资源不占用主题内嵌图片的 16MB 预算。
+     * 解码失败只让该图层跳过，不影响其它图层。
+     */
+    private static Bitmap decodeBuiltin(String key) {
+        AssetManager am = sAssetManager;
+        String path = OemAssets.assetPath(key);
+        if (am == null || path == null) return null;
+        try (InputStream in = am.open(path)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(64 * 1024);
+            byte[] buf = new byte[16 * 1024];
+            int total = 0, n;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > OemAssets.MAX_BUNDLED_BYTES) {
+                    Log.w(TAG, "OEM 本地资源超过字节上限，已跳过: " + key);
+                    return null;
+                }
+                bos.write(buf, 0, n);
+            }
+            byte[] bytes = bos.toByteArray();
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0
+                    || bounds.outWidth > OemAssets.MAX_BUNDLED_WIDTH || bounds.outHeight > OemAssets.MAX_BUNDLED_HEIGHT) {
+                Log.w(TAG, "OEM 本地资源尺寸异常，已跳过: " + key + " " + bounds.outWidth + "x" + bounds.outHeight);
+                return null;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inScaled = false;
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+        } catch (Throwable t) {
+            Log.w(TAG, "OEM 本地资源解码失败: " + key + " " + t);
+            return null;
+        }
     }
 
     private void drawImage(Canvas c, JSONObject l) {

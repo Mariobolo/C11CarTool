@@ -5,8 +5,8 @@
     "id": "full",
     "name": "全量信息",
     "author": "C11Suite",
-    "version": "1.1.0",
-    "description": "全量信息仪表：车速/电量/能量流/胎压/车辆状态；整屏背景改为随6106转向倾斜的水箱液面（电量控制水位），保留左侧透明底车辆俯视图与顶栏状态图标。",
+    "version": "1.1.3",
+    "description": "全量信息仪表：车速/电量/能量流/胎压/车辆状态；整屏背景改为随6106转向倾斜的水箱液面（电量控制水位），保留左侧透明底车辆俯视图与顶栏状态图标。 0.10.16：程序水简化为单条低幅水线+一片渐变水体，去掉折光带/碎光；留空主题中央强制清零；告警徽标改用原厂日夜警告图标。 0.10.17：去掉与背景分离的内容卡片底和静态电池小图标，只保留电量数字/进度条与直接融入背景的信息；速度线仅>30km/h出现，动能回收绿短羽化常亮+小雨点且与充电互斥，水面按转向做平滑倾斜。 0.10.18：正式仪表清理——删除主题名、英文品牌/标语、留空/飞屏/未标定占位说明等全部装饰性文字，仅保留车速/挡位/电量/续航/温度等仪表功能标签与数值。",
     "scene": "driving"
   },
   "params": [],
@@ -226,32 +226,26 @@
           "strokeWidth": 1.2
         },
         {
-          "id": "fault_glow",
-          "type": "circle",
-          "cx": 1608,
-          "cy": 133,
-          "radius": 16,
-          "fill": "{{vehicle.uiPulseOn ? '@error' : '@errorBorder'}}"
+          "id": "fault_oem_warning_night",
+          "type": "image",
+          "asset": "oem:telltale/warning_night_23",
+          "x": 1588,
+          "y": 113,
+          "w": 40,
+          "h": 40,
+          "scaleMode": "contain",
+          "visible": "{{sys.darkMode}}"
         },
         {
-          "id": "fault_lamp",
-          "type": "circle",
-          "cx": 1608,
-          "cy": 133,
-          "radius": 11,
-          "fill": "@error"
-        },
-        {
-          "id": "fault_excl",
-          "type": "text",
-          "x": 1608,
-          "y": 141,
-          "size": 20,
-          "weight": "bold",
-          "font": "sans",
-          "align": "center",
-          "color": "@white",
-          "text": "!"
+          "id": "fault_oem_warning_day",
+          "type": "image",
+          "asset": "oem:telltale/warning_day_23",
+          "x": 1588,
+          "y": 113,
+          "w": 40,
+          "h": 40,
+          "scaleMode": "contain",
+          "visible": "{{sys.darkMode == false}}"
         },
         {
           "id": "fault_text",
@@ -350,18 +344,6 @@
       "color": "{{vehicle.isReady ? '@ok' : '@textMuted'}}",
       "text": "READY",
       "letterSpacing": 0.16
-    },
-    {
-      "id": "energy_card",
-      "type": "rect",
-      "x": 740,
-      "y": 122,
-      "w": 720,
-      "h": 292,
-      "fill": "@surface",
-      "cornerRadius": 32,
-      "stroke": "@stroke",
-      "strokeWidth": 1.2
     },
     {
       "id": "soc_label",
@@ -564,31 +546,6 @@
       "text": "{{vehicle.powerValue == null ? '--' : format(vehicle.powerValue, '%.1f')}}"
     },
     {
-      "id": "energy_hint",
-      "type": "text",
-      "x": 1410,
-      "y": 378,
-      "size": 18,
-      "weight": "medium",
-      "font": "sans",
-      "align": "right",
-      "color": "@textMuted",
-      "text": "实时能量流",
-      "letterSpacing": 0.06
-    },
-    {
-      "id": "tire_card",
-      "type": "rect",
-      "x": 740,
-      "y": 446,
-      "w": 720,
-      "h": 226,
-      "fill": "@surface",
-      "cornerRadius": 32,
-      "stroke": "@stroke",
-      "strokeWidth": 1.2
-    },
-    {
       "id": "tire_title",
       "type": "text",
       "x": 780,
@@ -761,18 +718,6 @@
       "align": "center",
       "color": "@textSecondary",
       "text": "{{empty(vehicle.tireRrTempText) ? '--' : vehicle.tireRrTempText}}"
-    },
-    {
-      "id": "info_card",
-      "type": "rect",
-      "x": 1490,
-      "y": 122,
-      "w": 550,
-      "h": 550,
-      "fill": "@surface",
-      "cornerRadius": 32,
-      "stroke": "@stroke",
-      "strokeWidth": 1.2
     },
     {
       "id": "info_title",
@@ -1097,32 +1042,6 @@
       "stroke": "@strokeSoft",
       "strokeWidth": 1.2,
       "strokeCap": "butt"
-    },
-    {
-      "id": "footer_l",
-      "type": "text",
-      "x": 88,
-      "y": 742,
-      "size": 18,
-      "weight": "medium",
-      "font": "sans",
-      "align": "left",
-      "color": "@textMuted",
-      "text": "C11  ·  全量信息",
-      "letterSpacing": 0.08
-    },
-    {
-      "id": "footer_r",
-      "type": "text",
-      "x": 1960,
-      "y": 742,
-      "size": 18,
-      "weight": "medium",
-      "font": "sans",
-      "align": "right",
-      "color": "@textMuted",
-      "text": "信息分层展示 · 未标定项保留占位",
-      "letterSpacing": 0.04
     },
     {
       "id": "viz_chips",

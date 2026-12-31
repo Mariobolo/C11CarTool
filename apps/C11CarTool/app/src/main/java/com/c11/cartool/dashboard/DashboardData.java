@@ -46,6 +46,10 @@ public final class DashboardData {
         Map<String, Object> sig = s.snapshotSignals();
         boolean monitoring = "监视中".equals(s.monitorState);
         m.put("vehicle.connected", s.online || monitoring);
+        // 0.10.19 充电判定：以实车 3102/9135/18100/18116/3158 证据组合，不再硬依赖 AC/DC 输入位。
+        boolean extCh = ChargingPolicy.isExternalCharging(tel.get("chargerStatusRaw"), tel.get("chargerAcInputRaw"),
+                tel.get("chargerDcInputRaw"), tel.get("chargingGunLockRaw"), tel.get("obcWorkStatusRaw"),
+                tel.get("obcCcConnectRaw"), tel.get("remainChargeTimeRaw"));
 
         // 车速
         Object sv = tel.get("speed");
@@ -95,8 +99,8 @@ public final class DashboardData {
         m.put("vehicle.powerAbsInt", hasPower ? i0(Math.abs(power)) : "--");
         m.put("vehicle.powerAbsText", hasPower ? f1(Math.abs(power)) : "--");
         m.put("vehicle.powerAbsText2", hasPower ? String.format(Locale.US, "%.2f", Math.abs(power)) : "--");
-        m.put("vehicle.powerTitle", !hasPower ? "瞬时功率" : (power < -0.5 ? "动能回收" : "瞬时功率"));
-        m.put("vehicle.powerBarLabel", !hasPower ? "功率 -- kW" : (power < -0.5 ? "回收 " + f1(Math.abs(power)) + " kW" : "功率 " + f1(Math.max(power, 0)) + " kW"));
+        m.put("vehicle.powerTitle", !hasPower ? "瞬时功率" : (extCh ? "充电功率" : (power < -0.5 ? "动能回收" : "瞬时功率")));
+        m.put("vehicle.powerBarLabel", !hasPower ? "功率 -- kW" : (extCh ? "充电 " + f1(Math.abs(power)) + " kW" : (power < -0.5 ? "回收 " + f1(Math.abs(power)) + " kW" : "功率 " + f1(Math.max(power, 0)) + " kW")));
         m.put("vehicle.hasMotorPower", hasPower);
         m.put("vehicle.powerFromMotor", false);
         m.put("vehicle.motorPowerKw", null); m.put("vehicle.packPowerKw", hasPower ? power : null);
@@ -117,18 +121,21 @@ public final class DashboardData {
         m.put("vehicle.battCurrAbsText", hasI ? f1(Math.abs(curr)) + " A" : "-- A");
         m.put("vehicle.battCurrAbsInt", hasI ? i0(Math.abs(curr)) : "--");
 
-        // 充电：底座当前没有已标定的充电状态枚举（只透传原始位），不猜测
-        m.put("vehicle.chargingStatus", -1);
-        m.put("vehicle.isCharging", false);
+        // 充电：以 ChargingPolicy 的实车证据组合判定；类型仍无法从已失效的 AC/DC 输入位区分，不猜测。
+        m.put("vehicle.chargingStatus", extCh ? 1 : -1);
+        m.put("vehicle.isCharging", extCh);
         m.put("vehicle.isChargeComplete", false);
         m.put("vehicle.isPluggedIn", false);
         m.put("vehicle.isDcCharge", false);
         m.put("vehicle.isAcCharge", false);
         m.put("vehicle.chargeTypeText", "--");
-        m.put("vehicle.chargeStatusText", "状态未标定");
-        m.put("vehicle.remainChargeMin", null);
-        m.put("vehicle.remainChargeTimeText", "--:--");
-        m.put("vehicle.remainChargeMinText", "--");
+        m.put("vehicle.chargeStatusText", extCh ? "充电中" : "状态未标定");
+        Object rcm = tel.get("remainChargeTimeRaw");
+        boolean hasRemain = extCh && isNum(rcm) && num(rcm, 0) > 0 && num(rcm, 0) < 24 * 60 * 30;
+        int remainMin = hasRemain ? (int) Math.round(num(rcm, 0)) : -1;
+        m.put("vehicle.remainChargeMin", hasRemain ? Integer.valueOf(remainMin) : null);
+        m.put("vehicle.remainChargeMinText", hasRemain ? String.valueOf(remainMin) : "--");
+        m.put("vehicle.remainChargeTimeText", hasRemain ? String.format(Locale.US, "%02d:%02d", remainMin / 60, remainMin % 60) : "--:--");
 
         // 转向/双闪/故障（仅语义 signals 已确认字段）
         String turn = String.valueOf(sig.get("signal.turn") == null ? "" : sig.get("signal.turn"));
@@ -148,10 +155,8 @@ public final class DashboardData {
         m.put("vehicle.hazardOn", hazard);
         m.put("vehicle.turnBlinkOn", blinkOn);
         m.put("vehicle.uiPulseOn", ((nowUi / 700L) % 2L) == 0L);
-        int faults = 0;
-        for (Map.Entry<String, Object> e : sig.entrySet()) {
-            if (e.getKey().startsWith("signal.fault.") && "on".equals(String.valueOf(e.getValue()))) faults++;
-        }
+        // 0.10.19 充电时 ESP/ABS/EBD/AVH/ESCI 故障灯位全亮属充电工况，不是确认故障；其余故障源照常计数。
+        int faults = FaultPolicy.countFaults(sig, extCh);
         m.put("vehicle.faultCount", faults);
         m.put("vehicle.isReady", false);
         m.put("vehicle.driveModeText", null); m.put("vehicle.hasDriveMode", false);
@@ -213,9 +218,7 @@ public final class DashboardData {
         Object thr = tel.get("throttlePositionRaw");
         m.put("vehicle.throttleText", isNum(thr) ? (i0(num(thr, 0)) + "%") : "--");
         m.put("vehicle.throttleFxPct", isNum(thr) ? num(thr, 0) : 0);
-        // [0.8.0-rc.17] 原生动效数据：外部充电 = chargerStatusRaw==1 且 DC/AC 输入==1（区别于 3102=5 内部回收）
-        Object chSt = tel.get("chargerStatusRaw"), chDc = tel.get("chargerDcInputRaw"), chAc = tel.get("chargerAcInputRaw");
-        boolean extCh = isNum(chSt) && num(chSt, -1) == 1 && ((isNum(chDc) && num(chDc, 0) == 1) || (isNum(chAc) && num(chAc, 0) == 1));
+        // [0.10.19] 外部充电由文件顶部 ChargingPolicy 统一计算（实车 AC/DC 输入位在充电时为 0）。
         m.put("vehicle.extCharging", extCh);
         m.put("vehicle.chargeSocPct", isNum(tel.get("batterySoeRaw")) ? num(tel.get("batterySoeRaw"), 0) : 0);
         Object ptc = tel.get("ptcOutletTempRaw");

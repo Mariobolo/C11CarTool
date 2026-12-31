@@ -39,6 +39,13 @@ public final class DashboardActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean resumed = false;
     private String error = "";
+    private final Runnable flickerTicker = new Runnable() {
+        @Override public void run() {
+            if (!resumed || view == null || renderer == null) return;
+            view.invalidate();
+            ui.postDelayed(this, 1000L);
+        }
+    };
 
     private final Runnable invalidateTick = new Runnable() {
         @Override public void run() {
@@ -82,6 +89,7 @@ public final class DashboardActivity extends Activity {
         store = CarStateStore.get(this);
         try { ThemeRenderer.setCondensedTypeface(Typeface.createFromAsset(getAssets(), "fonts/BarlowCondensed-SemiBold.ttf")); }
         catch (Throwable ignored) { }
+        try { ThemeRenderer.setAssetManager(getAssets()); } catch (Throwable ignored) { }
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         try {
@@ -131,8 +139,20 @@ public final class DashboardActivity extends Activity {
             super.onDraw(canvas);
             if (renderer == null) return;
             long now = SystemClock.uptimeMillis();
+            if (resumed) tickFlicker();
             try { renderer.draw(canvas, now); } catch (Throwable t) { error = String.valueOf(t); }
             if (renderer.needsAnimation(now)) postInvalidateOnAnimation();
+        }
+    }
+
+    private void tickFlicker() {
+        if (!resumed || renderer == null) return;
+        float scale = android.provider.Settings.Global.getFloat(getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        renderer.setDecorativeMotion(scale > 0f && scale <= 1f);
+        renderer.setFlickerTicker(true);
+        // 本主题没有 flicker 时不安排任何新任务；常规 invalidate 继续处理其余动画。
+        if (!renderer.hasFlickerTimer() && renderer.hasDecorativeFlicker()) {
+            renderer.startFlickerTimer(); ui.postDelayed(flickerTicker, 1000L);
         }
     }
 
@@ -153,6 +173,8 @@ public final class DashboardActivity extends Activity {
 
     @Override protected void onPause() {
         resumed = false;
+        ui.removeCallbacks(flickerTicker);
+        if (renderer != null) renderer.stopFlickerTimer();
         ui.removeCallbacks(invalidateTick);
         try { store.removeListener(storeTick); } catch (Throwable ignored) { }
         super.onPause();
@@ -165,7 +187,8 @@ public final class DashboardActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        if (DashboardController.current == this) DashboardController.current = null;
+        ui.removeCallbacks(flickerTicker);
+        DashboardController.current = DashboardController.current == this ? null : DashboardController.current;
         // 离开仪表盘（返回/长按退出/CarTool 停止）→ 原生 SOME/IP 1004=0、1005=0 恢复原仪表（一次）
         if (!previewMain && isFinishing() && !DashboardController.suppressAutoRestore) {
             try { DashHandoff.restoreOnceAsync(getApplicationContext(), null); } catch (Throwable ignored) { }

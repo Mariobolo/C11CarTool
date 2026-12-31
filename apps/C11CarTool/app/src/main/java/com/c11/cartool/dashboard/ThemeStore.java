@@ -30,8 +30,8 @@ import java.util.Set;
 public final class ThemeStore {
     public static final String BUILTIN_ID = "default";
     /** [0.8.0-rc.8] 内置多主题：默认=简约车速；备选=留空背景/全量信息/全量留空 */
-    public static final String[] BUILTIN_IDS = {"default", "minimal_clear", "full", "full_clear"};
-    public static final String[] BUILTIN_ASSETS = {"dashboards/default.cpdash.json", "dashboards/minimal_clear.cpdash.json", "dashboards/full.cpdash.json", "dashboards/full_clear.cpdash.json"};
+    public static final String[] BUILTIN_IDS = {"default", "minimal_clear", "full", "full_clear", "oem_lake"};
+    public static final String[] BUILTIN_ASSETS = {"dashboards/default.cpdash.json", "dashboards/minimal_clear.cpdash.json", "dashboards/full.cpdash.json", "dashboards/full_clear.cpdash.json", "dashboards/oem_lake.cpdash.json"};
     public static final int MAX_THEME_BYTES = ThemeImportCore.MAX_THEME_BYTES;
     private static final String PREF = "c11_dashboard";
     private static final String KEY_LAST = "last_theme_id";

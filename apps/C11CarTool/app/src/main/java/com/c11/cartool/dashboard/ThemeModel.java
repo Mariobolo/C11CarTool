@@ -495,6 +495,7 @@ public final class ThemeModel {
                     m.warnings.add(lp + ".layers 不是数组，已按空组处理");
                 }
                 validateTransition(m, l, lp);
+                validateFlicker(m, l, lp);
                 validateClip(m, l, lp);
                 validateRanges(m, l, lp, false);
                 continue;
@@ -526,7 +527,9 @@ public final class ThemeModel {
             }
             if ("image".equals(rawType)) {
                 Object asset = l.opt("asset");
-                if (!(asset instanceof String) || !has(m.assets, (String) asset)) {
+                // assets.* 仍只允许内嵌 Data URI；image 图层另可引用随 APK 打包的 OEM 本地资源白名单，
+                // 不接受任意路径、外链或未登记文件。
+                if (!(asset instanceof String) || (!has(m.assets, (String) asset) && !OemAssets.isBuiltin((String) asset))) {
                     throw new Exception(lp + "（image）引用的 asset 不存在：" + (asset == null ? "(空)" : asset));
                 }
             }
@@ -536,6 +539,7 @@ public final class ThemeModel {
                     m.warnings.add(lp + ".emitter 仅支持 radial 或 rect（当前 " + em + "），已按 radial 处理");
                 }
             }
+            validateFlicker(m, l, lp);
             validateGradObject(m, l, "fillGradient", lp, true);
             validateGradObject(m, l, "fillGradientY", lp, true);
             validateClip(m, l, lp);
@@ -612,6 +616,34 @@ public final class ThemeModel {
             checkPathLength(m, (String) p, lp + ".clip.path", true);
         } else if (!"rect".equals(type)) {
             m.warnings.add(lp + ".clip.type 仅支持 rect/polygon/svg_path（当前 " + type + "），已忽略裁切");
+        }
+    }
+
+    /** v1.17 丛发列表；shape / finite guards, out-of-range numeric values clamp instead of silently falling back to blink. */
+    private static void validateFlicker(ThemeModel m, JSONObject l, String lp) throws Exception {
+        JSONObject a = l.optJSONObject("anim");
+        if (a == null) return;
+        Object type = a.opt("type");
+        if (!(type instanceof String) || !"flicker".equals(((String) type).trim().toLowerCase(Locale.US))) return;
+        Object frames = a.opt("frames");
+        if (!(frames instanceof JSONArray) || ((JSONArray) frames).length() < 1 || ((JSONArray) frames).length() > 32)
+            throw new Exception(lp + ".anim.frames 必须是 1..32 组数组");
+        JSONArray fs = (JSONArray) frames;
+        for (int i = 0; i < fs.length(); i++) {
+            Object raw = fs.opt(i);
+            if (!(raw instanceof JSONArray) || ((JSONArray) raw).length() != 2) throw new Exception(lp + ".anim.frames[" + i + "] 必须是 [durationMs, alpha]");
+            JSONArray pair = (JSONArray) raw;
+            for (int j = 0; j < 2; j++) {
+                Object v = pair.opt(j);
+                if (!(v instanceof Number) || !Double.isFinite(((Number) v).doubleValue())) throw new Exception(lp + ".anim.frames[" + i + "][" + j + "] 必须为有限数值");
+            }
+        }
+        for (String[] bounds : new String[][]{{"periodMs", "200", "60000"}, {"atMs", "-60000", "60000"}, {"base", "0", "1"}}) {
+            Object v = a.opt(bounds[0]);
+            if (v == null) continue;
+            if (!(v instanceof Number) || !Double.isFinite(((Number) v).doubleValue())) throw new Exception(lp + ".anim." + bounds[0] + " 必须为有限数值");
+            double value = ((Number) v).doubleValue();
+            if (value < Double.parseDouble(bounds[1]) || value > Double.parseDouble(bounds[2])) m.warnings.add(lp + ".anim." + bounds[0] + " 将钳制到 " + bounds[1] + ".." + bounds[2]);
         }
     }
 

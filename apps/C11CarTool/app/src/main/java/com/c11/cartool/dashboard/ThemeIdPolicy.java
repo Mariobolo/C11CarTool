@@ -16,7 +16,7 @@ public final class ThemeIdPolicy {
     public static final int MAX_ID_LENGTH = 64;
     private static final Pattern ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_-]{0," + (MAX_ID_LENGTH - 1) + "}$");
     private static final Set<String> RESERVED = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
-            "default", "minimal_clear", "full", "full_clear",
+            "default", "minimal_clear", "full", "full_clear", "oem_lake",
             "builtin_style_1", "builtin_style_2", "builtin_style_3", "builtin_style_4")));
     public static final String SUFFIX = ".cpdash.json";
 

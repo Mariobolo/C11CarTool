@@ -5,8 +5,8 @@
     "id": "minimal_clear",
     "name": "简约车速-留空背景",
     "author": "C11Suite",
-    "version": "1.0.0",
-    "description": "简约车速的留空背景版：移除中央车速，两侧窄栏信息+大面积羽化透明，为飞屏地图让出视野。",
+    "version": "1.2.3",
+    "description": "简约车速的留空背景版：中央留空≥70%（单侧水栏最宽288/2048逻辑像素），动态水简化为两层折光带+14颗碎光，两侧窄栏内显示简约信息与车辆图，向中央羽化透明，为飞屏地图让出视野。 0.10.16：程序水简化为单条低幅水线+一片渐变水体，去掉折光带/碎光；留空主题中央强制清零；告警徽标改用原厂日夜警告图标。 0.10.17：去掉与背景分离的内容卡片底和静态电池小图标，只保留电量数字/进度条与直接融入背景的信息；速度线仅>30km/h出现，动能回收绿短羽化常亮+小雨点且与充电互斥，水面按转向做平滑倾斜。 0.10.18：正式仪表清理——删除主题名、英文品牌/标语、留空/飞屏/未标定占位说明等全部装饰性文字，仅保留车速/挡位/电量/续航/温度等仪表功能标签与数值。",
     "scene": "driving"
   },
   "params": [],
@@ -72,9 +72,9 @@
       "type": "linear_gradient",
       "x": 0,
       "y": 0,
-      "w": 560,
+      "w": 288,
       "h": 768,
-      "x2": 560,
+      "x2": 288,
       "y2": 0,
       "colors": [
         "#FA070A10",
@@ -93,9 +93,9 @@
       "type": "linear_gradient",
       "x": 0,
       "y": 0,
-      "w": 560,
+      "w": 288,
       "h": 768,
-      "x2": 560,
+      "x2": 288,
       "y2": 0,
       "colors": [
         "#FAF4F6FA",
@@ -112,9 +112,9 @@
     {
       "id": "gr",
       "type": "linear_gradient",
-      "x": 1488,
+      "x": 1760,
       "y": 0,
-      "w": 560,
+      "w": 288,
       "h": 768,
       "x2": 2048,
       "y2": 0,
@@ -133,9 +133,9 @@
     {
       "id": "gr_light",
       "type": "linear_gradient",
-      "x": 1488,
+      "x": 1760,
       "y": 0,
-      "w": 560,
+      "w": 288,
       "h": 768,
       "x2": 2048,
       "y2": 0,
@@ -152,15 +152,32 @@
       "visible": "{{sys.darkMode == false}}"
     },
     {
+      "id": "water_sides",
+      "type": "vehicle_water_bg",
+      "x": 0,
+      "y": 0,
+      "w": 2048,
+      "h": 768,
+      "maxAngle": 540,
+      "water": {
+        "mode": "sides",
+        "sideWidth": 288
+      },
+      "anim": {
+        "type": "lerp",
+        "durationMs": 260
+      }
+    },
+    {
       "id": "glow_l",
       "type": "radial_gradient",
       "x": 0,
       "y": 120,
-      "w": 420,
+      "w": 288,
       "h": 520,
       "cx": 80,
       "cy": 380,
-      "radius": 360,
+      "radius": 250,
       "colors": [
         "#3332A4FF",
         "#0032A4FF"
@@ -176,11 +193,11 @@
       "type": "radial_gradient",
       "x": 0,
       "y": 120,
-      "w": 420,
+      "w": 288,
       "h": 520,
       "cx": 80,
       "cy": 380,
-      "radius": 360,
+      "radius": 250,
       "colors": [
         "#334D9BFF",
         "#004D9BFF"
@@ -194,13 +211,13 @@
     {
       "id": "glow_r",
       "type": "radial_gradient",
-      "x": 1628,
+      "x": 1760,
       "y": 120,
-      "w": 420,
+      "w": 288,
       "h": 520,
       "cx": 1968,
       "cy": 380,
-      "radius": 360,
+      "radius": 250,
       "colors": [
         "#3332A4FF",
         "#0032A4FF"
@@ -214,13 +231,13 @@
     {
       "id": "glow_r_light",
       "type": "radial_gradient",
-      "x": 1628,
+      "x": 1760,
       "y": 120,
-      "w": 420,
+      "w": 288,
       "h": 520,
       "cx": 1968,
       "cy": 380,
-      "radius": 360,
+      "radius": 250,
       "colors": [
         "#334D9BFF",
         "#004D9BFF"
@@ -297,19 +314,6 @@
       "color": "@textSecondary",
       "text": "{{empty(sys.weekdayText) ? '' : sys.weekdayText}}  {{empty(sys.dateYmd) ? '' : sys.dateYmd}}",
       "letterSpacing": 0.02
-    },
-    {
-      "id": "brand",
-      "type": "text",
-      "x": 72,
-      "y": 174,
-      "size": 17,
-      "weight": "medium",
-      "font": "condensed",
-      "align": "left",
-      "color": "@textMuted",
-      "text": "C11  ·  CLEAR VIEW",
-      "letterSpacing": 0.22
     },
     {
       "id": "soc_label",
@@ -576,19 +580,6 @@
       "text": "告警 {{vehicle.faultCount == null ? '--' : vehicle.faultCount}} 项"
     },
     {
-      "id": "hint",
-      "type": "text",
-      "x": 1976,
-      "y": 720,
-      "size": 16,
-      "weight": "medium",
-      "font": "sans",
-      "align": "right",
-      "color": "@textMuted",
-      "text": "留空背景 · 飞屏地图",
-      "letterSpacing": 0.04
-    },
-    {
       "id": "fault_group",
       "type": "group",
       "visible": "{{vehicle.faultCount > 0}}",
@@ -606,32 +597,26 @@
           "strokeWidth": 1.2
         },
         {
-          "id": "fault_glow",
-          "type": "circle",
-          "cx": 920,
-          "cy": 45,
-          "radius": 16,
-          "fill": "{{vehicle.uiPulseOn ? '@error' : '@errorBorder'}}"
+          "id": "fault_oem_warning_night",
+          "type": "image",
+          "asset": "oem:telltale/warning_night_23",
+          "x": 900,
+          "y": 25,
+          "w": 40,
+          "h": 40,
+          "scaleMode": "contain",
+          "visible": "{{sys.darkMode}}"
         },
         {
-          "id": "fault_lamp",
-          "type": "circle",
-          "cx": 920,
-          "cy": 45,
-          "radius": 11,
-          "fill": "@error"
-        },
-        {
-          "id": "fault_excl",
-          "type": "text",
-          "x": 920,
-          "y": 53,
-          "size": 20,
-          "weight": "bold",
-          "font": "sans",
-          "align": "center",
-          "color": "@white",
-          "text": "!"
+          "id": "fault_oem_warning_day",
+          "type": "image",
+          "asset": "oem:telltale/warning_day_23",
+          "x": 900,
+          "y": 25,
+          "w": 40,
+          "h": 40,
+          "scaleMode": "contain",
+          "visible": "{{sys.darkMode == false}}"
         },
         {
           "id": "fault_text",
@@ -650,7 +635,7 @@
     {
       "id": "clear_viz_topview",
       "type": "vehicle_topview",
-      "x": 1576,
+      "x": 1784,
       "y": 116,
       "w": 248,
       "h": 520,

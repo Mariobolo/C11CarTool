@@ -58,10 +58,15 @@ public final class WaterMotionSelfTest {
         near("wave is continuous along x", WaterMotion.surfaceY(1024.001, level, 100), WaterMotion.surfaceY(1024, level, 100), 0.002);
         ok("wave rises and falls as travel advances", Math.abs(WaterMotion.surfaceY(600, level, 51) - WaterMotion.surfaceY(600, level, 0)) > 0.1);
         ok("wave returns exactly after idle cycle class", Math.abs(WaterMotion.surfaceY(600, level, 2 * 42) - WaterMotion.surfaceY(600, level, 0)) > 0.05);
-        for (int l = 0; l < 4; l++) {
+        for (int l = 0; l < 2; l++) {
             near("depth band " + l + " continuous", WaterMotion.innerY(800.001, level, 100, l), WaterMotion.innerY(800, level, 100, l), 0.003);
             ok("depth band " + l + " moves", Math.abs(WaterMotion.innerY(800, level, 100, l) - WaterMotion.innerY(800, level, 50, l)) > 0.03);
         }
+        // 0.10.15 简化版：两条折光带，越界索引安全收敛；主波幅度收敛且仍随转向位移行进。
+        ok("simplified water clamps extra band index safely", WaterMotion.innerY(800, level, 100, 2) == WaterMotion.innerY(800, level, 100, 1)
+                && WaterMotion.innerY(800, level, 100, 3) == WaterMotion.innerY(800, level, 100, 1));
+        ok("surface amplitude stays calm within 8px", Math.abs(WaterMotion.surfaceY(600, level, 0) - level) <= 8.0
+                && Math.abs(WaterMotion.surfaceY(1400, level, 0) - level) <= 8.0);
         System.out.println("RESULT pass=" + passed + " fail=" + failed);
         if (failed != 0) System.exit(1);
     }

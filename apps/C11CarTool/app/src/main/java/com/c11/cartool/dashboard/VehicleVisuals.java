@@ -8,6 +8,8 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
@@ -250,105 +252,121 @@ public final class VehicleVisuals {
         return known && Math.abs(a) > 0.5;
     }
 
-    private static final WaterMotion WATER_MOTION = new WaterMotion();
     private static final Paint WATER_FILL = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint WATER_LINE = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final Paint WATER_GLOW = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint WATER_SHADE = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint WATER_CLEAR = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
+    private static final Paint WATER_FEATHER = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final RectF WATER_BOUNDS = new RectF(0f, 0f, WaterLayout.WIDTH, WaterLayout.HEIGHT);
+    private static final Map<Object, WaterMotion> WATER_MOTION = new java.util.WeakHashMap<>();
+    private static LinearGradient sWaterClearMask;
+    private static float sWaterClearMaskWidth = -1f;
     private static long sWaterLastFrameMs = Long.MIN_VALUE;
 
     /**
-     * 全屏“水箱”背景：空气与水体着色层用静态位图，受转向驱动的表层由逐帧波形路径重绘。
-     * 水量内存顺序：WATER_SHADE(水体深部) → 水体填色 → 水线光晕与高光 → WATER_SHADE(玻璃暗角)。
-     * 水位、配色与原低电提示保留；波浪公式与旧预览台共用。返回值仅表示本帧是否绘出水体。
+     * 0.10.16 起的水层遮罩：必须覆盖整条 2048 画布，并在中央 [w, W-w] 的 alpha 严格为 0。
+     * 0.10.15 只在左右两个矩形上做 DST_IN，中央没有参与混合，所以中间仍透出完整水线/色带。
+     * 这里用一条全宽线性渐变：外缘不透明 → 栏内缘透明 → 中央透明 → 右缘恢复。
+     */
+    private static void ensureWaterClearMask(float sideW) {
+        if (sWaterClearMask != null && sWaterClearMaskWidth == sideW) return;
+        final float W = WaterLayout.WIDTH;
+        float k = sideW / W;
+        int[] colors = {0xFF050505, 0xE6050505, 0x8C050505, 0x00050505, 0x00050505, 0x8C050505, 0xE6050505, 0xFF050505};
+        float[] pos = {0f, k * 0.25f, k * 0.62f, k, 1f - k, 1f - k * 0.62f, 1f - k * 0.25f, 1f};
+        sWaterClearMask = new LinearGradient(0f, 0f, W, 0f, colors, pos, Shader.TileMode.CLAMP);
+        sWaterClearMaskWidth = sideW;
+    }
+
+    /**
+     * 极简程序水（0.10.16）：只保留一片柔和渐变水体 + 一条低幅水线（柔光晕 + 清晰主线两道描边）。
+     * 已移除全部折光带、碎光和分层描边；不再有多条平行波纹。
+     * 留空主题只为左右两条侧栏各自建立闭合水体路径，再在整层上做全宽 DST_IN；中央必清零。
+     * 满铺主题直接画全宽，不经 saveLayer/DST_IN，并保留底边闭合与轻量暗角。
      */
     static boolean drawWaterBackground(Canvas c, JSONObject l, Map<String, Object> s, float tiltDeg, long nowMs) {
-        if (c == null) return false;
+        if (c == null || l == null) return false;
         boolean dk = dark(s);
         Double pct = SteeringHorizonPolicy.percent(s == null ? null : s.get("vehicle.socPercent"));
         int soc = pct == null ? -1 : (int) Math.round(pct);
-        float ratio = soc < 0 ? 0.5f : soc / 100f;
-        final float W = 2048f, H = 768f;
-        // 电量映射水位（0.22..0.88），未知电量取中间值；不是剩余驾驶时间估计。
+        float ratio = soc < 0 ? 0.5f : Math.min(1f, Math.max(0f, soc / 100f));
+        final float W = WaterLayout.WIDTH, H = WaterLayout.HEIGHT;
+        JSONObject spec = l.optJSONObject("water");
+        boolean sides = spec != null && "sides".equals(spec.optString("mode", "").trim());
+        WaterLayout layout = WaterLayout.forLayer(sides, spec == null ? WaterLayout.SIDE_DEFAULT : spec.optDouble("sideWidth", WaterLayout.SIDE_DEFAULT));
         float levelY = H * (1f - (0.22f + 0.66f * ratio));
-        if (sWaterLastFrameMs == Long.MIN_VALUE) sWaterLastFrameMs = nowMs;
-        long dt = Math.max(0L, nowMs - sWaterLastFrameMs);
-        sWaterLastFrameMs = nowMs; // 时钟回退或暂停后的间隔按 0..80ms 处理，不把空档一次补进相位
-        WATER_MOTION.step(dt, tiltDeg);
-        WaterMotion motion = WATER_MOTION;
-        double travel = motion.travelPx(), t = motion.elapsedMs() / 1000.0;
-        drawWaterBackdrop(c, dk, soc, true);
-        WATER_SHADE.setAntiAlias(true);
-        WATER_SHADE.setFilterBitmap(true);
-        int save = c.save();
-        try {
-            c.translate(1024f, 384f);
-            c.rotate(tiltDeg);
-            WATER_FILL.setShader(new LinearGradient(0f, levelY, 0f, levelY + H * 1.2f,
-                    dk ? new int[]{0xFF168EA7, 0xFF0A617C, 0xFF074358, 0xFF042C3D}
-                       : new int[]{0xFFBCEFFA, 0xFF85DCF0, 0xFF4BBADB, 0xFF259CC4},
-                    new float[]{0f, 0.25f, 0.65f, 1f}, Shader.TileMode.CLAMP));
-            Path surface = new Path();
-            surface.moveTo(-480f, (float) WaterMotion.surfaceY(-480, levelY, travel));
-            for (int x = -448; x <= 2528; x += 32) surface.lineTo(x, (float) WaterMotion.surfaceY(x, levelY, travel));
-            Path body = new Path(surface);
-            body.lineTo(2528f, 3000f); body.lineTo(-480f, 3000f); body.close();
-            c.drawPath(body, WATER_FILL);
-            // 起伏的水体明暗带：直接填充曲线之间的区域，随行波流向低侧，而非只平移描边。
-            WATER_SHADE.setStyle(Paint.Style.FILL);
-            for (int layer = 0; layer < 4; layer++) {
-                Path band = new Path();
-                band.moveTo(-480f, (float) WaterMotion.innerY(-480, levelY, travel, layer));
-                for (int x = -448; x <= 2528; x += 32) {
-                    band.lineTo(x, (float) WaterMotion.innerY(x, levelY, travel, layer));
+        synchronized (WATER_MOTION) {
+            WaterMotion motion = WATER_MOTION.get(l);
+            if (motion == null) { motion = new WaterMotion(); WATER_MOTION.put(l, motion); }
+            long dt = sWaterLastFrameMs == Long.MIN_VALUE ? 0L : Math.max(0L, nowMs - sWaterLastFrameMs);
+            sWaterLastFrameMs = nowMs;
+            motion.step(dt, tiltDeg);
+            double travel = motion.travelPx();
+            // 真实水面倾斜：使用弹簧平滑后的 bankDeg（右转右低左高、左转左低右高），转向建立/回正都有短暂余势。
+            double bank = motion.bankDeg();
+            if (!layout.clearCenter) drawWaterBackdrop(c, dk, soc, true);
+            int save = c.save();
+            try {
+                if (layout.clearCenter) {
+                    // 仅留空主题建层；后续 DST_IN 必须覆盖整层，不能只画左右矩形。
+                    c.saveLayer(WATER_BOUNDS, WATER_CLEAR);
                 }
-                for (int x = 2528; x >= -480; x -= 64) band.lineTo(x, (float) (WaterMotion.innerY(x, levelY, travel, layer) + (layer < 2 ? 22.0 : 28.0) + layer * 3.0));
-                band.close();
-                int rgb = layer == 0 ? (dk ? 0xFF7AE6FF : 0xFFF1FDFF) : layer == 1 ? 0xFF45CDE8 : layer == 2 ? (dk ? 0xFF0DB7D6 : 0xFF08789D) : 0xFFB2F6FF;
-                int[] alphas = dk ? new int[]{62, 58, 43, 34} : new int[]{86, 62, 48, 62};
-                WATER_SHADE.setColor(alpha(rgb, alphas[layer]));
-                c.drawPath(band, WATER_SHADE);
-                WATER_LINE.setStyle(Paint.Style.STROKE);
-                WATER_LINE.setStrokeCap(Paint.Cap.ROUND);
-                WATER_LINE.setStrokeJoin(Paint.Join.ROUND);
-                WATER_LINE.setStrokeWidth(layer == 0 ? 2.2f : 1.8f);
-                WATER_LINE.setColor(alpha(layer == 0 ? (dk ? 0xFF8EF1FF : 0xFFFFFFFF) : 0xFF5BC9E8, dk ? (layer < 2 ? 72 : 41) : (layer < 2 ? 141 : 65)));
-                c.drawPath(band, WATER_LINE);
-            }
-            // 水线：三遍描边（外晕、亮带、细芯）。每帧路径真随相位变化；低电仅换色不换形。
-            WATER_LINE.setStyle(Paint.Style.STROKE); WATER_LINE.setStrokeCap(Paint.Cap.ROUND); WATER_LINE.setStrokeJoin(Paint.Join.ROUND);
-            WATER_LINE.setStrokeWidth(18f); WATER_LINE.setColor(alpha(0xFF83ECFF, 84)); c.drawPath(surface, WATER_LINE);
-            WATER_LINE.setStrokeWidth(6f); WATER_LINE.setColor(alpha(0xFFA1F4FF, dk ? 120 : 135)); c.drawPath(surface, WATER_LINE);
-            WATER_LINE.setStrokeWidth(2.8f); WATER_LINE.setColor(soc >= 0 && soc <= 20 ? 0xFFFFD08A : (dk ? 0xFFD6FBFF : 0xFFFFFFFF)); c.drawPath(surface, WATER_LINE);
-            // 随水面流动的碎光：位置跟着水体位移走，在低侧转向时被拉长；回到中间恢复短圆光。
-            int currentDir = Math.abs(motion.current()) < 0.025 ? 0 : (motion.current() > 0 ? 1 : -1);
-            for (int i = 0; i < 22; i++) {
-                double baseX = ((i * 197 + 83) % W) / (double) W;
-                double rawX = baseX + travel * (0.72 + (i % 4) * 0.14) / W;
-                float fx = (float) (((rawX % 1.0 + 1.0) % 1.0) * W);
-                double depth = 28 + (i * 71 + Math.sin(t * (0.52 + (i % 3) * 0.17) + i * 2.1) * 24) * (i % 4) + ((i * 113) % 80);
-                double breathing = 0.5 + 0.5 * Math.sin(t * (0.74 + (i % 5) * 0.13) + i * 1.37);
-                float flicker = (float) (i % 3 == 0 ? 0.56 + 0.44 * breathing : 0.26 + 0.30 * breathing);
-                int wa = (int) ((dk ? 185 : 215) * flicker);
-                float stre = (float) (2.0 + (i % 4) * 0.65 + Math.abs(motion.current()) * (6.0 + (i % 5) * 2.4));
-                float ffx = fx + currentDir * stre * 0.25f;
-                float fy = (float) (levelY + depth);
-                if (i % 5 == 4) { // 表面反光，跟随主水面，不是固定的圆点阵列
-                    float waveY = (float) WaterMotion.surfaceY(ffx + currentDir * 18, levelY, travel);
-                    WATER_GLOW.setColor(alpha(dk ? 0xFFBDF7FF : 0xFFFFFFFF, wa));
-                    c.drawOval(new RectF(ffx - stre * 1.3f, waveY - 1.4f, ffx + stre * 1.3f, waveY + 1.4f), WATER_GLOW);
-                } else {
-                    WATER_GLOW.setColor(alpha(dk ? 0xFFADF7FF : 0xFFFFFFFF, wa));
-                    c.drawOval(new RectF(ffx - stre, fy - 1.6f - (i % 3) * 0.40f, ffx + stre, fy + 1.6f + (i % 3) * 0.40f), WATER_GLOW);
+                WATER_SHADE.setAntiAlias(true);
+                WATER_SHADE.setAlpha(255); WATER_SHADE.setShader(null); WATER_SHADE.setStyle(Paint.Style.FILL);
+                int[] fill = dk ? new int[]{0xFF168EA7, 0xFF0A617C, 0xFF074358}
+                               : new int[]{0xFFBCEFFA, 0xFF85DCF0, 0xFF4BBADB};
+                float[] stops = {0f, 0.32f, 1f};
+                WATER_FILL.setShader(new LinearGradient(0f, levelY, 0f, levelY + H * 1.2f, fill, stops, Shader.TileMode.CLAMP));
+                boolean lip = soc >= 0 && soc <= 20;
+                int spans = layout.clearCenter ? 2 : 1;
+                for (int si = 0; si < spans; si++) {
+                    WaterLayout.Span span = layout.clearCenter ? layout.side(si) : null;
+                    if (layout.clearCenter && span == null) continue;
+                    float x0 = span == null ? 0f : span.start;
+                    float x1 = span == null ? W : span.end;
+                    if (!(x1 > x0)) continue;
+                    // 一条闭合水体：从水线向下铺到屏底。左右栏各自闭合，中央根本不产生绘制。
+                    Path body = new Path();
+                    body.moveTo(x0, H + 0.75f);
+                    body.lineTo(x0, (float) WaterMotion.surfaceY(x0, levelY, travel, bank));
+                    for (float x = x0 + 12f; x < x1; x += 12f) body.lineTo(x, (float) WaterMotion.surfaceY(x, levelY, travel, bank));
+                    body.lineTo(x1, (float) WaterMotion.surfaceY(x1, levelY, travel, bank));
+                    body.lineTo(x1, H + 0.75f);
+                    body.close();
+                    c.save(); c.clipRect(x0, 0f, x1, H); c.drawPath(body, WATER_FILL); c.restore();
+                    // 同一条水线：只画一道柔光晕 + 一道清晰主线，不再有折光带/碎光/多层平行线。
+                    Path ridge = new Path();
+                    ridge.moveTo(x0, (float) WaterMotion.surfaceY(x0, levelY, travel, bank));
+                    for (float x = x0 + 12f; x < x1; x += 12f) ridge.lineTo(x, (float) WaterMotion.surfaceY(x, levelY, travel, bank));
+                    ridge.lineTo(x1, (float) WaterMotion.surfaceY(x1, levelY, travel, bank));
+                    WATER_LINE.setStyle(Paint.Style.STROKE);
+                    WATER_LINE.setStrokeCap(Paint.Cap.ROUND); WATER_LINE.setStrokeJoin(Paint.Join.ROUND);
+                    c.save(); c.clipRect(x0, 0f, x1, H);
+                    WATER_LINE.setStrokeWidth(dk ? 7.0f : 6.0f);
+                    WATER_LINE.setColor(alpha(0xFF83ECFF, dk ? 38 : 52));
+                    c.drawPath(ridge, WATER_LINE);
+                    WATER_LINE.setStrokeWidth(2.4f);
+                    WATER_LINE.setColor(alpha(lip ? 0xFFFFD08A : (dk ? 0xFFD6FBFF : 0xFFFFFFFF), 235));
+                    c.drawPath(ridge, WATER_LINE);
+                    c.restore();
                 }
+                if (!layout.clearCenter) c.drawRect(0f, H - 0.75f, W, H + 4f, WATER_FILL);
+                if (layout.clearCenter) {
+                    // 全宽蒙版：alpha 在外缘=1、内缘=0；中央两个 stop 都是 alpha=0，DST_IN 会把中央全部清零。
+                    ensureWaterClearMask(layout.leftStart);
+                    WATER_FEATHER.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+                    WATER_FEATHER.setShader(sWaterClearMask);
+                    c.drawRect(0f, 0f, W, H, WATER_FEATHER);
+                    WATER_FEATHER.setShader(null); WATER_FEATHER.setXfermode(null);
+                    c.restore(); // saveLayer
+                }
+            } finally {
+                c.restoreToCount(save);
+                WATER_LINE.setAlpha(255); WATER_LINE.setShader(null);
+                WATER_SHADE.setShader(null); WATER_SHADE.setAlpha(255);
             }
-            WATER_GLOW.setAlpha(255);
-        } finally {
-            c.restoreToCount(save);
+            if (!layout.clearCenter) drawWaterBackdrop(c, dk, soc, false);
         }
-        // 暗角在屏幕坐标系中叠加，不参与液面旋转。
-        WATER_SHADE.setAlpha(255);
-        drawWaterBackdrop(c, dk, soc, false);
         return true;
     }
 
@@ -384,7 +402,7 @@ public final class VehicleVisuals {
                         new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP));
                 bc.drawRect(0f, 0f, W, H, airPaint);
                 Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
-                sheen.setColor(alpha(dk ? 0xFF54C8FF : 0xFFFFFFFF, dk ? 18 : 55));
+                sheen.setColor(alpha(dk ? 0xFF54C8FF : 0xFFFFFFFF, dk ? 14 : 42));
                 Path beam = new Path();
                 beam.moveTo(-100f, 40f); beam.lineTo(700f, -40f); beam.lineTo(1350f, H + 40f); beam.lineTo(500f, H + 80f); beam.close();
                 bc.drawPath(beam, sheen);
@@ -958,16 +976,8 @@ public final class VehicleVisuals {
             for (int i = 0; i < chips.size(); i++) {
                 Chip ch = chips.get(i);
                 float cw0 = padH + iconR * 2f + iconGap + tws[i] + padH;
-                RectF r = new RectF(cur, 0f, cur + cw0, chipH);
-                if (ch.active) {
-                    c.drawRoundRect(r, chipH * 0.5f, chipH * 0.5f, fill(alpha(ch.color, dk ? 44 : 36)));
-                    c.drawRoundRect(r, chipH * 0.5f, chipH * 0.5f, stroke(alpha(ch.color, dk ? 190 : 210), 1.8f, Paint.Cap.ROUND));
-                    // 左侧一点内发光感的强调条
-                    c.drawRoundRect(new RectF(cur + 5f, chipH * 0.5f - 9f, cur + 7.2f, chipH * 0.5f + 9f), 1.2f, 1.2f, fill(alpha(ch.color, 220)));
-                } else {
-                    c.drawRoundRect(r, chipH * 0.5f, chipH * 0.5f, fill(col(dk, 0xB80D1724, 0xD9FFFFFF)));
-                    c.drawRoundRect(r, chipH * 0.5f, chipH * 0.5f, stroke(col(dk, 0x553A506B, 0x55415A78), 1.4f, Paint.Cap.ROUND));
-                }
+                // 0.10.17：去掉每个状态外面的圆角小卡片/方块底，只保留图标与文字直接融入背景；
+                // 激活项用其语义色点亮，未激活项保持低对比，不再出现一排“许多小方块”。
                 int tc = ch.active ? ch.color : kMuted;
                 float ix = cur + padH + iconR, iy = chipH * 0.5f;
                 drawChipIcon(c, ch.icon, ix, iy, iconR, tc, ch.active, dk);

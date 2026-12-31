@@ -98,6 +98,7 @@ public final class DashboardOverlay {
         CarStateStore store = CarStateStore.get(app);
         try { ThemeRenderer.setCondensedTypeface(Typeface.createFromAsset(app.getAssets(), "fonts/BarlowCondensed-SemiBold.ttf")); }
         catch (Throwable ignored) { }
+        try { ThemeRenderer.setAssetManager(app.getAssets()); } catch (Throwable ignored) { }
         final DashboardOverlay o = new DashboardOverlay(app, displayCtx, wm, themeId);
         o.store = store;
         try {
@@ -174,6 +175,22 @@ public final class DashboardOverlay {
     private DashboardFx fx;
     private Map<String,Object> renderSnap;
     private boolean clearBg = false;
+    private final Runnable flickerTicker = new Runnable() {
+        @Override public void run() {
+            if (!shown || view == null || renderer == null) return;
+            view.invalidate();
+            ui.postDelayed(this, 1000L);
+        }
+    };
+    private void tickFlicker() {
+        if (!shown || renderer == null) return;
+        float scale = android.provider.Settings.Global.getFloat(app.getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        renderer.setDecorativeMotion(scale > 0f && scale <= 1f);
+        renderer.setFlickerTicker(true);
+        if (!renderer.hasFlickerTimer() && renderer.hasDecorativeFlicker()) {
+            renderer.startFlickerTimer(); ui.postDelayed(flickerTicker, 1000L);
+        }
+    }
 
     private static final class OverlayView extends View {
         private final DashboardOverlay o;
@@ -201,6 +218,7 @@ public final class DashboardOverlay {
                 try { canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR); } catch (Throwable ignored) { }
             }
             long now = SystemClock.uptimeMillis();
+            if (o.shown) o.tickFlicker();
             try { o.renderer.draw(canvas, now); } catch (Throwable ignored) { }
             // [0.8.0-rc.19] 有 FX 时自调度下一帧（VSync），空闲不额外绘制
             if ((o.fx != null && o.fx.isActive()) || o.renderer.needsAnimation(now)) postInvalidateOnAnimation();
@@ -212,17 +230,21 @@ public final class DashboardOverlay {
         DashboardOverlay o = INST;
         if (o == null) return;
         o.shown = false;
+        o.ui.removeCallbacks(o.flickerTicker);
+        if (o.renderer != null) o.renderer.stopFlickerTimer();
         if (Looper.myLooper() == Looper.getMainLooper()) o.hideOnMain();
         else o.ui.post(new Runnable() { @Override public void run() { o.hideOnMain(); } });
     }
 
     private static void hideSync() {
         DashboardOverlay o = INST;
-        if (o != null) { o.shown = false; if (Looper.myLooper() == Looper.getMainLooper()) o.hideOnMain(); }
+        if (o != null) { o.shown = false; o.ui.removeCallbacks(o.flickerTicker); if (o.renderer != null) o.renderer.stopFlickerTimer(); if (Looper.myLooper() == Looper.getMainLooper()) o.hideOnMain(); }
     }
 
     private void hideOnMain() {
         shown = false;
+        ui.removeCallbacks(flickerTicker);
+        if (renderer != null) renderer.stopFlickerTimer();
         try { if (tick != null) ui.removeCallbacks(tick); } catch (Throwable ignored) { }
         try { if (wm != null && view != null) wm.removeViewImmediate(view); } catch (Throwable ignored) { }
         view = null;

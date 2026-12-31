@@ -37,13 +37,16 @@ public final class DashboardFx {
         boolean charging = truthy(s.get("vehicle.extCharging"));
         double soc = clamp(num(s.get("vehicle.chargeSocPct"), num(s.get("vehicle.socPercent"), 0)) / 100.0, 0, 1);
         boolean day = !truthy(s.get("sys.darkMode")); // sys.darkMode=true 夜间；白天时用较柔和的日间色
-        boolean any = charging || th > 0.01 || sp > 4 || pw < -0.8 || pw > 15;
+        boolean regen = MotionFxPolicy.regenActive(pw, charging);
+        boolean speedRays = MotionFxPolicy.speedRaysVisible(sp);
+        boolean any = charging || th > 0.01 || speedRays || regen || pw > 15;
         active = any;
         if (!any) return;
         double now = nowMs / 1000.0;
         int save = c.save();
         try {
             c.clipRect(0, 0, W, H);
+            // 充电特效与动能回收绿色互斥：充电时只画蓄水池，不画回收绿晕/回收雨点。
             if (charging) { drawCharging(c, now, pw, soc, day); return; }
             float h = (float) (240.0 * Math.pow(th, 0.9));
             if (th > 0.01) {
@@ -55,11 +58,11 @@ public final class DashboardFx {
                     c.drawBitmap(arcBitmap(h * 0.8f, day, true), null, new RectF(0, 0, W, H), ap);
                 }
             }
-            if (sp > 4) {
-                double sInt = clamp(0.58 + sp / 125.0, 0.58, 1.0) * (pw < -1 ? 0.7 : 1.0);
-                drawRays(c, now, sp, sInt, day);
+            if (speedRays) {
+                double sInt = MotionFxPolicy.speedRayIntensity(sp, pw);
+                if (sInt > 0.001) drawRays(c, now, sp, sInt, day);
             }
-            if (pw < -0.8) drawRegen(c, now, pw, day);
+            if (regen) drawRegen(c, now, day);
         } catch (Throwable ignored) {
         } finally {
             c.restoreToCount(save);
@@ -131,34 +134,45 @@ public final class DashboardFx {
         c.drawCircle(x, y, r, rp);
     }
 
-    private void drawRegen(Canvas c, double now, double pw, boolean day) {
-        double inten = clamp(-pw / 18.0, 0.18, 1), base = day ? 0.88 : 0.95;
+    /**
+     * 动能回收（0.10.17）：绿色常亮，不随瞬时回收功率呼吸或变暗；顶部羽化带由 340px 缩短为 176px，
+     * 亮度更早到位，边界更清楚。激活期间同时落下 24 颗小型雨点（细短尾+亮点，约 1.8–4.2px 半径）；
+     * 充电时入口早已返回 drawCharging，本方法不会被调用，所以回收绿层与充电绿池不会叠加。
+     */
+    private void drawRegen(Canvas c, double now, boolean day) {
+        float base = day ? 0.92f : 1.0f;
+        // 短羽化绿带：从 H-176 开始，仅 0.10 行程即升至 16% alpha，0.72 行程达到 72%，边界清晰且仍柔和。
+        final float top = H - 176f;
         Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        gp.setShader(new LinearGradient(0, H - 340, 0, H, new int[]{
-                0x001EFF96, Color.argb((int) (255 * 0.07 * base * inten), 35, 255, 155), Color.argb((int) (255 * 0.24 * base * inten), 45, 255, 165),
-                Color.argb((int) (255 * 0.50 * base * inten), 70, 255, 180), Color.argb((int) (255 * 0.78 * base * inten), 105, 255, 195)},
-                new float[]{0f, 0.28f, 0.62f, 0.86f, 1f}, Shader.TileMode.CLAMP));
-        c.drawRect(0, H - 340, W, H, gp);
+        gp.setShader(new LinearGradient(0, top, 0, H, new int[]{
+                0x001EFF96, Color.argb((int) (255 * 0.16f * base), 45, 255, 165), Color.argb((int) (255 * 0.42f * base), 55, 255, 175),
+                Color.argb((int) (255 * 0.72f * base), 80, 255, 190), Color.argb((int) (255 * 0.88f * base), 110, 255, 200)},
+                new float[]{0f, 0.10f, 0.38f, 0.72f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(0, top, W, H, gp);
+        // 底部绿色光池：常亮，缩小半径与羽化距离（430→360，主亮度保持在中心 56% 内）。
         Paint rp = new Paint(Paint.ANTI_ALIAS_FLAG);
         rp.setXfermode(day ? null : new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
         for (int k = 0; k < 4; k++) {
             float gx = W * (0.12f + 0.19f * k);
-            rp.setShader(new RadialGradient(gx, H + 20, 430, new int[]{Color.argb((int) (255 * 0.26 * base * inten), 55, 255, 170), Color.argb((int) (255 * 0.10 * base * inten), 35, 255, 150), 0x001EFF96}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-            c.drawRect(gx - 430, H - 430, gx + 430, H + 40, rp);
+            rp.setShader(new RadialGradient(gx, H + 8, 360, new int[]{Color.argb((int) (255 * 0.30 * base), 55, 255, 170), Color.argb((int) (255 * 0.12 * base), 35, 255, 150), 0x001EFF96}, new float[]{0f, 0.56f, 1f}, Shader.TileMode.CLAMP));
+            c.drawRect(gx - 360, H - 352, gx + 360, H + 12, rp);
         }
-        for (int i = 0; i < 26; i++) {
-            float x = (float) (W * hash(i + 41));
-            double ph = ((now * (0.36 + 0.36 * inten) + hash(i + 53)) % 1.0);
-            float y = (float) (H - 230 + ph * 230), a = (float) (clamp(Math.sin(Math.PI * Math.min(1, ph * 1.15)), 0, 1) * inten * base), r = (float) (2.0 + hash(i + 71) * 4.2);
-            int[] rgb = i % 3 == 0 ? new int[]{245, 255, 250} : new int[]{120, 255, 200};
-            radial(c, rp, x, (float) (y + Math.sin(now * 1.3 + i) * 4), r * 2.8f, rgb, (int) (255 * a));
-            if (i % 3 == 0) {
-                float yy = (float) (H - 10 - 10 * hash(i + 89));
-                int sv = c.save();
-                c.translate(x, yy); c.scale(1f, 0.33f);
-                radial(c, rp, 0, 0, r * 3.4f, new int[]{220, 255, 238}, (int) (255 * a * 0.55));
-                c.restoreToCount(sv);
-            }
+        // 回收小雨点：只在动能回收激活时绘制，恒亮、不闪烁；细短尾向下落，与充电的 32 条长横向流光区分。
+        Paint tail = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tail.setStyle(Paint.Style.STROKE); tail.setStrokeCap(Paint.Cap.ROUND);
+        tail.setXfermode(day ? null : new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
+        for (int i = 0; i < 24; i++) {
+            float x = (float) (W * (0.035 + 0.93 * hash(i + 41)));
+            double ph = ((now * (0.30 + 0.12 * hash(i + 53)) + hash(i + 67)) % 1.0);
+            float y = (float) (H - 210 + ph * 204);
+            float r = (float) (1.8 + hash(i + 71) * 2.4);
+            float a = (float) (clamp(Math.sin(Math.PI * Math.min(1, ph * 1.06)), 0, 1) * base);
+            int[] rgb = i % 4 == 0 ? new int[]{245, 255, 250} : new int[]{125, 255, 205};
+            float tailLen = r * (2.6f + 1.6f * (float) hash(i + 79));
+            tail.setShader(new LinearGradient(x, y - tailLen, x, y, new int[]{Color.argb(0, 125, 255, 205), Color.argb((int) (255 * 0.62f * a), rgb[0], rgb[1], rgb[2])}, new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+            tail.setStrokeWidth(Math.max(1.2f, r * 0.72f));
+            c.drawLine(x, y - tailLen, x, y, tail);
+            radial(c, rp, x, y, r * 1.55f, rgb, (int) (255 * a));
         }
     }
 

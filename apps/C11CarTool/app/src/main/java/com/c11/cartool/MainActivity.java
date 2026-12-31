@@ -29,6 +29,8 @@ import com.c11.base.BaseClient;
 import com.c11.cartool.api.AcPowerPolicy;
 import com.c11.cartool.api.ApiWritePolicy;
 import com.c11.cartool.dashboard.DashboardController;
+import com.c11.cartool.dashboard.DashStartPolicy;
+import com.c11.cartool.dashboard.DashboardBootPolicy;
 import com.c11.cartool.dashboard.DashHandoff;
 import com.c11.cartool.dashboard.DashboardOverlay;
 import com.c11.cartool.dashboard.ThemeModel;
@@ -56,6 +58,17 @@ import java.util.concurrent.Executors;
  * 只有数值、图像、按钮、下拉与 +/− 步进；无输入框；不承担录像/系统运维/更新安装。
  */
 public final class MainActivity extends Activity {
+    private static final String EXTRA_OPEN_DASH = "com.c11.cartool.OPEN_DASHBOARD";
+    private View autoDashBox;
+    private TextView autoDashStatus;
+    private volatile boolean startRunAlive = true;
+    private String startPhase = "idle";
+    private long startTraceId;
+    private long startAt;
+    private String startMode = "none";
+    private boolean autoAttempted;
+    private int startStep;
+    private boolean startMutated;
     /** 单一版本来源：由 Gradle versionName 生成，避免安装包元数据与界面/ActiveLink 注册版本再次漂移。 */
     public static final String VERSION = BuildConfig.VERSION_NAME;
     private static final int REQ_IMPORT_THEME = 4301;
@@ -157,7 +170,7 @@ public final class MainActivity extends Activity {
     private boolean handoffDone = false;
     private String handoffMethod = "";
     // [0.8.0-rc.21] 让位模式：1004=carpark 同款 native 1004=1/0 路线（实验）；1005=已验证 fallback
-    private String dashMode = "1005";
+    private String dashMode = DashboardBootPolicy.DEFAULT_MODE;
     private TextView handoffModeStatus;
 
     @Override protected void onCreate(Bundle b) {
@@ -172,6 +185,7 @@ public final class MainActivity extends Activity {
         navButtons = new Button[PAGE_TITLES.length];
         store.addEvent("系统", "CarTool " + VERSION + " 示例程序启动");
         setContentView(buildShell());
+        startMainView = getWindow().getDecorView();
         selectPage(0);
         refreshSnapshot(false);
         ui.postDelayed(new Runnable() { @Override public void run() {
@@ -189,10 +203,20 @@ public final class MainActivity extends Activity {
         ui.post(tick);
         refreshDashboardStatus();
         if (currentPage == 6) refreshThemeList();
+        boolean flag = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_DASH, false);
+        if (getIntent() != null) getIntent().removeExtra(EXTRA_OPEN_DASH); // 仅首次请求，不外传权限；普通重启不会自动重复写。
+        if (startMainView != null && "failed".equals(startPhase) && isDashboardAuto()) refreshAutoStatus();
+        if (isDashboardAuto() && startMainView != null && !autoAttempted) {
+            autoAttempted = true;
+            if (DashboardBootPolicy.wantsAuto(getDashPreference().getBoolean(DashboardBootPolicy.AUTO_KEY, false), !getDashPreference().contains(DashboardBootPolicy.AUTO_KEY))) {
+                autoBeginStart("activity:open", false, flag);
+            }
+        }
     }
-    @Override protected void onPause() { resumed = false; ui.removeCallbacks(tick); super.onPause(); }
+    private View startMainView;
     @Override protected void onDestroy() {
         alive = false;
+        startRunAlive = false;
         ui.removeCallbacks(tick);
         try { if (monitor != null) monitor.stop(); } catch (Throwable ignored) { }
         // 正常返回/结束时若仍有未确认恢复的仪表让位，主动停 overlay 并请求归零；异常强杀则由下次启动对账。
@@ -783,6 +807,7 @@ public final class MainActivity extends Activity {
                 if (currentPage == 4) renderSignals(false);
                 if (currentPage == 5) refreshLivePage();
                 if (currentPage == 6) { updateHandoffAndDashStatus(); }
+                if ("failed".equals(startPhase)) refreshAutoStatus();
             } catch (Throwable ignored) { }
             ui.postDelayed(this, 500L);
         }
@@ -1367,8 +1392,8 @@ public final class MainActivity extends Activity {
     // 页面 6：全屏仪表盘（1004/1005 → 主题选择 → 原生 display 2 投屏）
     // ══════════════════════════════════════════════════════════════
     private View buildDashboardPage() {
-        dashMode = getSharedPreferences("c11_cartool", MODE_PRIVATE).getString("dash_mode", "1005");
-        if (!"1004".equals(dashMode) && !"none".equals(dashMode)) dashMode = "1005";
+        dashMode = getSharedPreferences("c11_cartool", MODE_PRIVATE).getString("dash_mode", DashboardBootPolicy.DEFAULT_MODE);
+        if (!"1004".equals(dashMode) && !"none".equals(dashMode)) dashMode = DashboardBootPolicy.DEFAULT_MODE;
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout intro = card("全屏仪表盘（示例）", "使用底座原生 SOME/IP 让出空间 + Android 原生副屏管理（display 2）+ .cpdash.json 主题；不依赖 ADB", UiKit.BLUE);
@@ -1387,6 +1412,23 @@ public final class MainActivity extends Activity {
         handoffStatus.setPadding(dp(4), dp(2), 0, dp(2)); s1.addView(handoffStatus);
         note(s1, "1004 模式（实验）：投屏只发 1004=1，停止发 1004=0；实车视觉无效，仅调试。\n1005 模式（稳定 fallback）：投屏先 1004=0 再 1005=1，停止时全部归零。\n纯仪表模式：不发 1004/1005，仅投 overlay（用于两侧开窗/无让位测试）。\n建议先在驻车时选 1004 模式点“投屏仪表盘”验证是否可见；如不可见切回 1005。原生 SOME/IP 由底座执行：c11d 就绪毫秒级，否则回退 pump。请驻车/授权车辆研究。");
         page.addView(s1);
+        View autoView = getLayoutInflater().inflate(R.layout.cartool_dashboard_auto, null, false);
+        android.widget.CheckBox autoToggle = autoView.findViewById(R.id.dashboard_auto_enabled);
+        autoToggle.setChecked(isDashboardAuto());
+        autoToggle.setContentDescription("打开应用时自动进入仪表盘");
+        autoDashBox = autoView;
+        autoDashStatus = new TextView(this);
+        autoDashStatus.setTextSize(11);
+        autoDashStatus.setTextColor(UiKit.DIM);
+        autoDashStatus.setText("自动进入为可选项；1004 失败停在本页并保留恢复入口。");
+        ((LinearLayout) autoView).addView(autoDashStatus);
+        autoToggle.setOnCheckedChangeListener((button, checked) -> {
+            boolean busy = "starting".equals(startPhase);
+            if (busy && checked && !isDashboardAuto()) { button.setChecked(false); return; }
+            dashPrefs().edit().putBoolean(DashboardBootPolicy.AUTO_KEY, checked).commit();
+            refreshAutoStatus();
+        });
+        page.addView(autoView);
 
         LinearLayout s2 = card("第二步 · 选择主题并投屏", "投屏按钮下方为已保存主题；默认选中上次使用的主题，无记录则内置“默认主题”", UiKit.GREEN);
         Button cast = UiKit.btn(this, "投屏仪表盘", UiKit.GREEN, new View.OnClickListener() { @Override public void onClick(View v) { confirmCastDashboard(); } });
@@ -1412,6 +1454,111 @@ public final class MainActivity extends Activity {
     }
 
     private SharedPreferences dashPrefs() { return getSharedPreferences(PREFS_DASH, MODE_PRIVATE); }
+    private SharedPreferences getDashPreference() { return dashPrefs(); }
+    private boolean isDashboardAuto() { return DashStartPolicy.autoOn(dashPrefs().getBoolean(DashboardBootPolicy.AUTO_KEY, false)); }
+    private boolean failsafeShown(String phase) { return "failsafe".equals(phase) && isDashboardAuto(); }
+    private void refreshAutoStatus() {
+        if (autoDashStatus == null) return;
+        String s;
+        if ("starting".equals(startPhase)) s = "自动进入中：等待回执，本页暂时隐藏；未另起线程重试。";
+        else if ("handoff_complete".equals(startPhase)) s = "本次投屏回执成功并已显示；回执不代表车机实拍验收，退出前可点停止并恢复。";
+        else if ("failed".equals(startPhase)) s = "自动启动已停止；请在驻车检查通道、回执与原仪表，未自动重试。";
+        else if (!isDashboardAuto()) s = "自动进入默认关。手动“投屏仪表盘”仍可逐项确认使用。";
+        else if (!DashStartPolicy.hasOverlayAuthority(this)) s = "尚未授予悬浮窗权限：自动进入会停止，不会重复发送让位。可先手动核验或授权后重开本应用。";
+        else if (DashboardController.instrumentDisplay(this) == null) s = "尚未发现 display 2：自动进入暂缓，可先手动核验副屏。";
+        else s = "将在本应用打开时使用当前选定的让位模式进入仪表盘；不自动改变模式，不开启车机冷启动自启。";
+        autoDashStatus.setText(s);
+        if (autoDashBox != null) autoDashBox.setContentDescription(s);
+    }
+    private void autoBeginStart(String source, boolean explicit, boolean flag) {
+        if (!alive || !resumed || !isDashboardAuto() || !DashStartPolicy.allowed(source, explicit, flag)) return;
+        if ("starting".equals(startPhase) || DashboardController.current != null && !DashboardController.current.isFinishing()) return;
+        final SharedPreferences p = dashPrefs();
+        final String mode = DashboardBootPolicy.mode(p.getString("dash_mode", DashboardBootPolicy.DEFAULT_MODE));
+        if (DashboardBootPolicy.detectBlocked(p.getString(KEY_PENDING_HANDOFF, ""), startPhase, DashboardOverlay.isShowing(), false)) { refreshAutoStatus(); return; }
+        if (!DashStartPolicy.hasOverlayAuthority(this) || !DashStartPolicy.hasInstrument(DashboardController.instrumentDisplay(this))) { refreshAutoStatus(); return; }
+        ThemeStore.ThemeInfo ti = ThemeStore.find(this, selectedThemeId);
+        if (ti == null || !ti.valid) { startPhase = "failed"; refreshAutoStatus(); return; }
+        startTraceId = System.nanoTime(); startAt = System.currentTimeMillis();
+        startMode = mode; startStep = 0; startMutated = false;
+        startRunAlive = true; handoffDone = false; handoffMethod = "";
+        startPhase = "starting";
+        store.addEvent("操作", "自动投屏开始 " + mode + " · 1004 不发 1005=0；1005 顺序发送 1004=0、1005=1；以实际回执判断");
+        android.util.Log.i("C11CarTool", "dashboardStart event=start mode=" + mode + " source=" + source);
+        startMainView.setVisibility(View.GONE);
+        refreshAutoStatus();
+        if ("none".equals(mode)) startSend("none", null, 0, startTraceId);
+        else if ("1004".equals(mode)) startSend("1004_on", "1004", 1, startTraceId);
+        else startSend("1005_pre", "1004", 0, startTraceId);
+    }
+    private void startSend(final String step, final String evt, final int value, final long trace) {
+        if (!startRunAlive || !"starting".equals(startPhase) || startTraceId != trace) return;
+        startStep++;
+        if (evt != null) startMutated = true;
+        if ("1004_on".equals(step)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("自动进入仪表盘：实车试测 1004")
+                    .setMessage("确认打开应用时自动发送 1004=1，再由 display 2 显示已选主题。\n只测试选定的 1004，不回退到 1005。回执和实际画面分别记录；失败先停止，不反复重开。\n不修改车锁、自动刹车或空调风量。若取消，本次不发送。")
+                    .setPositiveButton("确认本次自动投屏", (d, w) -> startAuthorized(step, evt, value, trace))
+                    .setNegativeButton("取消", (d, w) -> startFail(trace, "已取消，未发送 1004=1"))
+                    .setOnCancelListener(d -> startFail(trace, "已取消，未发送 1004=1"))
+                    .show();
+            return;
+        }
+        startAuthorized(step, evt, value, trace);
+    }
+    private void startAuthorized(String step, String evt, int value, long trace) {
+        if (!startRunAlive || !"starting".equals(startPhase) || startTraceId != trace) return;
+        android.util.Log.i("C11CarTool", "dashboardStart step=" + step + " event=" + evt + " value=" + value);
+        if (evt == null) { startReply(step, evt, value, true, "", trace); return; }
+        DashHandoff.resetRestoreGate();
+        DashHandoff.sendAsync(getApplicationContext(), evt, String.valueOf(value), new DashHandoff.Callback() {
+            @Override public void done(final boolean ok, final String detail) {
+                ui.post(() -> startReply(step, evt, value, ok, detail, trace));
+            }
+        });
+        final int attempt = startStep;
+        ui.postDelayed(new Runnable() { @Override public void run() {
+            if (startTraceId == trace && startStep == attempt && "starting".equals(startPhase)) startFail(trace, "80 秒内未确认 " + evt + "=" + value + "；请在驻车检查原仪表与通道");
+        }}, 80000L);
+    }
+    private void startReply(String step, String evt, int value, boolean ok, String detail, long trace) {
+        if (startTraceId != trace || !"starting".equals(startPhase) || !startRunAlive) return;
+        if (!ok) { startFail(trace, evt + "=" + value + " 回执未证明成功：" + detail); return; }
+        if ("1005_pre".equals(step)) { startSend("1005_set", "1005", 1, trace); return; }
+        if ("1004_on".equals(step)) { startPersist("1004"); startFinish(trace, "auto-start-1004"); return; }
+        if ("1005_set".equals(step)) { startPersist("1005"); startFinish(trace, "auto-start-1005"); return; }
+        if ("none".equals(step)) { startFinish(trace, "auto-start-none"); }
+    }
+    private void startPersist(String evt) { markHandoffPending(evt); handoffDone = true; handoffMethod = evt; }
+    private void startFinish(long trace, String theme) {
+        if (!startRunAlive || !"starting".equals(startPhase) || startTraceId != trace) return;
+        try {
+            ThemeStore.ThemeInfo ti = ThemeStore.find(this, selectedThemeId);
+            if (ti == null || !ti.valid || !DashStartPolicy.hasOverlayAuthority(this) || !DashStartPolicy.hasInstrument(DashboardController.instrumentDisplay(this))) throw new Exception("主题、悬浮窗或副屏当前不可用");
+            DashboardOverlay.show(this, selectedThemeId);
+            if (!DashboardOverlay.isShowing()) throw new Exception("显示未出现");
+            getWindow().getDecorView().setKeepScreenOn(false);
+            startPhase = "handoff_complete"; startRunAlive = false;
+            startMainView.setVisibility(View.VISIBLE);
+            store.addEvent("操作", "自动进入仪表盘已显示 · " + startMode + " · " + (System.currentTimeMillis() - startAt) + "ms · 回执仅表示调用成功");
+            android.util.Log.i("C11CarTool", "dashboardStart event=overlay mode=" + startMode + " elapsedMs=" + (System.currentTimeMillis() - startAt));
+            refreshAutoStatus();
+        } catch (Throwable t) {
+            startFail(trace, "显示失败：" + (t.getMessage() == null ? t.toString() : t.getMessage()));
+        }
+    }
+    private void startFail(long trace, final String why) {
+        if (startTraceId != trace || !"starting".equals(startPhase) || !startRunAlive) return;
+        final boolean mayHaveWritten = startMutated;
+        startRunAlive = false; startPhase = "failed";
+        getWindow().getDecorView().setKeepScreenOn(false);
+        if (startMainView != null) startMainView.setVisibility(View.VISIBLE);
+        if (handoffStatus != null) { handoffStatus.setTextColor(UiKit.RED); handoffStatus.setText("自动启动中止：" + why + "。未自动重试；若回执未知请先手动恢复原仪表。"); }
+        store.addEvent("操作", "自动启动中止：" + why + " · 是否已发送=" + mayHaveWritten);
+        android.util.Log.i("C11CarTool", "dashboardStart event=failed");
+        refreshAutoStatus();
+    }
 
     /** 同步落盘，确保写入让位/清空后即使进程很快被杀，下次启动仍能知道需要恢复。 */
     private void markHandoffPending(String evt) {

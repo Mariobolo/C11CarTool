@@ -62,3 +62,7 @@ tools/someip_pub_enhanced/*.md
 _archive/
 
 # C11CarTool 已于 2026-12-20 并入本主仓，作为四件套第四 App 统一版本/构建/发布
+
+# ---- 原厂专有素材与本机专属主题：仅本地使用，不提交、不发布 ----
+apps/C11CarTool/app/src/main/assets/oem/
+apps/C11CarTool/app/src/main/assets/dashboards/oem_lake.cpdash.json
