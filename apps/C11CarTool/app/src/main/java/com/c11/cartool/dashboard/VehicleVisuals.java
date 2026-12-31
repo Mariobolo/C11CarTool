@@ -274,10 +274,10 @@ public final class VehicleVisuals {
         if (sWaterClearMask != null && sWaterClearMaskWidth == sideW) return;
         final float W = WaterLayout.WIDTH;
         float k = sideW / W;
-        // 左栏从外缘到内缘的 alpha 曲线：1.0 → 0.90 → 0.78 → 0.573 → 0.302 → 0.102 → 0。
-        // 衰减从栏宽 16% 处就开始、到 64% 处已降到约 30%，内缘最后 20% 只剩 ≤10%，不会再出现硬边。
-        int[] leftColors = {0xFF050505, 0xE6050505, 0xC7050505, 0x92050505, 0x4D050505, 0x1A050505, 0x00050505};
-        float[] leftPos = {0f, 0.16f, 0.32f, 0.48f, 0.64f, 0.80f, 1f};
+        // 0.10.22：与主题背景遮罩 gl/gr 对齐——栏宽 42% 内保持不透明，42%→100% 平滑淡到 0。
+        // 这样中间留空宽度（每侧 288px、中央 1472px）和水栏渐隐观感都与背景渐变一致，不再比背景提前变淡/显窄。
+        int[] leftColors = {0xFF050505, 0xFF050505, 0xD9050505, 0xA6050505, 0x4D050505, 0x00050505};
+        float[] leftPos = {0f, 0.42f, 0.55f, 0.70f, 0.85f, 1f};
         int n = leftColors.length;
         int[] colors = new int[2 * n - 1];
         float[] pos = new float[2 * n - 1];
