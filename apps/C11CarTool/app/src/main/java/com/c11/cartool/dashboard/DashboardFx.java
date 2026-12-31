@@ -98,7 +98,7 @@ public final class DashboardFx {
         lp.setStyle(Paint.Style.STROKE);
         lp.setStrokeCap(Paint.Cap.ROUND);
         lp.setXfermode(day ? null : new PorterDuffXfermode(PorterDuff.Mode.SCREEN));
-        float vx = 1024f, vy = 158f;
+        float vx = 1024f, vy = 384f; // 0.10.21: 透视消失点降到屏幕一半高（768/2）
         int n = 20;
         for (int i = 0; i < n; i++) {
             int ai = (int) Math.floor((i + 0.5) * 56 / n);

@@ -66,3 +66,6 @@ _archive/
 # ---- 原厂专有素材与本机专属主题：仅本地使用，不提交、不发布 ----
 apps/C11CarTool/app/src/main/assets/oem/
 apps/C11CarTool/app/src/main/assets/dashboards/oem_lake.cpdash.json
+
+# 本地预览与动效源码：仅本地保留，不提交、不上传云端仓库
+demo/
