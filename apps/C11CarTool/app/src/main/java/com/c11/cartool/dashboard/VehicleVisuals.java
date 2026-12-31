@@ -271,13 +271,15 @@ public final class VehicleVisuals {
      * 这里用一条全宽线性渐变：外缘不透明 → 栏内缘透明 → 中央透明 → 右缘恢复。
      */
     private static String sWaterClearMaskKey;
-    private static void ensureWaterClearMask(float sideW, org.json.JSONObject spec) {
-        // 0.10.24：水栏羽化参数直接读取主题文件 water.fade（pos/alpha 归一化），与背景遮罩 gl/gr 使用同一套参数；
-        // 缺省时回落到内置曲线（42% 内实色，之后淡出到 0）。
-        float[] leftPos = {0f, 0.42f, 0.55f, 0.70f, 0.85f, 1f};
-        float[] leftAlpha = {1f, 1f, 0.85f, 0.65f, 0.30f, 0f};
+    private static void ensureWaterClearMask(float sideW, org.json.JSONObject spec, boolean darkMode) {
+        // 0.10.25：水栏羽化直接跟随当前模式（夜间 gl/gr、白天 gl_light/gr_light）的背景遮罩参数；
+        // 主题 water.fade.dark / water.fade.light 与对应可见遮罩的 stops/alpha 完全一致。
+        float[] leftPos = {0f, 0.42f, 1f};
+        float[] leftAlpha = darkMode ? new float[]{250f / 255f, 224f / 255f, 0f} : new float[]{250f / 255f, 230f / 255f, 0f};
         org.json.JSONObject fade = spec == null ? null : spec.optJSONObject("fade");
         if (fade != null) {
+            org.json.JSONObject modeFade = fade.optJSONObject(darkMode ? "dark" : "light");
+            if (modeFade != null) fade = modeFade;
             org.json.JSONArray ps = fade.optJSONArray("pos"), as = fade.optJSONArray("alpha");
             if (ps != null && as != null && ps.length() >= 2 && ps.length() == as.length()) {
                 float[] p2 = new float[ps.length()], a2 = new float[as.length()];
@@ -383,7 +385,7 @@ public final class VehicleVisuals {
                 if (!layout.clearCenter) c.drawRect(0f, H - 0.75f, W, H + 4f, WATER_FILL);
                 if (layout.clearCenter) {
                     // 全宽蒙版：alpha 在外缘=1、内缘=0；中央两个 stop 都是 alpha=0，DST_IN 会把中央全部清零。
-                    ensureWaterClearMask(layout.leftStart, spec);
+                    ensureWaterClearMask(layout.leftStart, spec, dk);
                     WATER_FEATHER.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
                     WATER_FEATHER.setShader(sWaterClearMask);
                     c.drawRect(0f, 0f, W, H, WATER_FEATHER);
