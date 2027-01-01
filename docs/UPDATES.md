@@ -4,7 +4,7 @@
 
 ## C11Privilege（底座）
 
-**当前候选：`0.10.1 / versionCode 31`**（按负责人决定暂用 debug 证书作为公测预发布稳定候选；正式签名/发布身份在公测和审计后切换）
+**当前候选：`0.10.2 / versionCode 32`**（仅新增统一启动图标；业务逻辑同 0.10.1，按负责人决定暂用 debug 证书作为公测预发布稳定候选；正式签名/发布身份在公测和审计后切换）
 
 - **修复仪表 1005 投屏首步失败（底座根因）**：旧 `readTextFile` 只读 console 前 64KiB，而本次实车捕获 103260B，真实正向 `SomeipPub: someip is registered` 位于第 101121 字节，完全被截掉；同时同机 `com.lp.carvoice` 也会打印 `SomeipPub: someip is unregistered`，仅按 tag 会误归因。现改为有界完整读取并将截断显式判为 unverified；命令记录真实 helper PID，解析器仅采信该 PID 的正/负向证据。`PubinitGuardSelfTest 293/293`。
 - **运行时治理生产接线**：native2 组合根现在接入应用私有目录持久脱敏审计（`nativepublish/audit.jsonl`，固定白名单 JSONL、并发安全、4MB 轮转、0600）、只读 route+c11d ping 健康探针与 `ProviderSelector` 门禁、作业终态审计以及 `EvidenceProjector`。无独立观测时后端自报最多保留 `PROVIDER_REPORTED`、`deliveredKnown=false`；观察者异常/空观测不升级；健康门禁不通过不调用后端。新增 `RuntimeGovernanceSelfTest 63/63`；真实独立对端/业务观察者尚未接入，仍是后续项。
@@ -14,9 +14,10 @@
 
 ## C11CarTool
 
-**最新离线候选：`0.10.27 / versionCode 126`**（已构建归档、未装车）  
+**最新离线候选：`0.10.28 / versionCode 127`**（已构建归档、未装车）  
 **当前已装车版本：`0.10.20 / versionCode 119`**（2026-12-31 12:55:56 驻车状态保数据升级成功）
 
+- **0.10.28（离线候选，未装车）— C11Cart 改名与统一启动图标**：C11CarTool 桌面显示名改为 C11Cart（包名/目录不变）；四应用统一加入 SVG 源图与 5 档 PNG 启动图标（C11Cart 仪表盘、C11Privilege 盾牌、C11Dvr 镜头、C11Media 播放）；C11Privilege 升 0.10.2/vc32；C11Dvr/C11Media 暂停仅图标接入+编译验证，不 bump/不发布。
 - **0.10.27（离线候选，未装车）— 新增独立系统开机自启开关**：车机设置页新增“车机开机后自动启动仪表盘（系统自启，默认关）”，prefs `boot_autostart_enabled`；新增 `BootReceiver` 监听 `BOOT_COMPLETED`，manifest 增加 `RECEIVE_BOOT_COMPLETED`；开机后拉起 MainActivity 并以 `boot:auto` 来源进入当前让位模式的仪表盘（不自动改变让位模式，仍受悬浮窗/副屏/1004/1005回执与失败保护约束，失败不重试）；原“打开应用时自动进入”开关保持独立；需要在驻车/授权窗口验证实际开机广播。
 - **0.10.26（离线候选，未装车）— 水场日常流动/摇晃更自然、转向更明显、急减速涌动**：日常由单一正弦改为五频流动+三频轻摇（最多约 ±68px/±2.3°）；转向满偏34°→46°、边缘±64→±96px，主题maxAngle 540°→360°（半圈180°→倾角23°/边缘48px，原11.3°/21px）；按最近0.8s只读车速估减速度，急刹车/急减速（制动灯或≤-22kW强回馈辅助）注入一次欠阻尼横向涌动，周期约1.5s、约2~3秒衰减；稳态与轻滑行不触发；只读推导，不写车控。
 - **0.10.25（离线候选，未装车）— 水栏羽化与当前模式背景遮罩完全一致**：修正gl/gl_light渐变终点x2=208；water.fade按模式配置，夜间对齐gl/gr（250/255→224/255→0），白天对齐gl_light/gr_light（250/255→230/255→0），stops均[0,.42,1]；水栏与背景遮罩同为每侧208px、中央1632px。

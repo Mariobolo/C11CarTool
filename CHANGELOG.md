@@ -4,6 +4,7 @@
 
 ## 2026-12-30 ～ 12-31 · CarTool 动效与仪表打磨、充电判定修复（0.10.23 水栏收窄/消失点调整）
 
+- 0.10.28 / 底座 0.10.2：C11CarTool 桌面显示名缩短为 **C11Cart**（包名 `com.c11.cartool`、仓库目录 `apps/C11CarTool` 保持以兼容升级/发布）；四个应用统一新增 SVG 来源启动图标（`res/raw/ic_launcher.svg` + mdpi/hdpi/xhdpi/xxhdpi/xxxhdpi PNG）：C11Cart 仪表盘、C11Privilege 盾牌、C11Dvr 镜头、C11Media 播放按钮；C11Dvr/C11Media 保持暂停，仅做图标资源接入与 clean assembleDebug 编译验证并归档（版本未 bump、不发布）；C11Privilege 仅新增图标并 bump 为 0.10.2/vc32。
 - 0.10.27：新增独立的“车机开机后自动启动仪表盘（系统自启）”开关，默认关（prefs `boot_autostart_enabled`）；新增 `BootReceiver` 监听 `BOOT_COMPLETED`、manifest 增加 `RECEIVE_BOOT_COMPLETED`，开机后拉起 MainActivity 并以 `boot:auto` 来源请求进入仪表盘（仍受现有悬浮窗/副屏/让位回执与失败保护约束，不自动改变让位模式、失败不重试）；原“打开应用时自动进入”开关保持独立，`DashboardBootPolicySelfTest` 36/36。
 - 0.10.26：水箱表层日常流动/摇晃由单一正弦改为多频伪随机叠加（五频流动 + 三频轻摇），转向满偏 34°→46°、边缘 ±64→±96px，内置主题水层 maxAngle 540°→360°（半圈 180° 倾角 11.3°→23°、边缘 21→48px）；急刹车/急减速按只读车速滑窗减速度触发一次欠阻尼横向涌动，约 2~3 秒衰减（制动灯/强回馈辅助触发，稳态与轻滑行不误触）；预览台同步；新增/更新 WaterMotionSelfTest 37/37、SteeringHorizonPolicySelfTest 28/28、WaterSurfaceSelfTest 31/31。
 - 仪表视觉持续调整：液态水体按转向真实倾斜（满偏时左右边缘相对中心约 ±64px、中心水位不动）；动能回收改为常亮的绿色短羽化光带并加短尾小雨点；速度线仅在 >30 km/h 出现并渐入；充电与回收特效互斥，充电时显示随电量增长的蓄水池与横向流光。

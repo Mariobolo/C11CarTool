@@ -21,7 +21,8 @@
         android:label="C11 行车记录"
         android:supportsRtl="false"
         android:extractNativeLibs="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@android:style/Theme.Material.NoActionBar"
+    android:icon="@mipmap/ic_launcher">
 
         <!-- ★ 开机自启：自动启动哨兵 -->
         <receiver
