@@ -17,6 +17,7 @@
 **最新离线候选：`0.10.29 / versionCode 128`**（已构建归档、未装车）  
 **当前已装车版本：`0.10.20 / versionCode 119`**（2026-12-31 12:55:56 驻车状态保数据升级成功）
 
+- **0.10.30（离线候选，未装车）— 车灯光态 raw 直读**：新增 `LightStatePolicy` 解码底座透传的 `raw.someip.9112`（示宽）/`9113`（近光）/`9114`（远光）/`9117`（后雾）/`9121`（制动灯），payload 为小端十六进制、非零即亮，缺失/非法/奇数长度按熄灭；`DashboardData` 的 `vehicle.positionLightOn/lowBeamOn/highBeamOn/rearFogOn/brakeLightOn` 改为由 raw 驱动（转向/双闪仍走 `signal.turn`）。底座通用透传已具备，无需新增归一化；离线自测 `LightStatePolicySelfTest` 15/15。内置主题当前没有 light_bar 图层，数据已可供主题使用；实车逐项点亮/故障核对归 C9。
 - **0.10.29（离线候选，未装车）— 移除留空主题水层上方的硬裁切叠加色块**：删除 `minimal_clear`/`full_clear` 的 `glow_l/glow_l_light/glow_r/glow_r_light` 四径向光层（原按208px矩形硬裁切、叠在水层上方形成无羽化蓝色块）；保留背景渐变与动态水，主题版本1.2.7，预览同步。
 - **0.10.28（离线候选，未装车）— C11Cart 改名与统一启动图标**：C11CarTool 桌面显示名改为 C11Cart（包名/目录不变）；四应用统一加入 SVG 源图与 5 档 PNG 启动图标（C11Cart 仪表盘、C11Privilege 盾牌、C11Dvr 镜头、C11Media 播放）；C11Privilege 升 0.10.2/vc32；C11Dvr/C11Media 暂停仅图标接入+编译验证，不 bump/不发布。
 - **0.10.27（离线候选，未装车）— 新增独立系统开机自启开关**：车机设置页新增“车机开机后自动启动仪表盘（系统自启，默认关）”，prefs `boot_autostart_enabled`；新增 `BootReceiver` 监听 `BOOT_COMPLETED`，manifest 增加 `RECEIVE_BOOT_COMPLETED`；开机后拉起 MainActivity 并以 `boot:auto` 来源进入当前让位模式的仪表盘（不自动改变让位模式，仍受悬浮窗/副屏/1004/1005回执与失败保护约束，失败不重试）；原“打开应用时自动进入”开关保持独立；需要在驻车/授权窗口验证实际开机广播。

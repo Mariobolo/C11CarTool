@@ -44,6 +44,7 @@ public final class DashboardData {
         if (s == null) return m;
         Map<String, Object> tel = s.snapshotTelemetry();
         Map<String, Object> sig = s.snapshotSignals();
+        Map<String, Object> raw = s.snapshotRawValues();
         boolean monitoring = "监视中".equals(s.monitorState);
         m.put("vehicle.connected", s.online || monitoring);
         // 0.10.19 充电判定：以实车 3102/9135/18100/18116/3158 证据组合，不再硬依赖 AC/DC 输入位。
@@ -161,9 +162,13 @@ public final class DashboardData {
         m.put("vehicle.isReady", false);
         m.put("vehicle.driveModeText", null); m.put("vehicle.hasDriveMode", false);
 
-        // 灯光/巡航/胎压/门/温等底座当前无已确认来源 → 全部按“不支持”给空值
-        m.put("vehicle.positionLightOn", false); m.put("vehicle.lowBeamOn", false);
-        m.put("vehicle.highBeamOn", false); m.put("vehicle.rearFogOn", false); m.put("vehicle.brakeLightOn", false);
+        // 车灯灯态：C11Cart 直接从底座透传的 raw.someip.<evt> 解码（C11Privilege 保持通用，无需新增归一化）。
+        m.put("vehicle.positionLightOn", LightStatePolicy.on(raw, LightStatePolicy.EVT_POSITION_LIGHT));
+        m.put("vehicle.lowBeamOn", LightStatePolicy.on(raw, LightStatePolicy.EVT_LOW_BEAM));
+        m.put("vehicle.highBeamOn", LightStatePolicy.on(raw, LightStatePolicy.EVT_HIGH_BEAM));
+        m.put("vehicle.rearFogOn", LightStatePolicy.on(raw, LightStatePolicy.EVT_REAR_FOG));
+        m.put("vehicle.brakeLightOn", LightStatePolicy.on(raw, LightStatePolicy.EVT_BRAKE_LAMP));
+        // 巡航/胎压告警/门/温等其余字段仍按“未确认来源”给空值，不凭猜测量亮灯。
         m.put("vehicle.cruiseMode", "none"); m.put("vehicle.cruiseState", "off");
         m.put("vehicle.cruiseVisible", false); m.put("vehicle.cruiseActive", false); m.put("vehicle.cruiseStandby", false);
         m.put("vehicle.ccsAvailable", false); m.put("vehicle.ccsActive", false);
