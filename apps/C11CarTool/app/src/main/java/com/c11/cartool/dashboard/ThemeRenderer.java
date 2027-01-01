@@ -174,6 +174,8 @@ public final class ThemeRenderer {
     private final HashMap<String, Typeface> typefaceCache = new HashMap<String, Typeface>();
     private final HashMap<String, Bitmap> bitmapCache = new HashMap<String, Bitmap>();
     private final HashMap<String, Bitmap> imageBlurCache = new HashMap<String, Bitmap>();
+    private final MediaColorFadePolicy.Smoother mediaCoverColorFade = new MediaColorFadePolicy.Smoother();
+    private final MediaColorFadePolicy.Smoother mediaCoverAltFade = new MediaColorFadePolicy.Smoother();
 
     // 帧内临时量（单线程绘制，避免每帧分配）
     private float pvx, pvy;
@@ -405,6 +407,7 @@ public final class ThemeRenderer {
             work.put("param." + e.getKey(), e.getValue());
         }
         work.put(Expr.KEY_NOW_MS, Long.valueOf(t));
+        applyMediaColorFade(t);
         Object dm = work.get("sys.darkMode");
         dark = dm == null ? true : Expr.isTruthy(dm);
         chargingScene = "charging".equalsIgnoreCase(model.scene)
@@ -445,6 +448,28 @@ public final class ThemeRenderer {
             canvas.restoreToCount(save);
         }
         cycleUsed = cycleFlag[0];
+    }
+
+    /**
+     * v1.21 媒体封面主/次色自动缓动：在表达式求值前用平滑后的颜色覆盖 media.coverColor/Alt，
+     * 切歌 760ms 指数过渡；无歌保留旧色 900ms 后清空；过渡/保留期驱动继续重绘。
+     * 当前底座无真实媒体源时 raw 为空/hasTrack=false，不改变主题原有空值表现。
+     */
+    private void applyMediaColorFade(long nowMs) {
+        boolean hasTrack = Expr.isTruthy(work.get("media.hasTrack"));
+        Object rc = work.get("media.coverColor");
+        Object ra = work.get("media.coverColorAlt");
+        String rawC = (rc == null || rc == JSONObject.NULL) ? "" : String.valueOf(rc);
+        String rawA = (ra == null || ra == JSONObject.NULL) ? "" : String.valueOf(ra);
+        mediaCoverColorFade.accept(nowMs, rawC, hasTrack);
+        mediaCoverAltFade.accept(nowMs, rawA, hasTrack);
+        String c = mediaCoverColorFade.valueStringAt(nowMs);
+        String a = mediaCoverAltFade.valueStringAt(nowMs);
+        work.put("media.coverColor", c);
+        work.put("media.coverColorAlt", a);
+        if (mediaCoverColorFade.activeOrHolding(nowMs) || mediaCoverAltFade.activeOrHolding(nowMs)) {
+            springActive = true;
+        }
     }
 
     private void buildEffectiveTokens() {

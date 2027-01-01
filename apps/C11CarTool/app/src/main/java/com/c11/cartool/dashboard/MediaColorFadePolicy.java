@@ -111,5 +111,12 @@ final class MediaColorFadePolicy {
         }
 
         boolean isActive() { return active; }
+
+        /** 是否仍在渐变，或处于无歌 900ms 保留窗内（需要宿主继续重绘）。 */
+        boolean activeOrHolding(long nowMs) {
+            if (active) return true;
+            return current != 0 && noTrackSince != Long.MIN_VALUE
+                    && (nowMs - noTrackSince) < NO_TRACK_HOLD_MS;
+        }
     }
 }
