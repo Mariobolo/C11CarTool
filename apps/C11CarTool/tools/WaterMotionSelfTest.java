@@ -23,6 +23,14 @@ public final class WaterMotionSelfTest {
         }
         return max;
     }
+    private static int runSurgePulses(DoubleUnaryOperator speedAt, boolean brake, double power, double tilt) {
+        WaterMotion m = new WaterMotion();
+        for (int i = 0; i < 240; i++) {
+            double t = i * 33.0 / 1000.0;
+            m.step(i == 0 ? 0 : 33, tilt, speedAt.applyAsDouble(t), brake, power);
+        }
+        return m.surgeCount();
+    }
     public static void main(String[] args) {
         // 0.10.26：平时不靠单一正弦，而是多频叠加；仍只做轻微流动/摇晃，不建立净转向流。
         WaterMotion idle = new WaterMotion();
@@ -30,15 +38,15 @@ public final class WaterMotionSelfTest {
         near("idle steering current stays zero", idle.current(), 0, 1e-9);
         near("idle elapsed accumulates", idle.elapsedMs(), 1280, 1e-6);
         near("idle travel equals multi-frequency formula", idle.travelPx(), WaterMotion.idleTravelPx(1280), 1e-9);
-        ok("idle travel stays gently bounded (not a large current)", Math.abs(idle.travelPx()) <= 72);
-        ok("idle gentle rock stays within ±2.4 deg", Math.abs(WaterMotion.idleRockDeg(1280)) <= 2.4);
+        ok("idle travel stays gently bounded (not a large current)", Math.abs(idle.travelPx()) <= 36);
+        ok("idle gentle rock stays within ±1.2 deg", Math.abs(WaterMotion.idleRockDeg(1280)) <= 1.2);
         double peakIdle = idle.travelPx(), minIdle = idle.travelPx();
-        for (int i = 0; i < 600; i++) {
+        for (int i = 0; i < 1800; i++) {
             idle.step(16, 0);
             peakIdle = Math.max(peakIdle, idle.travelPx());
             minIdle = Math.min(minIdle, idle.travelPx());
         }
-        ok("idle sloshes gently both directions over 9.6s", peakIdle > 25 && peakIdle < 72 && minIdle < -25 && minIdle > -72);
+        ok("idle sloshes gently both directions over 30s (0.10.33 lighter ±23px)", peakIdle > 15 && peakIdle < 30 && minIdle < -15 && minIdle > -30);
         ok("idle slosh never establishes net current", Math.abs(idle.current()) < 1e-9);
         ok("idle travel is deterministic (same time → same px)", WaterMotion.idleTravelPx(3456) == WaterMotion.idleTravelPx(3456));
         ok("idle travel has multiple frequency components, not one pure sine", Math.abs(WaterMotion.idleTravelPx(1000) - WaterMotion.idleTravelPx(1600)) > 1e-3
@@ -102,9 +110,16 @@ public final class WaterMotionSelfTest {
         near("steady 72 km/h never surges", runMaxSurge(t -> 72.0, false, 0.0, 0.0), 0, 1e-9);
         near("gentle coast (2 km/h/s) never surges", runMaxSurge(t -> t <= 0.3 ? 60.0 : Math.max(55.0, 60.0 - (t - 0.3) * 2.0), false, 0.0, 0.0), 0, 1e-9);
         double hard = runMaxSurge(t -> t <= 1.0 ? 72.0 : Math.max(16.0, 72.0 - (t - 1.0) * 56.0), false, -30.0, 0.0);
-        ok("hard deceleration triggers sizeable surge", Math.abs(hard) > 20 && Math.abs(hard) <= 170);
+        ok("hard deceleration triggers vigorous surge", Math.abs(hard) > 80 && Math.abs(hard) <= 280);
         double brake = runMaxSurge(t -> t <= 0.3 ? 60.0 : Math.max(30.0, 60.0 - (t - 0.3) * 30.0), true, -25.0, 0.0);
-        ok("brake-assisted deceleration triggers surge", Math.abs(brake) > 20 && Math.abs(brake) <= 170);
+        ok("brake-assisted deceleration triggers vigorous surge", Math.abs(brake) > 80 && Math.abs(brake) <= 280);
+        double gentleBrake = runMaxSurge(t -> t <= 0.3 ? 60.0 : Math.max(56.0, 60.0 - (t - 0.3) * 5.0), true, -5.0, 0.0);
+        ok("gentle braking still gives a clear temporary surge", Math.abs(gentleBrake) > 60 && Math.abs(gentleBrake) <= 280);
+        ok("steady/coast/gentle-brake pulse counts", runSurgePulses(t -> 72.0, false, 0.0, 0.0) == 0
+                && runSurgePulses(t -> t <= 0.3 ? 60.0 : Math.max(55.0, 60.0 - (t - 0.3) * 2.0), false, 0.0, 0.0) == 0
+                && runSurgePulses(t -> t <= 0.3 ? 60.0 : Math.max(30.0, 60.0 - (t - 0.3) * 30.0), true, -25.0, 0.0) == 1
+                && runSurgePulses(t -> t <= 0.3 ? 60.0 : Math.max(56.0, 60.0 - (t - 0.3) * 5.0), true, -5.0, 0.0) == 1);
+        ok("brake-held long deceleration pulses only once", runSurgePulses(t -> t <= 0.3 ? 80.0 : Math.max(0.0, 80.0 - (t - 0.3) * 20.0), true, -10.0, 0.0) == 1);
         WaterMotion decay = new WaterMotion();
         for (int i = 0; i < 60; i++) decay.step(i == 0 ? 0 : 33, 0, 72.0, false, 0.0);
         for (int i = 0; i < 50; i++) decay.step(33, 0, Math.max(16.0, 72.0 - i * 1.12), false, -30.0);

@@ -4,7 +4,8 @@ package com.c11.cartool.dashboard;
  * 水箱表层流场：视觉近似，不是液位/姿态传感器或车辆物理模型。
  * 驻车/匀速时由多频伪随机分量做轻微流动与摇晃（不是单一正弦，观感更自然）；
  * 转向的倾角建立横向流，带阻尼的二阶响应保留短时余流。
- * 急刹车/急减速时注入一次欠阻尼的横向涌动振子，水面剧烈来回晃动约 2~3 秒后自然衰减。
+ * 急刹车/急减速时注入一次欠阻尼的横向涌动振子，水面剧烈来回晃动约 2~3 秒后自然衰减；
+ * 0.10.33：日常轻摇/轻流幅度减半，刹车涌动增强为一次明显脉冲（制动灯持续期间不重复触发）。
  * 波峰、波带都随同一个位移场前进，持续转弯时整片流向低侧。
  * 纯 Java，时间步长和方向可离线复现；不使用 Math.random，便于回放/测试。
  */
@@ -23,15 +24,17 @@ final class WaterMotion {
     private static final double MAX_STEP_MS = 80.0;
 
     // 急减速涌动：欠阻尼横向振子（约 1.5s 周期、2~3s 衰减），只做视觉，不参与任何控制。
-    static final double SURGE_IMPULSE_PX_S = 480.0;
-    static final double SURGE_TILT_PER_PX = 0.12;
+    // 0.10.33：刹车脉冲增强（日常轻摇减半后，刹车要明显“剧烈晃动一下”）。
+    static final double SURGE_IMPULSE_PX_S = 1100.0;
+    static final double SURGE_TILT_PER_PX = 0.20;
     private static final double SURGE_K = 17.55;
     private static final double SURGE_D = 1.55;
-    private static final double SURGE_MAX_POS_PX = 170.0;
-    private static final double SURGE_MAX_VEL_PX_S = 900.0;
-    private static final double SURGE_COOLDOWN_MS = 900.0;
+    private static final double SURGE_MAX_POS_PX = 280.0;
+    private static final double SURGE_MAX_VEL_PX_S = 1600.0;
+    private static final double SURGE_COOLDOWN_MS = 2000.0;
     private static final double SURGE_LOOKBACK_MS = 800.0;
-    private static final int HIST_CAP = 16;
+    private static final int HIST_CAP = 24;
+    private static final double STALE_RECORD_MS = 150.0;
 
     private double current;
     private double velocity;
@@ -40,6 +43,9 @@ final class WaterMotion {
     private double surgePos;
     private double surgeVel;
     private double surgeCooldownMs;
+    /** 制动灯持续亮起期间只允许一次涌动脉冲，松开制动后重新武装。 */
+    private boolean brakePulseLatch;
+    private int surgeCount;
     private final double[] histT = new double[HIST_CAP];
     private final double[] histV = new double[HIST_CAP];
     private int histNext;
@@ -93,7 +99,7 @@ final class WaterMotion {
     private void observeBraking(double speedKmh, boolean braking, double powerKw) {
         if (Double.isNaN(speedKmh) || speedKmh < 0.0) return;
         boolean changed = Double.isNaN(lastRecSpeed) || Math.abs(speedKmh - lastRecSpeed) >= 0.2;
-        boolean stale = Double.isNaN(lastRecT) || elapsedMs - lastRecT >= 500.0;
+        boolean stale = Double.isNaN(lastRecT) || elapsedMs - lastRecT >= STALE_RECORD_MS;
         if (changed || stale) {
             histT[histNext] = elapsedMs;
             histV[histNext] = speedKmh;
@@ -102,7 +108,8 @@ final class WaterMotion {
             lastRecT = elapsedMs;
             lastRecSpeed = speedKmh;
         }
-        if (speedKmh < 10.0 || surgeCooldownMs > 0.0) return;
+        if (!braking) brakePulseLatch = false;
+        if (speedKmh < 10.0 || surgeCooldownMs > 0.0 || (braking && brakePulseLatch)) return;
         double maxV = -1.0;
         double maxT = elapsedMs;
         for (int i = 0; i < histCount; i++) {
@@ -115,17 +122,20 @@ final class WaterMotion {
         }
         double spanMs = elapsedMs - maxT;
         double drop = maxV - speedKmh;
-        if (maxV < 0.0 || spanMs < 150.0 || drop < 1.5) return;
+        if (maxV < 0.0 || spanMs < 150.0 || drop < 1.0) return;
         double decel = drop / (spanMs / 1000.0);
         boolean hardDecel = decel >= 8.0 && drop >= 3.0;
-        boolean brakeAssist = braking && decel >= 4.0 && drop >= 1.5;
+        boolean brakeAssist = braking && decel >= 2.0 && drop >= 1.0;
         boolean regenAssist = powerKw <= -22.0 && drop >= 2.0;
         if (!(hardDecel || brakeAssist || regenAssist)) return;
+        double brakeStrength = brakeAssist ? Math.max(0.75, decel / 10.0) : 0.0;
         double strength = Math.max(0.3, Math.min(1.0,
-                Math.max(decel / 18.0, powerKw <= -22.0 ? (-powerKw) / 45.0 : 0.0)));
+                Math.max(decel / 18.0, Math.max(brakeStrength, powerKw <= -22.0 ? (-powerKw) / 45.0 : 0.0))));
         double sign = hash(elapsedMs * 0.001 + 3.7) < 0.5 ? -1.0 : 1.0;
         surgeVel += sign * SURGE_IMPULSE_PX_S * strength;
         surgeCooldownMs = SURGE_COOLDOWN_MS;
+        surgeCount++;
+        if (braking) brakePulseLatch = true;
     }
 
     private static double hash(double n) {
@@ -147,6 +157,9 @@ final class WaterMotion {
     /** 急减速涌动当前横向位移（像素），供调试/离线测试。 */
     double surgePx() { return surgePos; }
 
+    /** 本实例累计触发的涌动脉冲次数（调试/离线测试）。 */
+    int surgeCount() { return surgeCount; }
+
     /**
      * 经弹簧平滑后的视觉倾斜角（度）：正=右转→右侧水位更低（屏幕 y 更大）、左侧更高；负相反。
      * 叠加平时轻微摇摆与急减速涌动带来的横向摇晃。
@@ -157,23 +170,23 @@ final class WaterMotion {
 
     /**
      * 平时轻微流动：五个不可通约的低频正弦叠加（0.21~2.31 rad/s），避免单一正弦的机械感；
-     * 位移是波形的水平平移量，典型幅度约 ±40px、最大约 ±68px，纯视觉、可复现。
+     * 位移是波形的水平平移量，0.10.33 起幅度减半：典型约 ±20px、最大约 ±31px，纯视觉、可复现。
      */
     static double idleTravelPx(double elapsedMs) {
         double t = elapsedMs / 1000.0;
-        return 26.0 * Math.sin(t * 0.83 + 0.4)
-                + 12.0 * Math.sin(t * 1.47 + 2.1)
-                + 5.0 * Math.sin(t * 2.31 + 4.4)
-                + 18.0 * Math.sin(t * 0.21 + 1.7)
-                + 7.0 * Math.sin(t * 0.37 + 5.0);
+        return 13.0 * Math.sin(t * 0.83 + 0.4)
+                + 6.0 * Math.sin(t * 1.47 + 2.1)
+                + 2.5 * Math.sin(t * 2.31 + 4.4)
+                + 9.0 * Math.sin(t * 0.21 + 1.7)
+                + 3.5 * Math.sin(t * 0.37 + 5.0);
     }
 
-    /** 平时轻微摇晃：三个低频分量叠加，视觉倾角约 ±1.2°（最大约 ±2.3°）。 */
+    /** 平时轻微摇晃：三个低频分量叠加，0.10.33 起幅度减半，视觉倾角约 ±0.6°（最大约 ±1.1°）。 */
     static double idleRockDeg(double elapsedMs) {
         double t = elapsedMs / 1000.0;
-        return 1.25 * Math.sin(t * 0.61 + 0.7)
-                + 0.75 * Math.sin(t * 1.13 + 3.1)
-                + 0.35 * Math.sin(t * 1.97 + 5.0);
+        return 0.625 * Math.sin(t * 0.61 + 0.7)
+                + 0.375 * Math.sin(t * 1.13 + 3.1)
+                + 0.175 * Math.sin(t * 1.97 + 5.0);
     }
 
     /**
