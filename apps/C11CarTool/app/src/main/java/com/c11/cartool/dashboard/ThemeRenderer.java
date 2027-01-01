@@ -177,6 +177,7 @@ public final class ThemeRenderer {
     // 帧内临时量（单线程绘制，避免每帧分配）
     private float pvx, pvy;
     private final double[] trOut = new double[8];
+    private boolean trSweepOverride;
 
     /** 最近一次 onTouch 的逻辑画布坐标（供宿主扩展交互使用；核心主题无强制交互）。 */
     private float lastTouchX = -1f, lastTouchY = -1f;
@@ -552,32 +553,7 @@ public final class ThemeRenderer {
             }
             if (!vis && !ownActive) return;
 
-            // ---- 2) 主题级进场（首次绘制起播；trigger: theme / both）
-            long themeElapsed = birthMs >= 0 ? nowMs - birthMs : 0;
-            if (themeElapsed < 0) themeElapsed = 0;
-            boolean themeActive = false;
-            if (n.hasThemeTr && vis && !ownActive) {
-                themeActive = themeElapsed < trTotalMs(l, false);
-            }
-
-            double trAlpha = 1, trDx = 0, trDy = 0, trScale = 1, trRot = 0;
-            boolean hasTr = false;
-            if (ownActive || themeActive) {
-                // 先标记过渡仍在进行：即使本帧因 delay/fromAlpha=0 被跳过，needsAnimation 也必须继续驱动下一帧
-                transitionActive = true;
-                boolean isExit = ownActive ? ownExit : false;
-                long el = ownActive ? ownElapsed : themeElapsed;
-                evalLayerTransition(l, isExit, el);
-                if (trOut[7] > 0.5) return; // 透明度已为 0：本帧跳过
-                trAlpha = trOut[0];
-                trDx = trOut[1];
-                trDy = trOut[2];
-                trScale = trOut[3];
-                trRot = trOut[4];
-                hasTr = true;
-            }
-
-            // ---- 3) 状态驱动的动态 offsetX / offsetY / scale / rotate（v1.11 / v1.12）
+            // ---- 2) 状态驱动的动态 offsetX / offsetY / scale / rotate（v1.11 / v1.12）
             double dynDx = 0, dynDy = 0, dynScale = 1, dynRot = 0;
             if (has(l, "offsetX")) {
                 double raw = clamp(evalNum(l, "offsetX", 0), -4096, 4096);
@@ -594,6 +570,32 @@ public final class ThemeRenderer {
             if (has(l, "rotate")) {
                 double raw = clamp(evalNum(l, "rotate", 0), -360, 360);
                 dynRot = sample(n, SLOT_ROT, raw, EPS_ROT);
+            }
+
+            // ---- 3) 主题级进场（首次绘制起播；trigger: theme / both）
+            long themeElapsed = birthMs >= 0 ? nowMs - birthMs : 0;
+            if (themeElapsed < 0) themeElapsed = 0;
+            boolean themeActive = false;
+            if (n.hasThemeTr && vis && !ownActive) {
+                themeActive = themeElapsed < trTotalMs(l, false);
+            }
+
+            double trAlpha = 1, trDx = 0, trDy = 0, trScale = 1, trRot = 0;
+            trSweepOverride = false;
+            boolean hasTr = false;
+            if (ownActive || themeActive) {
+                // 先标记过渡仍在进行：即使本帧因 delay/fromAlpha=0 被跳过，needsAnimation 也必须继续驱动下一帧
+                transitionActive = true;
+                boolean isExit = ownActive ? ownExit : false;
+                long el = ownActive ? ownElapsed : themeElapsed;
+                evalLayerTransition(l, isExit, el, dynRot);
+                if (trOut[7] > 0.5) return; // 透明度已为 0：本帧跳过
+                trAlpha = trOut[0];
+                trDx = trOut[1];
+                trDy = trOut[2];
+                trScale = trOut[3];
+                trRot = trOut[4];
+                hasTr = true;
             }
 
             // ---- 4) 透明度：transition × blink/pulse × alpha
@@ -636,7 +638,7 @@ public final class ThemeRenderer {
             if (Math.abs(dynDx) > 0.01 || Math.abs(dynDy) > 0.01) {
                 c.translate((float) dynDx, (float) dynDy);
             }
-            if (Math.abs(dynScale - 1) > 0.001 || Math.abs(dynRot) > 0.01) {
+            if (Math.abs(dynScale - 1) > 0.001 || (!trSweepOverride && Math.abs(dynRot) > 0.01)) {
                 resolvePivot(l);
                 c.translate(pvx, pvy);
                 if (Math.abs(dynRot) > 0.01) c.rotate((float) dynRot);
@@ -824,6 +826,9 @@ public final class ThemeRenderer {
     private long trTotalMs(JSONObject l, boolean exit) {
         JSONObject tr = l.optJSONObject("transition");
         JSONObject cfg = tr != null ? tr.optJSONObject(exit ? "exit" : "enter") : null;
+        if (!exit && cfg != null && TransitionSweepPolicy.sweep(cfg) != null) {
+            return TransitionSweepPolicy.totalMs(cfg);
+        }
         double dur = cfg != null ? rawNum(cfg, "durationMs", exit ? 360 : 560) : (exit ? 360 : 560);
         if (dur < 1) dur = 1;
         double delay = cfg != null ? Math.max(0, rawNum(cfg, "delayMs", 0)) : 0;
@@ -867,7 +872,7 @@ public final class ThemeRenderer {
     }
 
     /** 计算过渡状态，结果写入 trOut[0..7]：alpha, dx, dy, scale, rotate, px, py, skip(1/0)。 */
-    private void evalLayerTransition(JSONObject l, boolean exit, long elapsedMs) {
+    private void evalLayerTransition(JSONObject l, boolean exit, long elapsedMs, double realRotate) {
         JSONObject tr = l.optJSONObject("transition");
         JSONObject ent = tr != null ? tr.optJSONObject("enter") : null;
         JSONObject ext = tr != null ? tr.optJSONObject("exit") : null;
@@ -876,6 +881,9 @@ public final class ThemeRenderer {
         resolveTrPivot(l, tr);
         float px = pvx, py = pvy;
         if (!exit) {
+            JSONObject sw = TransitionSweepPolicy.sweep(ent);
+            boolean sweepOn = sw != null;
+            trSweepOverride = sweepOn;
             double delay = Math.max(0, rawNum(ent, "delayMs", 0));
             double dur = Math.max(1, rawNum(ent, "durationMs", 560));
             double fromScale = rawNum(ent, "fromScale", 1);
@@ -884,7 +892,8 @@ public final class ThemeRenderer {
             double fromY = rawNum(ent, "fromY", 0);
             double fromRotate = rawNum(ent, "fromRotate", 0);
             if (elapsedMs < delay) {
-                trOut[0] = fromAlpha; trOut[1] = fromX; trOut[2] = fromY; trOut[3] = fromScale; trOut[4] = fromRotate;
+                trOut[0] = fromAlpha; trOut[1] = fromX; trOut[2] = fromY; trOut[3] = fromScale;
+                trOut[4] = sweepOn ? TransitionSweepPolicy.angleAt(ent, elapsedMs, realRotate) : fromRotate;
                 trOut[5] = px; trOut[6] = py; trOut[7] = fromAlpha <= 0.005 ? 1 : 0;
                 return;
             }
@@ -896,11 +905,12 @@ public final class ThemeRenderer {
             trOut[1] = lerp(fromX, 0, p);
             trOut[2] = lerp(fromY, 0, p);
             trOut[3] = Math.max(0.02, lerp(fromScale, 1.0, p));
-            trOut[4] = lerp(fromRotate, 0, p);
+            trOut[4] = sweepOn ? TransitionSweepPolicy.angleAt(ent, elapsedMs, realRotate) : lerp(fromRotate, 0, p);
             trOut[5] = px;
             trOut[6] = py;
             trOut[7] = alphaVal <= 0.005 ? 1 : 0;
         } else {
+            trSweepOverride = false;
             double delay = Math.max(0, rawNum(ext, "delayMs", 0));
             double dur = Math.max(1, rawNum(ext, "durationMs", 360));
             double toScale = has(ext, "toScale") ? rawNum(ext, "toScale", 1) : rawNum(ent, "fromScale", 1);
