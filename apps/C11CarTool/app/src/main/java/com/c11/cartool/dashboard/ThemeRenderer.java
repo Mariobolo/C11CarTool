@@ -173,6 +173,7 @@ public final class ThemeRenderer {
     private final float[] pvBuf = new float[136];
     private final HashMap<String, Typeface> typefaceCache = new HashMap<String, Typeface>();
     private final HashMap<String, Bitmap> bitmapCache = new HashMap<String, Bitmap>();
+    private final HashMap<String, Bitmap> imageBlurCache = new HashMap<String, Bitmap>();
 
     // 帧内临时量（单线程绘制，避免每帧分配）
     private float pvx, pvy;
@@ -1641,6 +1642,26 @@ public final class ThemeRenderer {
         String asset = rawStr(l, "asset", "");
         Bitmap bmp = bitmapFor(asset);
         if (bmp == null || bmp.isRecycled() || bmp.getWidth() <= 0 || bmp.getHeight() <= 0) return;
+        // v1.20：image（含 media.cover）支持 blur.radius 0..64，按降采样 3-pass 缓存，每帧零 CPU 模糊。
+        float blurR = ImageBlurPolicy.radius(l);
+        Bitmap drawBmp = bmp;
+        if (blurR > 0.5f) {
+            String bkey = asset + "|" + Math.round(blurR) + "|" + bmp.getWidth() + "x" + bmp.getHeight();
+            Bitmap bb = imageBlurCache.get(bkey);
+            if (bb == null || bb.isRecycled()) {
+                bb = blurBitmapForCache(bmp, blurR);
+                if (bb != null) {
+                    if (imageBlurCache.size() >= 4) {
+                        for (Bitmap old : imageBlurCache.values()) {
+                            try { if (old != null && old != bmp && !old.isRecycled()) old.recycle(); } catch (Throwable ignored) { }
+                        }
+                        imageBlurCache.clear();
+                    }
+                    imageBlurCache.put(bkey, bb);
+                }
+            }
+            if (bb != null && !bb.isRecycled()) drawBmp = bb;
+        }
         float x = fn(l, "x", 0), y = fn(l, "y", 0);
         float w = fn(l, "w", bmp.getWidth()), h = fn(l, "h", bmp.getHeight());
         if (!(w > 0) || !(h > 0)) return;
@@ -1692,11 +1713,34 @@ public final class ThemeRenderer {
             } else if ("cover".equals(sm)) {
                 c.clipRect(x, y, x + w, y + h);
             }
-            scratchSrc.set(0, 0, bmp.getWidth(), bmp.getHeight());
+            scratchSrc.set(0, 0, drawBmp.getWidth(), drawBmp.getHeight());
             scratchDst.set(Math.round(dx), Math.round(dy), Math.round(dx + dw), Math.round(dy + dh));
-            c.drawBitmap(bmp, scratchSrc, scratchDst, p);
+            c.drawBitmap(drawBmp, scratchSrc, scratchDst, p);
         } finally {
             c.restoreToCount(s);
+        }
+    }
+
+    /** 图片模糊缓存：降采样到最长边≤512，再对 ARGB 做 3-pass 盒式模糊（只首次计算）。 */
+    private static Bitmap blurBitmapForCache(Bitmap src, float radius) {
+        if (src == null || src.isRecycled()) return null;
+        try {
+            int w = src.getWidth(), h = src.getHeight();
+            if (w <= 0 || h <= 0) return null;
+            int factor = ImageBlurPolicy.downsampleFactor(w, h);
+            int bw = Math.max(1, w / factor), bh = Math.max(1, h / factor);
+            Bitmap small = (factor == 1 && bw == w && bh == h) ? src : Bitmap.createScaledBitmap(src, bw, bh, true);
+            int[] px = new int[bw * bh];
+            small.getPixels(px, 0, bw, 0, 0, bw, bh);
+            int[] out = ImageBlurPolicy.boxBlur(px, bw, bh, ImageBlurPolicy.scaledRadius(radius, factor), ImageBlurPolicy.PASSES);
+            Bitmap result = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+            result.setPixels(out, 0, bw, 0, 0, bw, bh);
+            if (small != src && small != null) {
+                try { small.recycle(); } catch (Throwable ignored) { }
+            }
+            return result;
+        } catch (Throwable t) {
+            return null;
         }
     }
 
