@@ -3,8 +3,10 @@
 
     <!-- 参考客户端只访问本机底座 HTTP；display2 顶层仪表盘 overlay 需要 SYSTEM_ALERT_WINDOW（车友旧仪表接管同思路），无 root/DF/ADB/无障碍权限 -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <!-- 可选的车机开机自启：仅当用户打开设置中的“车机开机后自动启动仪表盘”才消费 -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
@@ -30,7 +32,15 @@
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
             android:resizeableActivity="true"
-            android:theme="@android:style/Theme.Material.NoActionBar"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
-    </application>
+    android:theme="@android:style/Theme.Material.NoActionBar"
+    android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
+  <receiver
+    android:name=".BootReceiver"
+    android:enabled="true"
+    android:exported="true">
+    <intent-filter>
+      <action android:name="android.intent.action.BOOT_COMPLETED" />
+    </intent-filter>
+  </receiver>
+</application>
 </manifest>

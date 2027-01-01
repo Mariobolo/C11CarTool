@@ -1,8 +1,13 @@
 package com.c11.cartool.dashboard;
 
-/** 仪表启动偏好；仅用户打开本应用时消费，不授予系统自启、悬浮窗或车载控制权限。 */
+/**
+ * 仪表启动偏好。AUTO_KEY 仅用户打开本应用时消费；BOOT_AUTO_KEY 是独立的系统开机自启
+ * opt-in，由 BootReceiver 在 BOOT_COMPLETED 后消费。两者都默认关，不授予悬浮窗或车载控制权限。
+ */
 public final class DashboardBootPolicy {
     public static final String AUTO_KEY = "open_dashboard_on_app_start";
+    /** 独立开机自启开关；默认关，首次安装/升级不会自动打开。 */
+    public static final String BOOT_AUTO_KEY = "boot_autostart_enabled";
     public static final String MODE_NONE = "none";
     public static final String MODE_1004 = "1004";
     public static final String MODE_1005 = "1005";

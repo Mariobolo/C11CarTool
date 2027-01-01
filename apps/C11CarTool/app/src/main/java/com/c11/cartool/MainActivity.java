@@ -58,7 +58,8 @@ import java.util.concurrent.Executors;
  * 只有数值、图像、按钮、下拉与 +/− 步进；无输入框；不承担录像/系统运维/更新安装。
  */
 public final class MainActivity extends Activity {
-    private static final String EXTRA_OPEN_DASH = "com.c11.cartool.OPEN_DASHBOARD";
+    static final String EXTRA_OPEN_DASH = "com.c11.cartool.OPEN_DASHBOARD";
+    static final String EXTRA_BOOT_START = "com.c11.cartool.BOOT_START";
     private View autoDashBox;
     private TextView autoDashStatus;
     private volatile boolean startRunAlive = true;
@@ -73,7 +74,7 @@ public final class MainActivity extends Activity {
     public static final String VERSION = BuildConfig.VERSION_NAME;
     private static final int REQ_IMPORT_THEME = 4301;
     private static final String PREFS = "cartool_ui";
-    private static final String PREFS_DASH = "c11_cartool";
+    static final String PREFS_DASH = "c11_cartool";
     /** 已向底座发送让位/清空且尚未确认恢复时持久化；进程被杀后下次启动可对账补偿。 */
     private static final String KEY_PENDING_HANDOFF = "pending_handoff_evt";
     private static final String[] PAGE_TITLES = {"总览", "车辆信息", "能源·充电", "车控", "信号中心", "实时事件", "全屏仪表盘"};
@@ -204,12 +205,16 @@ public final class MainActivity extends Activity {
         refreshDashboardStatus();
         if (currentPage == 6) refreshThemeList();
         boolean flag = getIntent() != null && getIntent().getBooleanExtra(EXTRA_OPEN_DASH, false);
-        if (getIntent() != null) getIntent().removeExtra(EXTRA_OPEN_DASH); // 仅首次请求，不外传权限；普通重启不会自动重复写。
+        boolean bootLaunch = getIntent() != null && getIntent().getBooleanExtra(EXTRA_BOOT_START, false);
+        if (getIntent() != null) {
+            getIntent().removeExtra(EXTRA_OPEN_DASH);
+            getIntent().removeExtra(EXTRA_BOOT_START); // 仅首次请求，不外传权限；普通恢复不会自动重复写。
+        }
         if (startMainView != null && "failed".equals(startPhase) && isDashboardAuto()) refreshAutoStatus();
-        if (isDashboardAuto() && startMainView != null && !autoAttempted) {
+        if ((isDashboardAuto() || bootLaunch) && startMainView != null && !autoAttempted) {
             autoAttempted = true;
-            if (DashboardBootPolicy.wantsAuto(getDashPreference().getBoolean(DashboardBootPolicy.AUTO_KEY, false), !getDashPreference().contains(DashboardBootPolicy.AUTO_KEY))) {
-                autoBeginStart("activity:open", false, flag);
+            if (DashboardBootPolicy.wantsAuto(isDashboardAuto() || bootLaunch, !getDashPreference().contains(DashboardBootPolicy.AUTO_KEY))) {
+                autoBeginStart(bootLaunch ? "boot:auto" : "activity:open", false, flag);
             }
         }
     }
@@ -1429,6 +1434,18 @@ public final class MainActivity extends Activity {
             refreshAutoStatus();
         });
         page.addView(autoView);
+        android.widget.CheckBox bootToggle = new android.widget.CheckBox(this);
+        bootToggle.setText("车机开机后自动启动仪表盘（系统自启，默认关）");
+        bootToggle.setContentDescription("车机开机后自动启动仪表盘");
+        bootToggle.setChecked(dashPrefs().getBoolean(DashboardBootPolicy.BOOT_AUTO_KEY, false));
+        bootToggle.setOnCheckedChangeListener((button, checked) ->
+                dashPrefs().edit().putBoolean(DashboardBootPolicy.BOOT_AUTO_KEY, checked).commit());
+        page.addView(bootToggle);
+        TextView bootHint = new TextView(this);
+        bootHint.setText("独立于上面的“打开应用时自动进入”：开启后，车机 BOOT_COMPLETED 会拉起本应用并按当前选定的让位模式进入仪表盘。需要已允许悬浮窗权限和已知可用的仪表副屏；若系统阻止后台自启、权限未授予或流程失败，不自动重试。");
+        bootHint.setTextSize(11);
+        bootHint.setTextColor(UiKit.DIM);
+        page.addView(bootHint);
 
         LinearLayout s2 = card("第二步 · 选择主题并投屏", "投屏按钮下方为已保存主题；默认选中上次使用的主题，无记录则内置“默认主题”", UiKit.GREEN);
         Button cast = UiKit.btn(this, "投屏仪表盘", UiKit.GREEN, new View.OnClickListener() { @Override public void onClick(View v) { confirmCastDashboard(); } });
@@ -1466,12 +1483,12 @@ public final class MainActivity extends Activity {
         else if (!isDashboardAuto()) s = "自动进入默认关。手动“投屏仪表盘”仍可逐项确认使用。";
         else if (!DashStartPolicy.hasOverlayAuthority(this)) s = "尚未授予悬浮窗权限：自动进入会停止，不会重复发送让位。可先手动核验或授权后重开本应用。";
         else if (DashboardController.instrumentDisplay(this) == null) s = "尚未发现 display 2：自动进入暂缓，可先手动核验副屏。";
-        else s = "将在本应用打开时使用当前选定的让位模式进入仪表盘；不自动改变模式，不开启车机冷启动自启。";
+        else s = "将在本应用打开时使用当前选定的让位模式进入仪表盘；不自动改变模式。车机冷启动自启由下方独立开关控制。";
         autoDashStatus.setText(s);
         if (autoDashBox != null) autoDashBox.setContentDescription(s);
     }
     private void autoBeginStart(String source, boolean explicit, boolean flag) {
-        if (!alive || !resumed || !isDashboardAuto() || !DashStartPolicy.allowed(source, explicit, flag)) return;
+        if (!alive || !resumed || !(isDashboardAuto() || "boot:auto".equals(source)) || !DashStartPolicy.allowed(source, explicit, flag)) return;
         if ("starting".equals(startPhase) || DashboardController.current != null && !DashboardController.current.isFinishing()) return;
         final SharedPreferences p = dashPrefs();
         final String mode = DashboardBootPolicy.mode(p.getString("dash_mode", DashboardBootPolicy.DEFAULT_MODE));

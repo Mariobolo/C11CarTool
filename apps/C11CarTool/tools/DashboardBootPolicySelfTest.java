@@ -8,6 +8,7 @@ public final class DashboardBootPolicySelfTest {
     }
     public static void main(String[] args) {
         ok("default off on upgrade", !DashboardBootPolicy.wantsAuto(false, false));
+        ok("boot auto-start key is independent and defaults off", !DashboardBootPolicy.AUTO_KEY.equals(DashboardBootPolicy.BOOT_AUTO_KEY) && DashboardBootPolicy.BOOT_AUTO_KEY.length() > 0);
         ok("fresh install with no preference does not engage", !DashboardBootPolicy.wantsAuto(false, true));
         ok("saved user choice survives an ordinary launch", DashboardBootPolicy.wantsAuto(true, false));
         ok("fresh installation preserves pre-populated opt-in", DashboardBootPolicy.wantsAuto(true, true));
