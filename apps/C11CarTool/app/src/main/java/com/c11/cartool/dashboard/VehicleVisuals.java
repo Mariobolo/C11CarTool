@@ -321,12 +321,12 @@ public final class VehicleVisuals {
         boolean dk = dark(s);
         Double pct = SteeringHorizonPolicy.percent(s == null ? null : s.get("vehicle.socPercent"));
         int soc = pct == null ? -1 : (int) Math.round(pct);
-        float ratio = soc < 0 ? 0.5f : Math.min(1f, Math.max(0f, soc / 100f));
         final float W = WaterLayout.WIDTH, H = WaterLayout.HEIGHT;
         JSONObject spec = l.optJSONObject("water");
         boolean sides = spec != null && "sides".equals(spec.optString("mode", "").trim());
         WaterLayout layout = WaterLayout.forLayer(sides, spec == null ? WaterLayout.SIDE_DEFAULT : spec.optDouble("sideWidth", WaterLayout.SIDE_DEFAULT));
-        float levelY = H * (1f - (0.22f + 0.66f * ratio));
+        // 0.10.31：水位高度直接等于电池百分比（0%=屏底，100%=屏顶；未知仍为 50% 中性水位）。
+        float levelY = WaterLevelPolicy.levelY(H, s == null ? null : s.get("vehicle.socPercent"));
         synchronized (WATER_MOTION) {
             WaterMotion motion = WATER_MOTION.get(l);
             if (motion == null) { motion = new WaterMotion(); WATER_MOTION.put(l, motion); }
