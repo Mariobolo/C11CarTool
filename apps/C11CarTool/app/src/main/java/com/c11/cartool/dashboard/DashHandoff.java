@@ -10,7 +10,12 @@ import org.json.JSONObject;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 仪表盘让位/清空原生 SOME/IP 指令（meditation_pub 1004/1005）：
+ * 仪表盘让位/清空原生 SOME/IP 指令：
+ * <ul>
+ *   <li>1004（实验）：原装爱奇艺身份 iqiyi_pub / service=36913 / instance=36914 / group=36897；
+ *       原装 Java 走 addPubUdp(reliability=1)，当前 native=1 helper 只有 TCP/RELIABLE，不能等价复现 UDP 路线。</li>
+ *   <li>1005（稳定 fallback）：meditation_pub / service=36935 / instance=36936 / group=37168。</li>
+ * </ul>
  * 设置对应配置 event=1004|1005 value=1 启动；value=0 恢复原仪表。
  * 退出 DashboardActivity / 停止投屏时自动把 1004=0、1005=0 归零（一次）。
  */
@@ -23,6 +28,10 @@ public final class DashHandoff {
     private DashHandoff() { }
 
     public static String url(String evt, String value) {
+        if ("1004".equals(evt)) {
+            return "/api/someip?native=1&service=36913&instance=36914&group=36897&app=iqiyi_pub&prestop="
+                    + enc("com.leapmotor.iqiyi") + "&event=1004&value=" + value;
+        }
         return "/api/someip?native=1&service=36935&instance=36936&group=37168&app=meditation_pub&prestop="
                 + enc("com.leapmotor.meditation") + "&event=" + evt + "&value=" + value;
     }

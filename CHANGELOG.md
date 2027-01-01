@@ -4,6 +4,7 @@
 
 ## 2026-12-30 ～ 12-31 · CarTool 动效与仪表打磨、充电判定修复（0.10.23 水栏收窄/消失点调整）
 
+- 0.10.32：静态修正 1004 实验路线身份——`DashHandoff` 对 `event=1004` 改用原装爱奇艺 tuple（`iqiyi_pub` / `service=36913` / `instance=36914` / `group=36897`，`prestop=com.leapmotor.iqiyi`），`1005` 继续用 `meditation_pub`（36935/36936/37168）；探针脚本 iqiyi 档位修正为 36913/36914/36897，并显式警告 `native=1` helper 固定内部 TCP/RELIABLE、不等价于原装 `addPubUdp(reliability=1)` UDP 路线，增加 `--dry-run`。未改 helper 二进制，未实发 1004/1005，未装车；1004 仅实验、默认仍 1005，驻车对照归 C6。
 - 0.10.31：修正背景水面高度映射——由旧版 `22% + 66% × 电池百分比`（0% 电量仍显示 22% 水位、100% 仅 88%）改为**水位高度直接等于电池百分比**（0%=屏底、100%=屏顶，四舍五入到显示整数百分比；未知/越界仍 50% 中性水位）；新增 `WaterLevelPolicy` 与 13 项 JVM 自测，Java 渲染与预览台同步。
 - 0.10.30：C11Cart 车灯光态改为**直读底座 raw.someip**——新增 `LightStatePolicy` 解码 9112 示宽灯 / 9113 近光 / 9114 远光 / 9117 后雾 / 9121 制动灯（payload 小端十六进制，缺失/非法按熄灭，不误亮），接入 `vehicle.positionLightOn/lowBeamOn/highBeamOn/rearFogOn/brakeLightOn`；无需底座新增归一化。离线自测 15/15 通过；内置主题暂无 light_bar 图层，数据供主题/后续 A4 使用；实车逐项点亮验证待 C9。
 - 0.10.29：移除 `minimal_clear`/`full_clear` 水层上方的 4 个 `glow_l/glow_l_light/glow_r/glow_r_light` 径向光层——它们在 208px 侧栏边缘硬裁切且叠在水层上方，产生无羽化的蓝色块；保留背景渐变、动态水和其它图层；主题版本升到 1.2.7，预览台同步。

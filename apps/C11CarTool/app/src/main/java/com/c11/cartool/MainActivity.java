@@ -1402,7 +1402,7 @@ public final class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout intro = card("全屏仪表盘（示例）", "使用底座原生 SOME/IP 让出空间 + Android 原生副屏管理（display 2）+ .cpdash.json 主题；不依赖 ADB", UiKit.BLUE);
-        note(intro, "让位支持两种模式（可在下方切换）：1004 模式复刻 carpark 路线（native publisher 发 1004=1 让位，停止发 1004=0）；1005 模式为已验证 fallback（先 1004=0，再 1005=1 清空）。点“投屏仪表盘”会按当前模式自动执行，无需手动点第一步。主题格式兼容车友自定义仪表创作套件 1.16（.cpdash.json，≤3MB）。");
+        note(intro, "让位支持两种模式（可在下方切换）：1004 实验模式改用原装爱奇艺身份 iqiyi_pub（service=36913, instance=36914, group=36897, event=1004）；原装走 addPubUdp(reliability=1)，当前 native=1 helper 固定 TCP/RELIABLE，不能等价复现 UDP 路线，结果仅作实验。1005 模式为已验证 fallback（meditation_pub 36935/36936/37168；先 1004=0，再 1005=1 清空）。点“投屏仪表盘”会按当前模式自动执行，无需手动点第一步。主题格式兼容车友自定义仪表创作套件 1.16（.cpdash.json，≤3MB）。");
         page.addView(intro);
 
         LinearLayout s1 = card("第一步 · 仪表盘让位/清空（1004 实验 / 1005 稳定）", "点“投屏仪表盘”会自动执行；也可手动点一次；需 c11d/pump 就绪", UiKit.AMBER);
@@ -1415,7 +1415,7 @@ public final class MainActivity extends Activity {
         handoffModeStatus.setPadding(dp(4), dp(6), 0, dp(0)); s1.addView(handoffModeStatus);
         handoffStatus = UiKit.tv(this, "当前方式：未选择", 12, UiKit.FG, false, true);
         handoffStatus.setPadding(dp(4), dp(2), 0, dp(2)); s1.addView(handoffStatus);
-        note(s1, "1004 模式（实验）：投屏只发 1004=1，停止发 1004=0；实车视觉无效，仅调试。\n1005 模式（稳定 fallback）：投屏先 1004=0 再 1005=1，停止时全部归零。\n纯仪表模式：不发 1004/1005，仅投 overlay（用于两侧开窗/无让位测试）。\n建议先在驻车时选 1004 模式点“投屏仪表盘”验证是否可见；如不可见切回 1005。原生 SOME/IP 由底座执行：c11d 就绪毫秒级，否则回退 pump。请驻车/授权车辆研究。");
+        note(s1, "1004 模式（实验）：投屏只发 1004=1，停止发 1004=0；使用 iqiyi_pub（36913/36914/36897）并 prestop com.leapmotor.iqiyi。注意：原装爱奇艺是 addPubUdp(reliability=1)，native=1 helper 固定 TCP/RELIABLE，不能等价复现 UDP 路线；static tuple 已对齐，但实车视觉可能无效，仅调试。\n1005 模式（稳定 fallback）：meditation_pub（36935/36936/37168）；投屏先 1004=0（iqiyi 身份）再 1005=1，停止时全部归零。\n纯仪表模式：不发 1004/1005，仅投 overlay（用于两侧开窗/无让位测试）。\n建议先在驻车时选 1004 模式点“投屏仪表盘”验证是否可见；如不可见切回 1005。原生 SOME/IP 由底座执行：c11d 就绪毫秒级，否则回退 pump。请驻车/授权车辆研究。");
         page.addView(s1);
         View autoView = getLayoutInflater().inflate(R.layout.cartool_dashboard_auto, null, false);
         android.widget.CheckBox autoToggle = autoView.findViewById(R.id.dashboard_auto_enabled);
@@ -1634,7 +1634,7 @@ public final class MainActivity extends Activity {
         if ("none".equals(mode)) {
             action = "纯仪表模式：只启动 display 2 的 overlay，不发送 1004/1005，不改变原仪表配置。";
         } else if ("1004".equals(mode)) {
-            action = "1004 实验模式：向底座发送 native SOME/IP event=1004 value=1（实车视觉可能无效）；停止/退出时发送恢复归零。";
+            action = "1004 实验模式：向底座发送 native SOME/IP event=1004 value=1（app=iqiyi_pub, service=36913, instance=36914, group=36897；prestop com.leapmotor.iqiyi）。原装爱奇艺走 UDP(reliability=1)，native=1 helper 固定 TCP/RELIABLE，不能等价复现；实车视觉可能无效，仅调试。停止/退出时发送恢复归零。";
         } else {
             action = "1005 模式：先发送 1004=0，再发送 native SOME/IP event=1005 value=1 清空/让位原仪表显示，然后启动 overlay。";
         }
@@ -1671,7 +1671,7 @@ public final class MainActivity extends Activity {
         final String meaning = "1004".equals(evt) ? "仪表盘渲染内容避让" : "仪表盘内容腾出位置";
         new AlertDialog.Builder(this)
                 .setTitle("确认启动：" + label)
-                .setMessage(meaning + "：将向底座发送原生 SOME/IP event=" + evt + " value=1（service=36935, instance=36936, group=37168, app=meditation_pub）。\n\n对应配置=1 启动；之后用【恢复原仪表】或【停止投屏】设置 1004=0、1005=0 恢复。\n原生发布需要 c11d/pump 就绪，首次可能 15–25s；仅驻车/授权研究使用。")
+                .setMessage(meaning + "：将向底座发送原生 SOME/IP event=" + evt + " value=1（" + ("1004".equals(evt) ? "app=iqiyi_pub, service=36913, instance=36914, group=36897, prestop=com.leapmotor.iqiyi" : "app=meditation_pub, service=36935, instance=36936, group=37168, prestop=com.leapmotor.meditation") + "）。" + ("1004".equals(evt) ? "\n注意：原装爱奇艺走 addPubUdp(reliability=1)；当前 native=1 helper 固定 TCP/RELIABLE，不是等价 UDP 路线，结果仅作实验参考。" : "") + "\n\n对应配置=1 启动；之后用【恢复原仪表】或【停止投屏】设置 1004=0、1005=0 恢复。\n原生发布需要 c11d/pump 就绪，首次可能 15–25s；仅驻车/授权研究使用。")
                 .setPositiveButton("确认发送", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { sendHandoff(evt, label, false); }
                 }).setNegativeButton("取消", null).show();
@@ -1680,7 +1680,7 @@ public final class MainActivity extends Activity {
     private void confirmRestoreHandoff() {
         new AlertDialog.Builder(this)
                 .setTitle("确认恢复原仪表")
-                .setMessage("将向底座发送原生 SOME/IP event=1004 value=0、event=1005 value=0，把对应配置归零并恢复原仪表显示。\n\n如果当前正在投屏，建议使用第二步的【停止投屏并恢复原仪表】。")
+                .setMessage("将向底座发送原生 SOME/IP event=1004 value=0（iqiyi_pub: 36913/36914/36897）与 event=1005 value=0（meditation_pub: 36935/36936/37168），把对应配置归零并恢复原仪表显示。\n\n如果当前正在投屏，建议使用第二步的【停止投屏并恢复原仪表】。")
                 .setPositiveButton("确认恢复", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         DashboardController.suppressAutoRestore = true;
@@ -1813,7 +1813,7 @@ public final class MainActivity extends Activity {
     }
 
     private String dashModeLabel() { return "1004".equals(dashMode) ? "当前：1004 模式（实验，点击切纯仪表）" : ("none".equals(dashMode) ? "当前：纯仪表模式（不发1004/1005，点击切1005）" : "当前：1005 模式（稳定，点击切 1004）"); }
-    private String dashModeDesc() { return "1004".equals(dashMode) ? "1004 让位（实验；实车视觉无效，仅调试）" : ("none".equals(dashMode) ? "纯仪表（不发送 1004/1005，仅投 overlay；用于两侧开窗/无让位测试）" : "1005 清空（稳定 fallback，投屏 1004=0→1005=1 / 停止归零）"); }
+    private String dashModeDesc() { return "1004".equals(dashMode) ? "1004 让位（实验；iqiyi_pub 36913/36914/36897；native=1 非原装 UDP，仅调试）" : ("none".equals(dashMode) ? "纯仪表（不发送 1004/1005，仅投 overlay；用于两侧开窗/无让位测试）" : "1005 清空（稳定 fallback；meditation_pub 36935/36936/37168）"); }
     private void toggleDashMode(Button btn) {
         if (DashboardController.isShowing()) { Toast.makeText(this, "请先停止投屏再切换让位模式", Toast.LENGTH_LONG).show(); return; }
         dashMode = "1005".equals(dashMode) ? "1004" : ("1004".equals(dashMode) ? "none" : "1005");

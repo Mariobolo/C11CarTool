@@ -17,6 +17,7 @@
 **最新离线候选：`0.10.29 / versionCode 128`**（已构建归档、未装车）  
 **当前已装车版本：`0.10.20 / versionCode 119`**（2026-12-31 12:55:56 驻车状态保数据升级成功）
 
+- **0.10.32（离线候选，未装车）— 1004 身份/路线/探针静态修正（未实发）**：`DashHandoff.url` 对 `event=1004` 改用 `iqiyi_pub` / `service=36913` / `instance=36914` / `group=36897` / `prestop=com.leapmotor.iqiyi`；`1005` 保持 `meditation_pub` / 36935 / 36936 / 37168。探针 `someip_1004_probe.py`（本地归档）iqiyi 档位修正并加 helper TCP/RELIABLE 非等价 UDP 警告与 `--dry-run`。`native=1` helper 二进制未改（固定内部 reliability=1/TCP），不能等价复现原装爱奇艺 `addPubUdp(reliability=1→UDP)`；本轮未发送 1004/1005、未装车，1004 仍为实验、默认 1005，实车对照需驻车并归 C6。
 - **0.10.31（离线候选，未装车）— 水位高度直接跟随电池百分比**：修正背景水面高度映射，旧版 `levelY = H × (1 − (0.22 + 0.66 × ratio))` 改为 `levelY = H × (1 − ratio)`，即 0% 电量水面在屏底、100% 在屏顶、68% 在屏高 68% 处（四舍五入到显示整数百分比）；未知/越界仍用 50% 中性水位。新增 `WaterLevelPolicy` 纯 Java 策略与 `WaterLevelPolicySelfTest` 13 项；`VehicleVisuals` 与预览台同步。
 - **0.10.30（离线候选，未装车）— 车灯光态 raw 直读**：新增 `LightStatePolicy` 解码底座透传的 `raw.someip.9112`（示宽）/`9113`（近光）/`9114`（远光）/`9117`（后雾）/`9121`（制动灯），payload 为小端十六进制、非零即亮，缺失/非法/奇数长度按熄灭；`DashboardData` 的 `vehicle.positionLightOn/lowBeamOn/highBeamOn/rearFogOn/brakeLightOn` 改为由 raw 驱动（转向/双闪仍走 `signal.turn`）。底座通用透传已具备，无需新增归一化；离线自测 `LightStatePolicySelfTest` 15/15。内置主题当前没有 light_bar 图层，数据已可供主题使用；实车逐项点亮/故障核对归 C9。
 - **0.10.29（离线候选，未装车）— 移除留空主题水层上方的硬裁切叠加色块**：删除 `minimal_clear`/`full_clear` 的 `glow_l/glow_l_light/glow_r/glow_r_light` 四径向光层（原按208px矩形硬裁切、叠在水层上方形成无羽化蓝色块）；保留背景渐变与动态水，主题版本1.2.7，预览同步。
