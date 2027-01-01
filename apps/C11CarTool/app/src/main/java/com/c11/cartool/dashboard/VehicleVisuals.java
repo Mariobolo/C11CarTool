@@ -364,17 +364,17 @@ public final class VehicleVisuals {
                     // 一条闭合水体：从水线向下铺到屏底。左右栏各自闭合，中央根本不产生绘制。
                     Path body = new Path();
                     body.moveTo(x0, H + 0.75f);
-                    body.lineTo(x0, (float) WaterMotion.surfaceY(x0, levelY, travel, bank));
-                    for (float x = x0 + 12f; x < x1; x += 12f) body.lineTo(x, (float) WaterMotion.surfaceY(x, levelY, travel, bank));
-                    body.lineTo(x1, (float) WaterMotion.surfaceY(x1, levelY, travel, bank));
+                    body.lineTo(x0, (float) WaterMotion.surfaceY(x0, levelY, travel, bank, motion.elapsedMs(), motion.surgePx()));
+                    for (float x = x0 + 12f; x < x1; x += 12f) body.lineTo(x, (float) WaterMotion.surfaceY(x, levelY, travel, bank, motion.elapsedMs(), motion.surgePx()));
+                    body.lineTo(x1, (float) WaterMotion.surfaceY(x1, levelY, travel, bank, motion.elapsedMs(), motion.surgePx()));
                     body.lineTo(x1, H + 0.75f);
                     body.close();
                     c.save(); c.clipRect(x0, 0f, x1, H); c.drawPath(body, WATER_FILL); c.restore();
                     // 同一条水线：只画一道柔光晕 + 一道清晰主线，不再有折光带/碎光/多层平行线。
                     Path ridge = new Path();
-                    ridge.moveTo(x0, (float) WaterMotion.surfaceY(x0, levelY, travel, bank));
-                    for (float x = x0 + 12f; x < x1; x += 12f) ridge.lineTo(x, (float) WaterMotion.surfaceY(x, levelY, travel, bank));
-                    ridge.lineTo(x1, (float) WaterMotion.surfaceY(x1, levelY, travel, bank));
+                    ridge.moveTo(x0, (float) WaterMotion.surfaceY(x0, levelY, travel, bank, motion.elapsedMs(), motion.surgePx()));
+                    for (float x = x0 + 12f; x < x1; x += 12f) ridge.lineTo(x, (float) WaterMotion.surfaceY(x, levelY, travel, bank, motion.elapsedMs(), motion.surgePx()));
+                    ridge.lineTo(x1, (float) WaterMotion.surfaceY(x1, levelY, travel, bank, motion.elapsedMs(), motion.surgePx()));
                     WATER_LINE.setStyle(Paint.Style.STROKE);
                     WATER_LINE.setStrokeCap(Paint.Cap.ROUND); WATER_LINE.setStrokeJoin(Paint.Join.ROUND);
                     c.save(); c.clipRect(x0, 0f, x1, H);

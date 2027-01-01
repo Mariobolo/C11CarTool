@@ -31,6 +31,15 @@ public final class WaterMotionSelfTest {
         }
         return m.surgeCount();
     }
+    private static double waveRange(double elapsedMs, double surgePx, double tiltDeg) {
+        double level = 380.0, mn = Double.MAX_VALUE, mx = -Double.MAX_VALUE;
+        for (int x = 0; x <= WaterLayout.WIDTH; x += 16) {
+            double wave = WaterMotion.surfaceY(x, level, 20.0, tiltDeg, elapsedMs, surgePx)
+                    - (level + WaterMotion.bankOffsetPx(x, tiltDeg));
+            mn = Math.min(mn, wave); mx = Math.max(mx, wave);
+        }
+        return mx - mn;
+    }
     public static void main(String[] args) {
         // 0.10.26：平时不靠单一正弦，而是多频叠加；仍只做轻微流动/摇晃，不建立净转向流。
         WaterMotion idle = new WaterMotion();
@@ -120,6 +129,27 @@ public final class WaterMotionSelfTest {
                 && runSurgePulses(t -> t <= 0.3 ? 60.0 : Math.max(30.0, 60.0 - (t - 0.3) * 30.0), true, -25.0, 0.0) == 1
                 && runSurgePulses(t -> t <= 0.3 ? 60.0 : Math.max(56.0, 60.0 - (t - 0.3) * 5.0), true, -5.0, 0.0) == 1);
         ok("brake-held long deceleration pulses only once", runSurgePulses(t -> t <= 0.3 ? 80.0 : Math.max(0.0, 80.0 - (t - 0.3) * 20.0), true, -10.0, 0.0) == 1);
+        // 0.10.35：刹车涌动改为窄槽两阶驻波峰谷；转向只给 mean slope，不再与涌动抢倾角/限幅或要求方向盘回零。
+        double calmRange = waveRange(1000.0, 0.0, 0.0);
+        double strongRange = waveRange(1000.0, 180.0, 0.0);
+        ok("daily standing-wave peak-to-peak is gentle (8..20px)", calmRange > 8.0 && calmRange < 20.0);
+        ok("braking surge creates strong standing-wave peaks/troughs (>90px p2p)", strongRange > 90.0 && strongRange <= 180.0);
+        near("tilt 0 vs 23 does not change wave range (no conflict with steering)", waveRange(1000.0, 180.0, 23.0), strongRange, 1e-9);
+        near("mean slope still adds steering bank edge delta (±48px at 23°)",
+                WaterMotion.bankOffsetPx(WaterLayout.WIDTH, 23.0) - WaterMotion.bankOffsetPx(0.0, 23.0), 96.0, 1e-9);
+        WaterMotion steerNoBrake = new WaterMotion(), steerWithBrake = new WaterMotion();
+        double maxSteerSurge = 0.0;
+        for (int i = 0; i < 120; i++) {
+            double t = i * 33.0 / 1000.0;
+            double sp = t <= 0.3 ? 60.0 : Math.max(56.0, 60.0 - (t - 0.3) * 5.0);
+            steerNoBrake.step(i == 0 ? 0 : 33, 23.0, sp, false, 0.0);
+            steerWithBrake.step(i == 0 ? 0 : 33, 23.0, sp, true, -5.0);
+            maxSteerSurge = Math.max(maxSteerSurge, Math.abs(steerWithBrake.surgePx()));
+        }
+        ok("braking during 23° steering still builds wave surge", steerWithBrake.surgeCount() >= 1 && maxSteerSurge > 20.0);
+        ok("surge does not enter steering bankDeg or horizontal travel",
+                steerNoBrake.surgeCount() == 0 && Math.abs(steerNoBrake.bankDeg() - steerWithBrake.bankDeg()) < 1e-9
+                        && Math.abs(steerNoBrake.travelPx() - steerWithBrake.travelPx()) < 1e-9);
         WaterMotion decay = new WaterMotion();
         for (int i = 0; i < 60; i++) decay.step(i == 0 ? 0 : 33, 0, 72.0, false, 0.0);
         for (int i = 0; i < 50; i++) decay.step(33, 0, Math.max(16.0, 72.0 - i * 1.12), false, -30.0);

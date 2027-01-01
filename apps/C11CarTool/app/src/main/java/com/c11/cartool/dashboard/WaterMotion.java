@@ -4,8 +4,9 @@ package com.c11.cartool.dashboard;
  * 水箱表层流场：视觉近似，不是液位/姿态传感器或车辆物理模型。
  * 驻车/匀速时由多频伪随机分量做轻微流动与摇晃（不是单一正弦，观感更自然）；
  * 转向的倾角建立横向流，带阻尼的二阶响应保留短时余流。
- * 急刹车/急减速时注入一次欠阻尼的横向涌动振子，水面剧烈来回晃动约 2~3 秒后自然衰减；
- * 0.10.33：日常轻摇/轻流幅度减半，刹车涌动增强为一次明显脉冲（制动灯持续期间不重复触发）。
+ * 急刹车/急减速时注入一次欠阻尼横向振子，作为窄水槽低阶驻波的模态振幅，使水面波形峰谷明显起伏约 2~3 秒后衰减；
+ * 转向只控制水面的平均倾斜/流向，驻波涌动始终叠加在波面上，不再要求方向盘回零、也不与转向倾角抢限幅。
+ * 0.10.33：日常轻摇/轻流幅度减半，刹车涌动增强；0.10.35：涌动改为波形模态（驻波峰谷），与转向倾角解耦。
  * 波峰、波带都随同一个位移场前进，持续转弯时整片流向低侧。
  * 纯 Java，时间步长和方向可离线复现；不使用 Math.random，便于回放/测试。
  */
@@ -26,7 +27,6 @@ final class WaterMotion {
     // 急减速涌动：欠阻尼横向振子（约 1.5s 周期、2~3s 衰减），只做视觉，不参与任何控制。
     // 0.10.33：刹车脉冲增强（日常轻摇减半后，刹车要明显“剧烈晃动一下”）。
     static final double SURGE_IMPULSE_PX_S = 1100.0;
-    static final double SURGE_TILT_PER_PX = 0.20;
     private static final double SURGE_K = 17.55;
     private static final double SURGE_D = 1.55;
     private static final double SURGE_MAX_POS_PX = 280.0;
@@ -35,6 +35,15 @@ final class WaterMotion {
     private static final double SURGE_LOOKBACK_MS = 800.0;
     private static final int HIST_CAP = 24;
     private static final double STALE_RECORD_MS = 150.0;
+    // 0.10.35：窄水槽低阶驻波（简化浅水模态模型，不跑 FFT/网格/粒子；每个采样点只多 2 次 sin）。
+    // 矩形水槽浅水驻波 η_n(x,t) ∝ sin(nπx/L)·cos(ω_n t+φ_n)，这里只取 n=1,2 两个最低阶模态；
+    // 刹车涌动振子只改变这两个模态的振幅，转向的 mean tilt/flow 单独线性叠加。
+    static final double SLOSH_OMEGA1 = 1.25;   // rad/s，模态 n=1 的慢相位（日常峰谷缓慢移动）
+    static final double SLOSH_OMEGA2 = 2.35;   // rad/s，模态 n=2（两峰两谷，略去高次模态）
+    static final double SLOSH_BASE1_PX = 6.5;  // 日常 n=1 驻波振幅
+    static final double SLOSH_BASE2_PX = 3.0;  // 日常 n=2 驻波振幅
+    static final double SURGE_WAVE_GAIN1 = 0.30; // 涌动振子位移 → n=1 驻波振幅
+    static final double SURGE_WAVE_GAIN2 = 0.16; // 涌动振子位移 → n=2 驻波振幅
 
     private double current;
     private double velocity;
@@ -145,8 +154,8 @@ final class WaterMotion {
     /** 归一化转向流速：正=向右（低侧），负=向左（低侧）；包含回正时的短暂余流。 */
     double current() { return current; }
 
-    /** 表层总位移（正=向右）：转向余流 + 多频日常流动 + 急减速涌动位移。 */
-    double travelPx() { return flowTravel + idleTravelPx(elapsedMs) + surgePos; }
+    /** 表层水平位移（正=向右）：转向余流 + 多频日常流动；涌动只作用于波形模态，不再整体平移。 */
+    double travelPx() { return flowTravel + idleTravelPx(elapsedMs); }
 
     /** 转向造成的净位移，不含日常流动和减速涌动。 */
     double flowTravelPx() { return flowTravel; }
@@ -161,11 +170,11 @@ final class WaterMotion {
     int surgeCount() { return surgeCount; }
 
     /**
-     * 经弹簧平滑后的视觉倾斜角（度）：正=右转→右侧水位更低（屏幕 y 更大）、左侧更高；负相反。
-     * 叠加平时轻微摇摆与急减速涌动带来的横向摇晃。
+     * 经弹簧平滑后的视觉平均倾斜角（度）：正=右转→右侧水位更低（屏幕 y 更大）、左侧更高；负相反。
+     * 只包含转向倾角与平时轻微摇摆；涌动改为波面驻波峰谷，不占整体倾角、不与转向抢限幅。
      */
     double bankDeg() {
-        return current * MAX_TILT_DEG + idleRockDeg(elapsedMs) + surgePos * SURGE_TILT_PER_PX;
+        return current * MAX_TILT_DEG + idleRockDeg(elapsedMs);
     }
 
     /**
@@ -189,25 +198,35 @@ final class WaterMotion {
                 + 0.175 * Math.sin(t * 1.97 + 5.0);
     }
 
-    /**
-     * 主水线高度，逻辑坐标（2048×768）。只用两条主波，去除此前的四条高频叠加，
-     * 随 travelPx 向右/左行进；幅度比初版收敛，水面读起来是平静水体。
-     */
+    /** 主水线高度（无涌动、t=0）；兼容纯波形几何测试。 */
     static double surfaceY(double x, double levelY, double travelPx) {
         return surfaceY(x, levelY, travelPx, 0.0);
     }
 
-    /**
-     * 带真实倾斜的水面高度。tiltDeg 为视觉倾斜角（正=右转→右侧低、左侧高；负反之），
-     * 中心 x=W/2 处偏移恒为 0，左右边缘按 BANK_EDGE_PX 升降；转向满偏 46° 对应边缘 ±96px，
-     * 额外叠加的日常轻摇/减速涌动会按 MAX_BANK_SCALE 限幅后一起作用（不会突变）。
-     * 波形仍叠加在同一水面上。
-     */
+    /** 带转向倾角的水面高度（无涌动、t=0）；兼容既有水场几何测试。 */
     static double surfaceY(double x, double levelY, double travelPx, double tiltDeg) {
+        return surfaceY(x, levelY, travelPx, tiltDeg, 0.0, 0.0);
+    }
+
+    /**
+     * 完整水线：平均水位 + 转向倾斜（mean slope）+ 两阶驻波（n=1,2）+ 小幅行波。
+     *
+     * <p>窄槽驻波模型：η(x,t)=Σ A_n(t)·sin(nπx/L+φ_n(t))；只用 n=1,2，A_n 由日常基准 +
+     * 涌动振子位移 × 增益得到。刹车时 A_1/A_2 增大形成明显峰谷，振子衰减后回到日常轻微起伏；
+     * 转向只改变 Mean slope（tiltDeg）与 travelPx，不再阻止/削弱驻波涌动。</p>
+     */
+    static double surfaceY(double x, double levelY, double travelPx, double tiltDeg, double elapsedMs, double surgePx) {
         double u = x - travelPx;
+        double t = elapsedMs / 1000.0;
+        double k1 = Math.PI / WaterLayout.WIDTH;
+        double k2 = 2.0 * k1;
+        double amp1 = SLOSH_BASE1_PX + surgePx * SURGE_WAVE_GAIN1;
+        double amp2 = SLOSH_BASE2_PX + surgePx * SURGE_WAVE_GAIN2;
         return levelY + bankOffsetPx(x, tiltDeg)
-                + 4.2 * Math.sin(u * 0.0108 + 0.2)
-                + 2.2 * Math.sin(u * 0.0191 + 1.8);
+                + 2.4 * Math.sin(u * 0.0108 + 0.2)
+                + 1.3 * Math.sin(u * 0.0191 + 1.8)
+                + amp1 * Math.sin(k1 * x + t * SLOSH_OMEGA1 + 0.6)
+                + amp2 * Math.sin(k2 * x + t * SLOSH_OMEGA2 + 2.0);
     }
 
     /** 倾斜引起的水位偏移（屏幕 y 增量）：中心为 0，正倾斜右缘为正（更低），负倾斜左缘为正（更低）。 */
