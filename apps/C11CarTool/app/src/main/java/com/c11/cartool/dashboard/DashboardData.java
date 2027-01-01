@@ -256,6 +256,11 @@ public final class DashboardData {
         m.put("media.hasTrack", false); m.put("media.playing", false);
         m.put("media.title", ""); m.put("media.artist", ""); m.put("media.lyricPrev", ""); m.put("media.lyricCurrent", ""); m.put("media.lyricNext", "");
         m.put("media.progress", 0);
+        // v1.19/v1.21 媒体字段占位：底座当前无媒体数据源；提供稳定默认值，后续接入媒体快照后直接覆盖。
+        m.put("media.durationSec", 0); m.put("media.positionSec", 0);
+        m.put("media.durationText", "00:00"); m.put("media.positionText", "00:00");
+        m.put("media.hasCover", false); m.put("media.cover", null);
+        m.put("media.hasCoverColor", false); m.put("media.coverColor", ""); m.put("media.coverColorAlt", "");
 
         // 系统（本机时间，不是车机数据）
         long now = System.currentTimeMillis();

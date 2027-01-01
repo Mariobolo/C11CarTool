@@ -1640,13 +1640,24 @@ public final class ThemeRenderer {
 
     private void drawImage(Canvas c, JSONObject l) {
         String asset = rawStr(l, "asset", "");
-        Bitmap bmp = bitmapFor(asset);
+        String source = rawStr(l, "source", "").trim();
+        Bitmap bmp = null;
+        if ("media.cover".equals(source)) {
+            // v1.19 media.cover 动态槽位：数据源在 snapshot 中提供降采样后的 Bitmap（≤256px 由数据层保证）；
+            // 无实时封面时回退静态 asset 占位图；仍支持 blur/tint/hueRotate/cornerRadius。
+            Object mc = work != null ? work.get("media.cover") : null;
+            if (mc instanceof Bitmap && !((Bitmap) mc).isRecycled()) bmp = (Bitmap) mc;
+            if (bmp == null) bmp = bitmapFor(asset);
+        } else {
+            bmp = bitmapFor(asset);
+        }
         if (bmp == null || bmp.isRecycled() || bmp.getWidth() <= 0 || bmp.getHeight() <= 0) return;
         // v1.20：image（含 media.cover）支持 blur.radius 0..64，按降采样 3-pass 缓存，每帧零 CPU 模糊。
         float blurR = ImageBlurPolicy.radius(l);
         Bitmap drawBmp = bmp;
         if (blurR > 0.5f) {
-            String bkey = asset + "|" + Math.round(blurR) + "|" + bmp.getWidth() + "x" + bmp.getHeight();
+            String bkey = ("media.cover".equals(source) ? "cover:" + System.identityHashCode(bmp) : asset)
+                    + "|" + Math.round(blurR) + "|" + bmp.getWidth() + "x" + bmp.getHeight();
             Bitmap bb = imageBlurCache.get(bkey);
             if (bb == null || bb.isRecycled()) {
                 bb = blurBitmapForCache(bmp, blurR);
