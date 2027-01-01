@@ -3,11 +3,12 @@ package com.c11.cartool.dashboard;
 /**
  * 原生动效的显示门槛与互斥规则（纯 Java，可离线测试）。
  *
- * <p>速度线只在超过 30 km/h 后出现，并在 30→38 km/h 短区间渐入，避免低速蠕行时突兀出现；
- * 动能回收绿色常亮与充电特效互斥：一旦处于外部充电，回收层完全不参与绘制。</p>
+ * <p>速度线在 55 km/h 起出现（55→63 短渐入），出现后线条速度/长度/亮度仍随车速增强；
+ * 动能回收绿色常亮与充电特效互斥：一旦处于外部充电，回收层完全不参与绘制；
+ * 外部充电期间水池背景关闭，只显示充电动效，充电结束后恢复水池。</p>
  */
 final class MotionFxPolicy {
-    static final double SPEED_RAYS_MIN_KMH = 30.0;
+    static final double SPEED_RAYS_MIN_KMH = 55.0;
     static final double SPEED_RAYS_FADE_KMH = 8.0;
     static final double REGEN_ON_KW = -0.8;
 
@@ -18,6 +19,12 @@ final class MotionFxPolicy {
             double d = ((Number) o).doubleValue();
             return Double.isNaN(d) || Double.isInfinite(d) ? def : d;
         }
+        if (o instanceof String) {
+            try {
+                double d = Double.parseDouble(((String) o).trim());
+                return Double.isNaN(d) || Double.isInfinite(d) ? def : d;
+            } catch (NumberFormatException ignored) { return def; }
+        }
         return def;
     }
 
@@ -25,19 +32,27 @@ final class MotionFxPolicy {
         return o instanceof Boolean ? ((Boolean) o) : "true".equalsIgnoreCase(String.valueOf(o));
     }
 
-    /** 只有已知且严格大于 30 km/h 的车速才显示速度线；未知/NaN/负值/30.0 均不显示。 */
+    /** 55 km/h（含）起显示速度线；未知/NaN/负值/54.9 均不显示。 */
     static boolean speedRaysVisible(Object speedKmh) {
-        return num(speedKmh, 0) > SPEED_RAYS_MIN_KMH;
+        return num(speedKmh, 0) >= SPEED_RAYS_MIN_KMH;
     }
 
-    /** 速度线强度：30 km/h 以下为 0，30→38 渐入；超速段随速度缓慢增强，回收工况略降。 */
+    /**
+     * 速度线强度：55 km/h 以下为 0；55 起有可视线条（ramp 0.35 起步），55→63 渐入；
+     * 63 以上仍随速度增强（55→175 线性到 1.0），回收工况乘 0.7。线条运动速度在绘制层另随车速提高。
+     */
     static double speedRayIntensity(Object speedKmh, Object powerKw) {
         double sp = num(speedKmh, 0);
-        if (!(sp > SPEED_RAYS_MIN_KMH)) return 0.0;
-        double ramp = Math.max(0.0, Math.min(1.0, (sp - SPEED_RAYS_MIN_KMH) / SPEED_RAYS_FADE_KMH));
-        double base = Math.max(0.58, Math.min(1.0, 0.58 + sp / 125.0));
+        if (!(sp >= SPEED_RAYS_MIN_KMH)) return 0.0;
+        double ramp = 0.35 + 0.65 * Math.max(0.0, Math.min(1.0, (sp - SPEED_RAYS_MIN_KMH) / SPEED_RAYS_FADE_KMH));
+        double base = 0.52 + 0.48 * Math.max(0.0, Math.min(1.0, (sp - SPEED_RAYS_MIN_KMH) / 120.0));
         if (num(powerKw, 0) < -1.0) base *= 0.7;
         return base * ramp;
+    }
+
+    /** 水池背景是否显示：外部充电期间关闭，充电结束恢复；未知/false 显示。 */
+    static boolean waterVisible(Object extCharging) {
+        return !truthy(extCharging);
     }
 
     /** 动能回收绿层：仅外部充电=false 且回收功率低于 -0.8kW 时点亮；充电时恒为 false。 */

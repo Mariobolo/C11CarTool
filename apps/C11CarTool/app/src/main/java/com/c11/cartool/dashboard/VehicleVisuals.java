@@ -341,8 +341,7 @@ public final class VehicleVisuals {
             double travel = motion.travelPx();
             // 真实水面倾斜：弹簧平滑后的转向 bankDeg + 日常轻微摇摆 + 急减速涌动摇晃。
             double bank = motion.bankDeg();
-            if (!layout.clearCenter) drawWaterBackdrop(c, dk, soc, true);
-            int save = c.save();
+                int save = c.save();
             try {
                 if (layout.clearCenter) {
                     // 仅留空主题建层；后续 DST_IN 必须覆盖整层，不能只画左右矩形。
@@ -402,7 +401,6 @@ public final class VehicleVisuals {
                 WATER_LINE.setAlpha(255); WATER_LINE.setShader(null);
                 WATER_SHADE.setShader(null); WATER_SHADE.setAlpha(255);
             }
-            if (!layout.clearCenter) drawWaterBackdrop(c, dk, soc, false);
         }
         return true;
     }
