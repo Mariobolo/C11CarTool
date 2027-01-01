@@ -16,8 +16,8 @@ final class WaterMotion {
     static final double IDLE_SLOSH_PX = 42.0;
     static final double IDLE_RATE_RAD_S = 1.05;
     static final double MAX_TILT_DEG = 46.0;
-    /** 满偏（±46°）时水面在屏幕左右边缘相对中心的升降像素；中央水位不随倾斜改变。 */
-    static final double BANK_EDGE_PX = 96.0;
+    /** 满偏（±46°）时水面在屏幕左右边缘相对中心的升降像素；0.10.36 由 96 增至 120，中央水位不变。 */
+    static final double BANK_EDGE_PX = 120.0;
     /** 转向满偏 + 平时轻摇 + 减速涌动叠加后的视觉倾角上限倍数。 */
     static final double MAX_BANK_SCALE = 1.25;
     private static final double STIFFNESS = 120.0;

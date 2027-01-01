@@ -297,14 +297,17 @@ public final class VehicleVisuals {
         final float W = WaterLayout.WIDTH;
         float k = sideW / W;
         int n = leftPos.length;
-        int[] colors = new int[2 * n - 1];
-        float[] pos = new float[2 * n - 1];
+        // 左右两栏各自拥有内缘 alpha=0 的 stop；中间两个零 alpha 位置不同，不能用同一个 stop 代替。
+        // 0.10.36 修复：旧版 2*n-1 且索引 2*n-2-i 在 i=n-1 时与左栏零 stop 冲突，
+        // 导致左栏内缘没有羽化（alpha 一路线性拖到右侧内缘），右栏却正常。
+        int[] colors = new int[2 * n];
+        float[] pos = new float[2 * n];
         for (int i = 0; i < n; i++) {
             int a = Math.round(Math.max(0f, Math.min(1f, leftAlpha[i])) * 255f);
             colors[i] = (a << 24) | 0x00050505;
             pos[i] = leftPos[i] * k;
-            colors[2 * n - 2 - i] = colors[i];
-            pos[2 * n - 2 - i] = 1f - leftPos[i] * k;
+            colors[2 * n - 1 - i] = colors[i];
+            pos[2 * n - 1 - i] = 1f - leftPos[i] * k;
         }
         sWaterClearMask = new LinearGradient(0f, 0f, W, 0f, colors, pos, Shader.TileMode.CLAMP);
         sWaterClearMaskWidth = sideW; sWaterClearMaskKey = key;

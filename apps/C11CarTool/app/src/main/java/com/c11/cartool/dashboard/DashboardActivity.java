@@ -33,6 +33,7 @@ public final class DashboardActivity extends Activity {
     private String themeId = ThemeStore.BUILTIN_ID;
     private boolean previewMain = false;
     private ThemeRenderer renderer;
+    private DashboardFx fx;
     private ThemeModel model;
     private CarStateStore store;
     private DashboardView view;
@@ -98,6 +99,15 @@ public final class DashboardActivity extends Activity {
                 @Override public Map<String, Object> snapshot() { return DashboardData.build(store); }
             };
             renderer = new ThemeRenderer(model, ds);
+            // 0.10.36：主屏预览与 display2 overlay 共用同一套加速/速度线/能量回收特效；
+            // 充电时仅保留充电动效（DashboardFx 内部互斥），不再出现“预览没有动效”的割裂。
+            fx = new DashboardFx();
+            renderer.setFxPainter(new ThemeRenderer.FxPainter() {
+                @Override public void draw(Canvas c) {
+                    try { if (store != null && fx != null) fx.draw(c, DashboardData.build(store), SystemClock.uptimeMillis()); }
+                    catch (Throwable ignored) { }
+                }
+            });
             view = new DashboardView(this);
             root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             view.setOnLongClickListener(new View.OnLongClickListener() {
@@ -141,7 +151,7 @@ public final class DashboardActivity extends Activity {
             long now = SystemClock.uptimeMillis();
             if (resumed) tickFlicker();
             try { renderer.draw(canvas, now); } catch (Throwable t) { error = String.valueOf(t); }
-            if (renderer.needsAnimation(now)) postInvalidateOnAnimation();
+            if ((fx != null && fx.isActive()) || renderer.needsAnimation(now)) postInvalidateOnAnimation();
         }
     }
 

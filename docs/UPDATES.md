@@ -14,9 +14,10 @@
 
 ## C11CarTool
 
-**最新离线候选：`0.10.35 / versionCode 134`**（已构建归档、未装车）  
+**最新离线候选：`0.10.36 / versionCode 135`**（已构建归档、未装车）  
 **当前已装车版本：`0.10.20 / versionCode 119`**（2026-12-31 12:55:56 驻车状态保数据升级成功）
 
+- **0.10.36（离线候选，未装车）— 现场观感修正：full_clear车模、左水栏羽化、预览FX、转向倾斜**：① full_clear“全量信息-留空背景”车模由 x=1804 左移到 x=1548（右缘1724），不再遮挡右侧功率/电压/电流/温度/胎压等全量信息，主题版本升至 1.2.8；② 修复留空主题水体羽化蒙版的 stop 数组索引冲突（2n stops，左右水栏各自内缘 alpha=0），左水栏恢复与右栏对称的向中央羽化；③ 主屏预览 DashboardActivity 接入 DashboardFx，与 display2 overlay 一致显示加速弧/速度线（≥55 km/h）/能量回收，仅充电时只显蓄电动效、其它动效不互斥；④ 转向倾斜增强：BANK_EDGE_PX 96→120，SteeringHorizonPolicy 渐进响应 |turn|^0.80（90°约15.17°、半圈180°约26.42°、满偏仍46°/边缘±120px；旧90°约11.5°/±24px、半圈23°/±48px），预览同步。说明：主屏预览是不透明全屏 Activity，本身不透视；display2 的 *_clear overlay 仍为 TRANSLUCENT+透明清屏的透视路径，中心透明需底层地图/窗口实际存在才能看到。WaterMotion 46/46、WaterSurface 31/31、SteeringHorizon 31/31、WaterLayout 82/82、WaterLevel 13/13、预览 21 passed；未装车前待实车复核。
 - **0.10.35（离线候选，未装车）— 水场驻波峰谷、与转向解耦**：采用矩形浅水槽最低阶模态 η∝sin(nπx/W)（n=1,2），在原有水线上解析叠加两个驻波项（每采样点仅多 2 次 sin，不跑 FFT/网格/粒子），刹车脉冲只放大模态振幅，不再整体倾斜/平移水面；转向仍只控制平均倾角/水平流向，因此驻波与转向并行、无须方向盘回 0；日常驻波峰谷约 14px，刹车涌动峰值明显（Java 180px 模态约 117px 峰谷，预览转向23°轻刹 surge 峰值 145.8px），约 2~3 秒衰减，制动灯持续期间仍只触发一次；`WaterMotionSelfTest` 46/46（新增驻波峰谷与转向解耦断言），WaterSurface 31/31、WaterLayout 82/82、WaterLevel 13/13、预览 21 passed；未装车。
 - **0.10.34（离线候选，未装车）— 充电/水池二显一、背景去拼色、速度线 55 km/h 起**：① 充电时 `ThemeRenderer` 跳过 `vehicle_water_bg`（`chargingScene` 或 `!MotionFxPolicy.waterVisible(extCharging)`），只保留 `DashboardFx` 充电动效；充电结束恢复水池；预览同步跳过。② 移除 `VehicleVisuals` 水池全屏空气渐变/斜向光束/暗角（`drawWaterBackdrop` 不再调用）及预览 `waterBackdrop` 绘制；默认/全量主题删除 `bg_floor`，保留 `@bg` 纯色 + `bg_core` 柔和径向渐变，主题版本 1.1.4。③ 速度线阈值 30→55 km/h（含），强度 `ramp=0.35+0.65×(sp-55)/8`、`base=0.52+0.48×(sp-55)/120`，55 起可见、63 后仍随速度增强，线条运动速度仍随 sp 提高；预览同步。自测 MotionFxPolicy 23/23；预览 54 无射线、55 出现、60/80 逐步增强；充电预设无水池；默认/全量背景无对角块/底部色带。
 - **0.10.33（离线候选，未装车）— 水场：日常轻摇减半、刹车剧烈涌动一次**：`WaterMotion` 日常多频流动/轻摇幅度减半（轻摇约 ±0.6°/最大约 ±1.1°，水平位移约 ±23px）；`SURGE_IMPULSE_PX_S` 480→1100、`SURGE_TILT_PER_PX` 0.12→0.20、最大位移 170→280px、最大速度 900→1600px/s、冷却 900→2000ms；采样 stale 500→150ms、hist 16→24 以更准确测减速度；制动灯亮且减速（≥2 km/h/s、掉速≥1 km/h）即可触发一次强脉冲（强度下限 0.75），急减速/强回馈也可触发；新增 `brakePulseLatch`，制动灯持续期间只触发一次，松开后重新武装；稳态/2 km/h/s 滑行不触发。Java 与预览台同步；WaterMotionSelfTest 40/40、WaterSurface 31/31、WaterLayout 82/82、WaterLevel 13/13；预览探针与 Java 一致。

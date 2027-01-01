@@ -135,8 +135,8 @@ public final class WaterMotionSelfTest {
         ok("daily standing-wave peak-to-peak is gentle (8..20px)", calmRange > 8.0 && calmRange < 20.0);
         ok("braking surge creates strong standing-wave peaks/troughs (>90px p2p)", strongRange > 90.0 && strongRange <= 180.0);
         near("tilt 0 vs 23 does not change wave range (no conflict with steering)", waveRange(1000.0, 180.0, 23.0), strongRange, 1e-9);
-        near("mean slope still adds steering bank edge delta (±48px at 23°)",
-                WaterMotion.bankOffsetPx(WaterLayout.WIDTH, 23.0) - WaterMotion.bankOffsetPx(0.0, 23.0), 96.0, 1e-9);
+        near("mean slope still adds steering bank edge delta (±60px at 23°, 0.10.36 edge 120)",
+                WaterMotion.bankOffsetPx(WaterLayout.WIDTH, 23.0) - WaterMotion.bankOffsetPx(0.0, 23.0), 120.0, 1e-9);
         WaterMotion steerNoBrake = new WaterMotion(), steerWithBrake = new WaterMotion();
         double maxSteerSurge = 0.0;
         for (int i = 0; i < 120; i++) {
@@ -157,7 +157,7 @@ public final class WaterMotionSelfTest {
         for (int i = 0; i < 300; i++) decay.step(33, 0, 16.0, false, 0.0);
         ok("surge was active then decays to rest", early > 1.0 && Math.abs(decay.surgePx()) < 5.0);
         ok("surge visual can exceed steering tilt only within configured cap",
-                WaterMotion.MAX_BANK_SCALE >= 1.0 && WaterMotion.BANK_EDGE_PX == 96.0 && WaterMotion.MAX_TILT_DEG == 46.0);
+                WaterMotion.MAX_BANK_SCALE >= 1.0 && WaterMotion.BANK_EDGE_PX == 120.0 && WaterMotion.MAX_TILT_DEG == 46.0);
         System.out.println("RESULT pass=" + passed + " fail=" + failed);
         if (failed != 0) System.exit(1);
     }

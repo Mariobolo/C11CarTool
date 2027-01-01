@@ -14,6 +14,11 @@ final class SteeringHorizonPolicy {
      */
     static final double MAX_ROLL_DEG = 46.0;
     static final double ROLL_RANGE_LIMIT = 360.0;
+    /**
+     * 0.10.36：渐进转向响应（|turn|^0.80）。中低角度比线性更明显：90° 约 15.2°（原 11.5°），
+     * 半圈 180° 约 26.4°（原 23°），满偏仍封顶 46°。仅视觉映射，不参与任何车控。
+     */
+    static final double RESPONSE_POWER = 0.80;
 
     static final class Pose {
         /** 已按实车符号映射的视觉倾角：负=左转(左低右高)，正=右转(右低左高)。 */
@@ -38,7 +43,8 @@ final class SteeringHorizonPolicy {
         }
         double range = (maxAngle >= 90 && !Double.isInfinite(maxAngle)) ? maxAngle : ROLL_RANGE_LIMIT;
         double turn = Math.max(-1, Math.min(1, a / range));
-        return new Pose(MAX_ROLL_DEG * turn);
+        double shaped = Math.signum(turn) * Math.pow(Math.abs(turn), RESPONSE_POWER);
+        return new Pose(MAX_ROLL_DEG * shaped);
     }
 
     /** 电量取协议规范的有效 0..100 百分比；未知、越界保持缺失，由绘制方使用中性水位。 */
