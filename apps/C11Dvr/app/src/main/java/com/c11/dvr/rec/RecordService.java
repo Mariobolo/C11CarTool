@@ -60,9 +60,13 @@ public final class RecordService extends Service {
     public static final String ACTION_SENTRY_STOP  = "com.c11.dvr.rec.SENTRY_STOP";
     /** [0.1.0-rc.9 S2] 内部运动触发（仅 exported=false 内部调用/测试）：给 SentrySession.onMotion 注入 score=1.0 */
     public static final String ACTION_SENTRY_MOTION = "com.c11.dvr.rec.SENTRY_MOTION";
+    /** [0.1.0-rc.16 S3] 内部待机网格注入（仅 exported=false 内部调用/测试）：256B 16×16 luma grid。 */
+    public static final String ACTION_SENTRY_STANDBY_GRID = "com.c11.dvr.rec.SENTRY_STANDBY_GRID";
     private static final String SENTRY_PREFS = "c11_dvr_sentry";
     private static final String KEY_AUTO_SENTRY = "autoSentry";
     private SentrySession sentry;
+    private StandbyDetector standbyDetector;
+    private SentryStandbyGate standbyGate;
     private HandlerThread sentryThread;
     private Handler sentryHandler;
     private volatile boolean sentryDriven = false;
@@ -240,6 +244,20 @@ public final class RecordService extends Service {
                 sentryDriven = false;
                 stopRecording(false);
             }
+            if (!on && standbyGate != null) standbyGate.reset();
+            return START_NOT_STICKY;
+        }
+        if (ACTION_SENTRY_STANDBY_GRID.equals(action)) {
+            // [0.1.0-rc.16 S3] 待机 luma 网格（16×16=256B）经 SentryStandbyGate：
+            // 仅用户启用且 ARMED/ACTIVE 时检测；命中 -> onMotion；其余状态 fail-closed。
+            try {
+                byte[] grid = intent != null ? intent.getByteArrayExtra("grid") : null;
+                boolean hit = standbyGate != null && standbyGate.feedGrid(grid, SystemClock.elapsedRealtime());
+                Log.i(TAG, "SENTRY_STANDBY gridLen=" + (grid == null ? -1 : grid.length)
+                        + " hit=" + hit + " state=" + (sentry == null ? "?" : sentry.state()));
+            } catch (Throwable t) {
+                Log.w(TAG, "SENTRY_STANDBY 异常: " + t);
+            }
             return START_NOT_STICKY;
         }
         if (ACTION_SENTRY_MOTION.equals(action)) {
@@ -369,6 +387,8 @@ public final class RecordService extends Service {
                 }
             }
         });
+        standbyDetector = new StandbyDetector();
+        standbyGate = new SentryStandbyGate(sentry, standbyDetector);
         startSentryPoll();
     }
 

@@ -26,6 +26,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.c11.base.BaseClient;
+import com.c11.cartool.adas.AdasSignalPolicy;
+import com.c11.cartool.adas.AdasUdpClient;
 import com.c11.cartool.api.AcPowerPolicy;
 import com.c11.cartool.api.ApiWritePolicy;
 import com.c11.cartool.dashboard.DashboardController;
@@ -160,6 +162,8 @@ public final class MainActivity extends Activity {
     private int rgbPresetIdx = 1;
     // 信号中心
     private TextView semBox, telBox, rawBox, rawCountView;
+    private AdasUdpClient adasUdp;
+    private TextView adasUdpStatus, adasUdpBox;
     private String rawFilter = "全部";
     private long lastSignalRender = 0;
     // 实时事件页
@@ -180,6 +184,7 @@ public final class MainActivity extends Activity {
         BaseClient.setClientId("com.c11.cartool");
         store = CarStateStore.get(this);
         monitor = ActiveLinkMonitor.get();
+        adasUdp = new AdasUdpClient();
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         panelExpanded = prefs.getBoolean("panel_expanded", true);
         selectedThemeId = ThemeStore.lastSelected(this);
@@ -224,6 +229,7 @@ public final class MainActivity extends Activity {
         startRunAlive = false;
         ui.removeCallbacks(tick);
         try { if (monitor != null) monitor.stop(); } catch (Throwable ignored) { }
+        try { if (adasUdp != null) adasUdp.stop(); } catch (Throwable ignored) { }
         // 正常返回/结束时若仍有未确认恢复的仪表让位，主动停 overlay 并请求归零；异常强杀则由下次启动对账。
         if (isFinishing() && handoffWasApplied()) {
             try {
@@ -470,6 +476,7 @@ public final class MainActivity extends Activity {
         dashView = null; dashInfo = null; settingsVal = null; catalogVal = null; wheelVal = null;
         for (int i = 0; i < vehicleVals.length; i++) vehicleVals[i] = null;
         energyViews.clear(); semBox = null; telBox = null; rawBox = null; rawCountView = null;
+        adasUdpStatus = null; adasUdpBox = null;
         liveStatus = null; liveEventText = null; themeBox = null; handoffStatus = null; dashStatus = null; themeSelectedInfo = null;
         pageBox.removeAllViews();
         pageBox.addView(UiKit.tv(this, PAGE_TITLES[idx], 22, UiKit.FG, true, false));
@@ -487,7 +494,7 @@ public final class MainActivity extends Activity {
         pageScroll.scrollTo(0, 0);
         lastDataVersion = -1; lastRawVersion = -1; lastEventVersion = -1;
         if (idx == 0) refreshOverviewFromStore();
-        if (idx == 4) renderSignals(true);
+        if (idx == 4) { renderSignals(true); updateAdasCard(); }
         if (idx == 5) refreshLivePage();
         if (idx == 6) { refreshThemeList(); refreshDashboardStatus(); }
     }
@@ -809,7 +816,7 @@ public final class MainActivity extends Activity {
                 updateEventViews();
                 if (currentPage == 0) updateDrive();
                 if (currentPage == 2) updateEnergy();
-                if (currentPage == 4) renderSignals(false);
+                if (currentPage == 4) { renderSignals(false); updateAdasCard(); }
                 if (currentPage == 5) refreshLivePage();
                 if (currentPage == 6) { updateHandoffAndDashStatus(); }
                 if ("failed".equals(startPhase)) refreshAutoStatus();
@@ -1283,6 +1290,26 @@ public final class MainActivity extends Activity {
         note(top, "校准说明：全部 351 CAN + 12 WHEEL 原始事件均以只读数据展示（不发送、不写入、无风险），车友可对照实车状态协助标定；任何有风险的写入动作不在车友端开放。当前只有已确认动作做成按钮（车控/SDK/方控/1004/1005）。");
         page.addView(top);
 
+        // [A16 2027-01-02] ADAS UDP 直订：解析/数据/使用全部在 Cart，底座不新增专用接口。
+        LinearLayout udp = card("ADAS UDP 直订（只读）", "Cart 内置 UDP socket 订阅 CAN 36931/36932/事件组 17424；只列白名单状态，不发车控报文", UiKit.BLUE);
+        adasUdpStatus = UiKit.tv(this, "ADAS UDP：未启动", 11, UiKit.FG, false, true);
+        adasUdpStatus.setPadding(dp(4), dp(4), dp(4), dp(4));
+        udp.addView(adasUdpStatus);
+        addFlow(udp,
+                UiKit.ghostBtn(this, "开始 ADAS UDP 订阅", UiKit.GREEN, new View.OnClickListener() {
+                    @Override public void onClick(View v) { startAdasUdp(); }
+                }),
+                UiKit.ghostBtn(this, "停止", UiKit.RED, new View.OnClickListener() {
+                    @Override public void onClick(View v) { stopAdasUdp(); }
+                }));
+        adasUdpBox = UiKit.tv(this, "等待开始…", 10, UiKit.FG, false, true);
+        adasUdpBox.setPadding(dp(6), dp(5), dp(6), dp(5));
+        adasUdpBox.setBackground(UiKit.rounded(0xFF0D1526, dp(6), UiKit.BORDER, 1));
+        adasUdpBox.setTextIsSelectable(true);
+        udp.addView(adasUdpBox);
+        note(udp, "只读订阅：发出的唯一报文是 SOME/IP-SD FindService/SubscribeEventgroup；白名单仅 ACC/LKA/ALC/AEB/LCC/360 标定等状态事件，不含控制请求。车友实测普通 App 的 SD 订阅可能无应答；无数据时显示 —，不代表车辆故障。");
+        page.addView(udp);
+
         LinearLayout sem = card("语义信号（ActiveLink event，非 raw）", "turn/hazard/gear/locked/fault.*/wheel.key/media.key 等；随事件更新", UiKit.BLUE);
         semBox = valueBox("暂无（等待 ActiveLink 事件；点上方开始监视或读取 live 快照）");
         sem.addView(semBox); page.addView(sem);
@@ -1307,6 +1334,48 @@ public final class MainActivity extends Activity {
         rawBox.setTextIsSelectable(true);
         raw.addView(rawBox); page.addView(raw);
         return page;
+    }
+
+    // [A16 2027-01-02] ADAS UDP 直订：开始/停止与只读快照刷新（全部在 Cart 内）。
+    private void startAdasUdp() {
+        if (adasUdp == null) adasUdp = new AdasUdpClient();
+        try { adasUdp.start(); } catch (Throwable ignored) { }
+        updateAdasCard();
+    }
+
+    private void stopAdasUdp() {
+        try { if (adasUdp != null) adasUdp.stop(); } catch (Throwable ignored) { }
+        updateAdasCard();
+    }
+
+    private void updateAdasCard() {
+        if (adasUdpStatus == null && adasUdpBox == null) return;
+        AdasUdpClient c = adasUdp;
+        if (c == null) {
+            if (adasUdpStatus != null) adasUdpStatus.setText("ADAS UDP：未初始化");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        String last = c.lastEventAtMs() > 0 ? clock.format(new Date(c.lastEventAtMs())) : "—";
+        if (adasUdpStatus != null) {
+            adasUdpStatus.setText("ADAS UDP：" + (c.isRunning() ? "运行中" : "未运行")
+                    + " · " + c.lastStatus()
+                    + "\n事件累计 " + c.eventCount() + " · 最近事件 " + last
+                    + " · 组播 " + AdasUdpClient.SD_MCAST + ":" + AdasUdpClient.SD_PORT
+                    + " · 订阅 36931/36932/17424 · 本地 " + c.localIp() + ":" + AdasUdpClient.LISTEN_PORT);
+        }
+        if (adasUdpBox == null) return;
+        StringBuilder sb = new StringBuilder();
+        for (AdasSignalPolicy.Signal s : AdasSignalPolicy.signals()) {
+            AdasUdpClient.Entry e = c.entry(s.eventId);
+            sb.append(String.format(Locale.US, "%-5d %-24s = %s", s.eventId, s.name,
+                    e == null ? "—" : e.value));
+            if (e != null) {
+                sb.append("   ×").append(e.count).append(" · ").append(clock.format(new Date(e.tsMs)));
+            }
+            sb.append('\n');
+        }
+        adasUdpBox.setText(sb.toString());
     }
 
     private void renderSignals(boolean force) {
