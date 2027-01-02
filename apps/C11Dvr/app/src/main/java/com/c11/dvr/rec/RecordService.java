@@ -173,13 +173,14 @@ public final class RecordService extends Service {
     /** [0.1.0-rc.6 M2] 运行中错误/无帧收尾后的有界自动重启（用户 STOP/ACC 停止不重启；启动失败不循环） */
     private static final int MAX_AUTO_RESTARTS = 3;
     private static final long AUTO_RESTART_DELAY_MS = 2000L;
-    private volatile boolean restartPending = false;
-    private int autoRestartCount = 0;
+    /** [0.1.0-rc.17 M2-fix] 自动重启预算状态机（纯 Java）。修复原 doStopWork 先清 pending
+     *  再投递 runnable 导致 runnable 永远早退的缺陷；同时让 ACC OFF 可取消待执行重启。 */
+    private final RecordingRestartPolicy restartPolicy = new RecordingRestartPolicy(MAX_AUTO_RESTARTS);
     private final Runnable autoRestartRunnable = new Runnable() {
         @Override public void run() {
-            if (destroyed || running || stopping || !restartPending) return;
-            restartPending = false;
-            Log.i(TAG, "M2 自动重启录制 attempt " + autoRestartCount + "/" + MAX_AUTO_RESTARTS);
+            if (destroyed || running || stopping) return;
+            if (!restartPolicy.takeScheduled()) return;
+            Log.i(TAG, "M2 自动重启录制 attempt " + restartPolicy.count() + "/" + MAX_AUTO_RESTARTS);
             startRecording();
         }
     };
@@ -190,7 +191,7 @@ public final class RecordService extends Service {
             long now = SystemClock.elapsedRealtime();
             if (last > 0 && now - last > WATCHDOG_STALL_MS) {
                 Log.e(TAG, "M2 看门狗: 超过 " + (now - last) + "ms 无新帧，停止收尾");
-                restartPending = true;
+                restartPolicy.requestRestart();
                 stopRecording(false);
                 return;
             }
@@ -270,7 +271,7 @@ public final class RecordService extends Service {
         }
         if (ACTION_STOP.equals(action)) {
             pendingAutoBoot = false;
-            restartPending = false; autoRestartCount = 0;
+            restartPolicy.reset();
             mainHandler.removeCallbacks(autoRestartRunnable);
             mainHandler.removeCallbacks(autoBootRetry);
             stopRecording(false);
@@ -302,7 +303,7 @@ public final class RecordService extends Service {
             pendingAutoBoot = autoBoot;
             autoBootRetryCount = 0;
             // 新的显式启动/开机启动：重置自动重启计数与待重启标志
-            restartPending = false; autoRestartCount = 0;
+            restartPolicy.reset();
             mainHandler.removeCallbacks(autoRestartRunnable);
             mainHandler.removeCallbacks(autoBootRetry);
         }
@@ -341,7 +342,7 @@ public final class RecordService extends Service {
                         public void run() {
                             if (running && !stopping) {
                                 Log.w(TAG, "录制中收到底层错误，停止并收尾: " + msg);
-                                restartPending = true;
+                                restartPolicy.requestRestart();
                                 stopRecording(false);
                             }
                         }
@@ -352,7 +353,10 @@ public final class RecordService extends Service {
 
         powerWatcher = new PowerStateWatcher(new PowerStateWatcher.Listener() {
             @Override public void onAccOff() {
-                Log.w(TAG, "ACC OFF → 立即收尾录制");
+                // [0.1.0-rc.17 M2-fix] ACC OFF 属用户/车辆停止：取消待执行/待收尾自动重启并清预算。
+                Log.w(TAG, "ACC OFF → 立即收尾录制（取消自动重启）");
+                restartPolicy.reset();
+                mainHandler.removeCallbacks(autoRestartRunnable);
                 stopRecording(false);
             }
             @Override public void onAccOn() {
@@ -580,7 +584,7 @@ public final class RecordService extends Service {
     /** [0.1.0-rc.3 P0] 启动失败统一收尾：释放 controller/取流线程，撤前台通知并 stopSelf，避免服务残留/状态卡死。 */
     private void failStartAndStop(String reason) {
         Log.e(TAG, "录制启动失败，执行收尾: " + reason);
-        running = false; sRunning = false; pendingAutoBoot = false; restartPending = false;
+        running = false; sRunning = false; pendingAutoBoot = false; restartPolicy.reset();
         if (sentryDriven) sentryDriven = false;
         mainHandler.removeCallbacks(autoRestartRunnable);
         mainHandler.removeCallbacks(watchdogTick);
@@ -755,14 +759,10 @@ public final class RecordService extends Service {
         synchronized (stopLock) {
             stopping = false;
             stopThread = null;
-            if (restartPending) {
-                restartPending = false;
-                if (!destroyed && autoRestartCount < MAX_AUTO_RESTARTS) {
-                    autoRestartCount++;
-                    restart = true;
-                } else {
-                    Log.w(TAG, "M2 自动重启已达上限(" + MAX_AUTO_RESTARTS + ")或已销毁，停止服务");
-                }
+            boolean hadPending = restartPolicy.hasPending();
+            restart = restartPolicy.completeStop(destroyed);
+            if (hadPending && !restart) {
+                Log.w(TAG, "M2 自动重启已达上限(" + MAX_AUTO_RESTARTS + ")或已销毁，停止服务");
             }
         }
         if (restart) {
@@ -811,7 +811,7 @@ public final class RecordService extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
-        pendingAutoBoot = false; restartPending = false;
+        pendingAutoBoot = false; restartPolicy.reset();
         mainHandler.removeCallbacks(autoRestartRunnable);
         mainHandler.removeCallbacks(watchdogTick);
         mainHandler.removeCallbacks(autoBootRetry);
