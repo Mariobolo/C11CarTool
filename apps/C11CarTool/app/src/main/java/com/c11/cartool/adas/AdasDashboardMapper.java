@@ -14,6 +14,32 @@ public final class AdasDashboardMapper {
     private AdasDashboardMapper() { }
 
     /**
+     * 合并 ADAS 有效值：先解码 raw.someip.&lt;evt&gt;（底座 native 透传），若 UDP 运行且有非空值则覆盖。
+     * 返回仅包含有值事件的 map（事件号→显示文本）；供仪表字段与信号中心卡片共用。
+     */
+    public static Map<Integer, String> collectValues(boolean running, Map<Integer, String> values,
+                                                      Map<String, ?> rawSomeIp) {
+        Map<Integer, String> merged = new java.util.LinkedHashMap<Integer, String>();
+        if (rawSomeIp != null) {
+            for (AdasSignalPolicy.Signal s : AdasSignalPolicy.signals()) {
+                Object v = rawSomeIp.get("raw.someip." + s.eventId);
+                if (v != null) {
+                    String d = AdasSignalPolicy.decodeRawHex(String.valueOf(v));
+                    if (!d.isEmpty()) merged.put(s.eventId, d);
+                }
+            }
+        }
+        if (running && values != null) {
+            for (Map.Entry<Integer, String> en : values.entrySet()) {
+                if (en.getValue() != null && !en.getValue().isEmpty()) {
+                    merged.put(en.getKey(), en.getValue());
+                }
+            }
+        }
+        return merged;
+    }
+
+    /**
      * @param m         DashboardData 输出字典
      * @param running   UDP 订阅客户端是否在运行
      * @param values    事件号 → 已解码文本；可为 null/空
@@ -30,24 +56,10 @@ public final class AdasDashboardMapper {
     public static void apply(Map<String, Object> m, boolean running, Map<Integer, String> values,
                              Map<String, ?> rawSomeIp) {
         if (m == null) return;
-        Map<Integer, String> merged = new java.util.LinkedHashMap<Integer, String>();
-        if (rawSomeIp != null) {
-            for (AdasSignalPolicy.Signal s : AdasSignalPolicy.signals()) {
-                Object v = rawSomeIp.get("raw.someip." + s.eventId);
-                if (v != null) {
-                    String d = AdasSignalPolicy.decodeRawHex(String.valueOf(v));
-                    if (!d.isEmpty()) merged.put(s.eventId, d);
-                }
-            }
-        }
+        Map<Integer, String> merged = collectValues(running, values, rawSomeIp);
         int udpNonEmpty = 0;
         if (running && values != null) {
-            for (Map.Entry<Integer, String> en : values.entrySet()) {
-                if (en.getValue() != null && !en.getValue().isEmpty()) {
-                    merged.put(en.getKey(), en.getValue());
-                    udpNonEmpty++;
-                }
-            }
+            for (String v : values.values()) if (v != null && !v.isEmpty()) udpNonEmpty++;
         }
         boolean udpActive = running && udpNonEmpty > 0;
         boolean any = !merged.isEmpty();

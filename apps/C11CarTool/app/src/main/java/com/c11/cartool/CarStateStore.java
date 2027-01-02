@@ -145,7 +145,11 @@ public final class CarStateStore {
     public Map<String, Object> snapshotTelemetry() { synchronized (telemetry) { return new LinkedHashMap<>(telemetry); } }
     public Map<String, Object> snapshotRawValues() {
         Map<String, Object> m = new LinkedHashMap<>();
-        for (RawItem r : rawList) if (r.count > 0) m.put("raw.someip." + r.id, r.hex);
+        // [B3 实车后] 包含 applyRawSnapshot() 回填的 hex（count=0 但快照有值），
+        // 否则静止时只有极少数实时 raw 事件，底座快照里的 ADAS 值无法被 Cart 消费。
+        for (RawItem r : rawList) {
+            if (r.count > 0 || (r.hex != null && !r.hex.isEmpty())) m.put("raw.someip." + r.id, r.hex);
+        }
         return m;
     }
     public int rawReceivedCount() { int c = 0; for (RawItem r : rawList) if (r.count > 0) c++; return c; }

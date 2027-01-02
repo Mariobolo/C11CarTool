@@ -26,6 +26,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.c11.base.BaseClient;
+import com.c11.cartool.adas.AdasDashboardMapper;
 import com.c11.cartool.adas.AdasSignalPolicy;
 import com.c11.cartool.adas.AdasUdpClient;
 import com.c11.cartool.api.AcPowerPolicy;
@@ -1357,12 +1358,26 @@ public final class MainActivity extends Activity {
         }
         long now = System.currentTimeMillis();
         String last = c.lastEventAtMs() > 0 ? clock.format(new Date(c.lastEventAtMs())) : "—";
+        // [B3 实车后] 卡片显示有效 ADAS 值：UDP（运行且有值）优先，否则底座 native raw.someip 回退。
+        Map<String, Object> rawMap = store != null ? store.snapshotRawValues() : Collections.emptyMap();
+        Map<Integer, String> udpVals = new LinkedHashMap<>();
+        if (c.isRunning()) {
+            for (Map.Entry<Integer, AdasUdpClient.Entry> en : c.snapshot().entrySet()) {
+                if (en.getValue() != null && en.getValue().value != null && !en.getValue().value.isEmpty()) {
+                    udpVals.put(en.getKey(), en.getValue().value);
+                }
+            }
+        }
+        Map<Integer, String> rawVals = AdasDashboardMapper.collectValues(false, null, rawMap);
+        Map<Integer, String> effective = AdasDashboardMapper.collectValues(c.isRunning(), udpVals, rawMap);
         if (adasUdpStatus != null) {
             adasUdpStatus.setText("ADAS UDP：" + (c.isRunning() ? "运行中" : "未运行")
                     + " · " + c.lastStatus()
                     + "\n事件累计 " + c.eventCount()
                     + " · 收包 " + c.packetCount() + "（SD " + c.sdCount()
                     + " / 通知 " + c.notificationCount() + " / 其他 " + c.otherPacketCount() + "）"
+                    + " · 有效 ADAS " + effective.size() + " 项（raw " + rawVals.size()
+                    + (c.isRunning() ? " / UDP " + udpVals.size() : "") + "）"
                     + " · 最近事件 " + last
                     + " · 组播 " + AdasUdpClient.SD_MCAST + ":" + AdasUdpClient.SD_PORT
                     + " · 订阅 36931/36932/17424 · 本地 " + c.localIp() + ":" + AdasUdpClient.LISTEN_PORT);
@@ -1371,8 +1386,12 @@ public final class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         for (AdasSignalPolicy.Signal s : AdasSignalPolicy.signals()) {
             AdasUdpClient.Entry e = c.entry(s.eventId);
+            String v = effective.get(s.eventId);
+            String src = "";
+            if (c.isRunning() && udpVals.containsKey(s.eventId)) src = "  [UDP]";
+            else if (rawVals.containsKey(s.eventId)) src = "  [raw]";
             sb.append(String.format(Locale.US, "%-5d %-24s = %s", s.eventId, s.name,
-                    e == null ? "—" : e.value));
+                    v == null ? "—" : v)).append(src);
             if (e != null) {
                 sb.append("   ×").append(e.count).append(" · ").append(clock.format(new Date(e.tsMs)));
             }

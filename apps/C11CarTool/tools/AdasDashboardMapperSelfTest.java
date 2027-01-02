@@ -135,6 +135,15 @@ public final class AdasDashboardMapperSelfTest {
                         && "".equals(AdasSignalPolicy.decodeRawHex("123"))
                         && "".equals(AdasSignalPolicy.decodeRawHex("ZZZZ"))
                         && "5".equals(AdasSignalPolicy.decodeRawHex("05000000")));
+        ok("collectValues raw-only returns decoded entries", AdasDashboardMapper.collectValues(
+                false, null, raw).size() == 7 && "5".equals(AdasDashboardMapper.collectValues(false, null, raw).get(14128)));
+        Map<Integer, String> cv = AdasDashboardMapper.collectValues(true, udp1, raw);
+        ok("collectValues UDP overrides same event, raw fills rest",
+                "6".equals(cv.get(14128)) && "0".equals(cv.get(14102)) && cv.size() == 7);
+        ok("collectValues ignores udp values when not running",
+                "5".equals(AdasDashboardMapper.collectValues(false, udp1, raw).get(14128)));
+        ok("collectValues empty udp + empty raw -> empty", AdasDashboardMapper.collectValues(
+                true, new LinkedHashMap<Integer, String>(), new LinkedHashMap<String, Object>()).isEmpty());
 
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail != 0) System.exit(1);
