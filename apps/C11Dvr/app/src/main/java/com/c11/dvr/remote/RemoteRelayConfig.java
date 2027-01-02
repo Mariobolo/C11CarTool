@@ -28,19 +28,29 @@ public final class RemoteRelayConfig {
     private final String host;
     private final String path;
     private final String token;
+    private final String userAgent;
 
-    private RemoteRelayConfig(boolean enabled, String relayUrl, String host, String path, String token) {
+    private RemoteRelayConfig(boolean enabled, String relayUrl, String host, String path, String token, String userAgent) {
         this.enabled = enabled;
         this.relayUrl = relayUrl;
         this.host = host;
         this.path = path;
         this.token = token;
+        this.userAgent = userAgent;
     }
 
     /**
      * 校验并创建配置；任何非法输入抛 {@link IllegalArgumentException}（不吞错、不静默补全）。
      */
     public static RemoteRelayConfig create(boolean enabled, String relayUrl, String deviceToken) {
+        return create(enabled, relayUrl, deviceToken, null);
+    }
+
+    /**
+     * 校验并创建配置，可指定 WebSocket Upgrade 的 User-Agent（null/空使用默认值）。
+     * 魔搭网关可能拒绝默认客户端 UA 的 WebSocket 请求（403），实际部署时可在运行时按实测结果配置兼容 UA。
+     */
+    public static RemoteRelayConfig create(boolean enabled, String relayUrl, String deviceToken, String userAgent) {
         if (relayUrl == null) throw new IllegalArgumentException("relayUrl required");
         if (deviceToken == null) throw new IllegalArgumentException("deviceToken required");
         for (int i = 0; i < relayUrl.length(); i++) {
@@ -81,7 +91,9 @@ public final class RemoteRelayConfig {
             char c = deviceToken.charAt(i);
             if (c <= 0x20 || c >= 0x7F) throw new IllegalArgumentException("deviceToken has invalid char");
         }
-        return new RemoteRelayConfig(enabled, relayUrl, host.toLowerCase(Locale.US), p, deviceToken);
+        String ua = (userAgent == null || userAgent.isEmpty()) ? RemoteWebSocketHandshake.DEFAULT_USER_AGENT : userAgent;
+        if (!RemoteWebSocketHandshake.validUserAgent(ua)) throw new IllegalArgumentException("userAgent invalid");
+        return new RemoteRelayConfig(enabled, relayUrl, host.toLowerCase(Locale.US), p, deviceToken, ua);
     }
 
     public boolean enabled() { return enabled; }
@@ -90,6 +102,8 @@ public final class RemoteRelayConfig {
     public String relayUrl() { return relayUrl; }
     public String relayHost() { return host; }
     public String relayPath() { return path; }
+    /** Upgrade 请求使用的 User-Agent（非凭据）。 */
+    public String userAgent() { return userAgent; }
 
     /** 仅供未来 TLS/WS 连接代码取用；不得写入日志/异常文本/UI。 */
     public String deviceTokenForConnect() { return token; }

@@ -124,7 +124,7 @@ public final class RemoteWebSocketClient implements Closeable {
             String hostHeader = port == 443 ? host : host + ":" + port;
             String key = RemoteWebSocketHandshake.newKey();
             String request = RemoteWebSocketHandshake.buildRequest(hostHeader, path, key,
-                    config.deviceTokenForConnect());
+                    config.deviceTokenForConnect(), config.userAgent());
             OutputStream out = conn.getOutputStream();
             out.write(request.getBytes(StandardCharsets.US_ASCII));
             out.flush();

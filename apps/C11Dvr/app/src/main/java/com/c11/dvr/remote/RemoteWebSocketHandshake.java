@@ -15,6 +15,8 @@ import java.util.Locale;
  */
 public final class RemoteWebSocketHandshake {
     public static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    public static final String DEFAULT_USER_AGENT = "C11Dvr-Remote/0.1";
+    public static final int MAX_USER_AGENT_LENGTH = 200;
 
     private RemoteWebSocketHandshake() { }
 
@@ -27,6 +29,16 @@ public final class RemoteWebSocketHandshake {
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             if (c <= 0x20 || c >= 0x7F) return false;
+        }
+        return true;
+    }
+
+    /** User-Agent 可含空格/斜杠/点号等可见 ASCII，但不得含 CR/LF/NUL/其他控制或非 ASCII 字符。 */
+    static boolean validUserAgent(String s) {
+        if (s == null || s.isEmpty() || s.length() > MAX_USER_AGENT_LENGTH) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 0x20 || c > 0x7E) return false;
         }
         return true;
     }
@@ -58,6 +70,14 @@ public final class RemoteWebSocketHandshake {
      * 构造客户端 Upgrade 请求。host/path/key/deviceToken 均拒绝 CR/LF/NUL；deviceToken 为空时不加头。
      */
     public static String buildRequest(String host, String path, String key, String deviceToken) {
+        return buildRequest(host, path, key, deviceToken, DEFAULT_USER_AGENT);
+    }
+
+    /**
+     * 构造带可配置 User-Agent 的客户端 Upgrade 请求。userAgent 为空时使用 DEFAULT_USER_AGENT；
+     * 非法字符（CR/LF/NUL、控制字符、非 ASCII、超长）抛 IllegalArgumentException。
+     */
+    public static String buildRequest(String host, String path, String key, String deviceToken, String userAgent) {
         if (host == null || host.isEmpty() || hasCrlf(host) || host.indexOf(' ') >= 0) {
             throw new IllegalArgumentException("invalid host");
         }
@@ -70,6 +90,8 @@ public final class RemoteWebSocketHandshake {
         if (deviceToken != null && !deviceToken.isEmpty() && !validTokenHeaderValue(deviceToken)) {
             throw new IllegalArgumentException("invalid device token header value");
         }
+        String ua = (userAgent == null || userAgent.isEmpty()) ? DEFAULT_USER_AGENT : userAgent;
+        if (!validUserAgent(ua)) throw new IllegalArgumentException("invalid user agent header value");
         StringBuilder sb = new StringBuilder();
         sb.append("GET ").append(path).append(" HTTP/1.1\r\n");
         sb.append("Host: ").append(host).append("\r\n");
@@ -80,6 +102,7 @@ public final class RemoteWebSocketHandshake {
         if (deviceToken != null && !deviceToken.isEmpty()) {
             sb.append("X-Device-Token: ").append(deviceToken).append("\r\n");
         }
+        sb.append("User-Agent: ").append(ua).append("\r\n");
         sb.append("\r\n");
         return sb.toString();
     }
