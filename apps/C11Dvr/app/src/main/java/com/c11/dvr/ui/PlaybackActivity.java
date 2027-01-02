@@ -1,6 +1,7 @@
 package com.c11.dvr.ui;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -12,9 +13,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.MediaController;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.VideoView;
 
 import com.c11.dvr.base.DvrBase;
 import com.c11.dvr.rec.RecordingSettings;
@@ -300,12 +303,7 @@ public class PlaybackActivity extends Activity {
                 SafTarget.Item it = SafTarget.findByName(this, safTree, name);
                 main.post(() -> {
                     if (it == null) { usageText.setText("SAF 片段不存在: " + name); return; }
-                    try {
-                        Intent intent = new Intent(Intent.ACTION_VIEW);
-                        intent.setDataAndType(it.uri, "video/mp4");
-                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        startActivity(intent);
-                    } catch (Throwable t) { usageText.setText("无法播放: " + t); }
+                    playInApp(it.uri, name);
                 });
             }, "playback-play-saf").start();
             return;
@@ -316,18 +314,44 @@ public class PlaybackActivity extends Activity {
             String dir = DvrBase.jsonStr(json, "dir");
             if (dir == null) dir = storeLike.dir;
             final String path = dir + "/" + name;
-            main.post(() -> {
-                try {
-                    Intent it = new Intent(Intent.ACTION_VIEW);
-                    it.setDataAndType(Uri.parse("file://" + path), "video/mp4");
-                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                              | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    startActivity(it);
-                } catch (Throwable t) {
-                    Toast.makeText(this, "无法播放: " + t, Toast.LENGTH_SHORT).show();
-                }
-            });
+            main.post(() -> playInApp(Uri.fromFile(new java.io.File(path)), name));
         }, "play").start();
+    }
+
+    /**
+     * [0.1.0-rc.23 Playback-fix] 应用内播放（VideoView + MediaController）：
+     * 车机没有注册外部 video/mp4 VIEW 播放器，原 ACTION_VIEW 会 ActivityNotFoundException；
+     * 直接在同一应用内用 VideoView 打开 SAF content URI（已有持久权限）或文件 URI。
+     */
+    private void playInApp(Uri uri, String name) {
+        try {
+            final VideoView vv = new VideoView(this);
+            MediaController mc = new MediaController(this);
+            vv.setMediaController(mc);
+            mc.setAnchorView(vv);
+            vv.setVideoURI(uri);
+            final AlertDialog dlg = new AlertDialog.Builder(this)
+                    .setTitle("播放 " + name)
+                    .setView(vv)
+                    .setNegativeButton("关闭", null)
+                    .setOnDismissListener(d -> {
+                        try { vv.stopPlayback(); } catch (Throwable ignored) { }
+                    })
+                    .create();
+            vv.setOnPreparedListener(mp -> {
+                usageText.setText("播放中: " + name);
+                try { vv.start(); } catch (Throwable ignored) { }
+            });
+            vv.setOnErrorListener((mp, what, extra) -> {
+                usageText.setText("无法播放: " + what + "/" + extra);
+                return true;
+            });
+            vv.setOnCompletionListener(mp -> usageText.setText("播放完成: " + name));
+            dlg.show();
+        } catch (Throwable t) {
+            usageText.setText("无法播放: " + t);
+            Toast.makeText(this, "无法播放: " + t, Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void toggleMark(String name, boolean mark) {

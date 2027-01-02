@@ -3,6 +3,7 @@ package com.c11.dvr.rec;
 import android.content.Context;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.util.Log;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -36,6 +37,7 @@ import java.util.List;
  * 断电保护语义（tmp/rename/broken）可在桌面 JVM 上完整验证。
  */
 public final class SafeMp4Writer {
+    private static final String TAG = "SafeMp4Writer";
 
     /** 临时文件后缀 */
     public static final String SUFFIX_TMP = ".mp4.tmp";
@@ -103,7 +105,10 @@ public final class SafeMp4Writer {
     public boolean open() {
         if (treeUri != null) {
             if (ctx == null) return false;
-            tmpDoc = SafTarget.createDocument(ctx, treeUri, "video/mp4", baseName + SUFFIX_TMP);
+            // [0.1.0-rc.22 SAF-fix] 临时文档用 octet-stream：若用 video/mp4，部分 provider 会给
+            // ".mp4.tmp" 再自动追加 ".mp4" 变成 ".mp4.tmp.mp4"，随后 rename/delete 的 docId 与实际文件不一致。
+            // 成品仍是 .mp4；临时文件不应伪装成可播放视频 MIME。
+            tmpDoc = SafTarget.createDocument(ctx, treeUri, "application/octet-stream", baseName + SUFFIX_TMP);
             if (tmpDoc == null) return false;
             pfd = SafTarget.openRw(ctx, tmpDoc);
             if (pfd == null) { SafTarget.delete(ctx, tmpDoc); tmpDoc = null; return false; }
@@ -225,13 +230,23 @@ public final class SafeMp4Writer {
             isolateSafBroken();
             return false;
         }
-        Uri renamed = SafTarget.rename(ctx, tmpDoc, baseName + SUFFIX_MP4);
+        String targetName = baseName + SUFFIX_MP4;
+        Uri renamed = SafTarget.rename(ctx, tmpDoc, targetName);
+        if (renamed == null) {
+            // [0.1.0-rc.22 SAF-fix] 部分 ROM 的 renameDocument 实际成功但返回 null；
+            // 以子目录实际文件名确认，避免把已落盘的成品误当失败再隔离（进而对失效 tmp URI 报 missing file）。
+            SafTarget.Item found = SafTarget.findByName(ctx, treeUri, targetName);
+            if (found != null && found.uri != null) renamed = found.uri;
+        }
         if (renamed != null) {
             finalDoc = renamed; tmpDoc = null; lastFinalFile = null;
             lastFinalSize = SafTarget.size(ctx, finalDoc);
+            Log.i(TAG, "finalizeSaf ok base=" + baseName + " size=" + lastFinalSize);
             return true;
         }
         // rename 失败 → 隔离 broken，绝不冒充 mp4
+        Log.w(TAG, "finalizeSaf rename failed base=" + baseName + " valid=" + contentValid + " size=" + size
+                + " children=[" + SafTarget.names(ctx, treeUri) + "]");
         isolateSafBroken();
         return false;
     }
@@ -248,9 +263,12 @@ public final class SafeMp4Writer {
             }
             if (clash) continue;
             Uri r = SafTarget.rename(ctx, tmpDoc, name);
-            if (r != null) { ok = true; break; }
+            if (r != null || SafTarget.findByName(ctx, treeUri, name) != null) { ok = true; break; }
         }
-        if (!ok) SafTarget.delete(ctx, tmpDoc);
+        if (!ok) {
+            Log.w(TAG, "isolateSafBroken failed base=" + baseName + " children=[" + SafTarget.names(ctx, treeUri) + "]");
+            SafTarget.delete(ctx, tmpDoc);
+        }
         tmpDoc = null; lastFinalFile = null; lastFinalSize = 0;
     }
 

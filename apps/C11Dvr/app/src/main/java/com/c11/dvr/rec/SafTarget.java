@@ -119,6 +119,16 @@ public final class SafTarget {
         return null;
     }
 
+    /** 诊断用：返回 SAF 目录直接子项名称+大小列表，便于定位 rename/delete 后实际文件名。 */
+    public static String names(Context ctx, Uri treeUri) {
+        StringBuilder sb = new StringBuilder();
+        for (Item it : listChildren(ctx, treeUri)) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(it.name).append("(").append(it.size).append(")");
+        }
+        return sb.length() == 0 ? "<empty>" : sb.toString();
+    }
+
     /** 清理超过 grace 的 .tmp/.broken 孤儿；不碰正在写的临时文件与成品 .mp4。 */
     public static int deleteOrphans(Context ctx, Uri treeUri, long graceMs) {
         int n = 0; long now = System.currentTimeMillis();

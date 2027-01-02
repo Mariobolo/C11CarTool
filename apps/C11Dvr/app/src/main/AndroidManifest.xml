@@ -52,6 +52,12 @@
             android:exported="false"
             android:label="BEV 环视" />
 
+        <!-- [0.1.0-rc.22] 录像回放与片段管理（RecordingActivity“录像回放与片段管理”按钮启动） -->
+        <activity
+            android:name=".ui.PlaybackActivity"
+            android:exported="false"
+            android:label="录像回放" />
+
         <!-- ★ 录像/哨兵服务；[2026-12-16] exported=true：支持 adb am 带 camera/multiCam extras 启动 -->
         <service
             android:name=".rec.RecordService"

@@ -41,6 +41,14 @@ public class RecordingActivity extends Activity {
     private static final int REQ_TREE = 1001;
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    /** [0.1.0-rc.23 UI-fix] 周期刷新服务状态，Start 后停止按钮自动可用、停止后状态自动更新。 */
+    private final Runnable uiTick = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            refreshAll();
+            main.postDelayed(this, 500L);
+        }
+    };
 
     private RecordingStore store;
     private RecordingSettings settings;
@@ -121,6 +129,14 @@ public class RecordingActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshAll();
+        main.removeCallbacks(uiTick);
+        main.postDelayed(uiTick, 300L);
+    }
+
+    @Override
+    protected void onPause() {
+        main.removeCallbacks(uiTick);
+        super.onPause();
     }
 
     // ══════════════════════════════════════════════════════════
@@ -377,10 +393,21 @@ public class RecordingActivity extends Activity {
     // ══════════════════════════════════════════════════════════
 
     private void doStart() {
-        StorageLocator.Report st = StorageLocator.probe(this);
-        if (!st.usable) {
-            updateStatus("无法开始", st.reason);
-            return;
+        // [0.1.0-rc.21 SAF-fix] 与 refreshAll() 的 canRecord 判定保持一致：
+        // 用户已显式选择 SAF 目录时只校验该目录可写，不再被仅 File 外置卷的 StorageLocator.probe 拦截。
+        // 未选择 SAF 时才走外置卷 File 自动探测（仍禁止内部共享存储）。
+        boolean safMode = settings != null && settings.hasDir();
+        if (safMode) {
+            if (!SafTarget.canWrite(this, Uri.parse(settings.dirUri()))) {
+                updateStatus("无法开始", "SAF 目录不可写/权限失效，请重新选择外置目录");
+                return;
+            }
+        } else {
+            StorageLocator.Report st = StorageLocator.probe(this);
+            if (!st.usable) {
+                updateStatus("无法开始", st.reason);
+                return;
+            }
         }
         // [2026-12-16 A] 统一入口：Activity 只发 Intent，录制由前台服务 RecordService 负责
         // （旧实现 Activity 自己 new RecordingController 录制，不走前台服务、退后台易被杀）。
@@ -505,6 +532,13 @@ public class RecordingActivity extends Activity {
         if (active) {
             statusText.setText("录制中  —  前台服务运行中");
             statusText.setTextColor(GREEN);
+        } else {
+            CharSequence cur = statusText.getText();
+            String s0 = cur == null ? "" : cur.toString();
+            if (s0.startsWith("录制中") || s0.startsWith("停止中")) {
+                statusText.setText("已停止  —  空闲");
+                statusText.setTextColor(TEXT);
+            }
         }
     }
 
@@ -559,7 +593,8 @@ public class RecordingActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-                if (turnPopup != null) { turnPopup.stop(); turnPopup = null; }
+        main.removeCallbacks(uiTick);
+        if (turnPopup != null) { turnPopup.stop(); turnPopup = null; }
         super.onDestroy();
         // 注意：不再随 Activity 销毁而停录——录制归前台服务管理
     }
