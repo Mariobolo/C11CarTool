@@ -3,8 +3,10 @@ package com.c11.cartool.dashboard;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Typeface;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
@@ -44,6 +46,8 @@ public final class DashboardOverlay {
     private ThemeRenderer renderer;
     private View view;
     private View testBgView;
+    private int[] mapCutout;
+    private Paint cutoutPaint;
     private volatile boolean shown = true;
     private Runnable tick;
 
@@ -78,6 +82,27 @@ public final class DashboardOverlay {
         if (o.model != null) return o.model.name;
         for (ThemeStore.ThemeInfo ti : ThemeStore.list(ctx)) if (o.themeId.equals(ti.id)) return ti.displayName();
         return o.themeId;
+    }
+
+    /**
+     * A15 双屏地图协作：设置/清除 overlay 的挖洞矩形（物理像素 1920×720 坐标，[l,t,r,b]）。
+     * 仅应由上层状态机在“1004/1005 让位确认 && 原厂高德双屏 dumpsys 验证”同时成立时传入；
+     * 传 null 或非法矩形立即恢复不透明全屏绘制。本方法不做任何发送/启动。
+     */
+    public static void setMapCutout(final int[] rect) {
+        final DashboardOverlay o = INST;
+        if (o == null) return;
+        final int[] safe = (rect != null && rect.length == 4 && MapCutoutPolicy.isValidRect(rect, 1920, 720))
+                ? rect.clone() : null;
+        o.ui.post(new Runnable() {
+            @Override public void run() {
+                o.mapCutout = safe;
+                if (o.view != null) {
+                    o.view.setBackgroundColor((o.clearBg || safe != null) ? Color.TRANSPARENT : Color.BLACK);
+                    o.view.invalidate();
+                }
+            }
+        });
     }
 
     /** 在 display 2 增加全屏 overlay；必须在主线程调用。 */
@@ -214,12 +239,30 @@ public final class DashboardOverlay {
                 }
             } catch (Throwable ignored) { }
             // [0.8.0-rc.12] 留空主题：显式把整张硬件 Canvas 清为透明，否则默认清屏色为不透明黑，透明像素永远透不出来
-            if (o.clearBg) {
+            final int[] cut = o.mapCutout;
+            final boolean punch = cut != null && cut.length == 4
+                    && MapCutoutPolicy.isValidRect(cut, canvas.getWidth(), canvas.getHeight());
+            if (o.clearBg || punch) {
                 try { canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR); } catch (Throwable ignored) { }
             }
             long now = SystemClock.uptimeMillis();
             if (o.shown) o.tickFlicker();
+            int layer = -1;
+            if (punch) {
+                try { layer = canvas.saveLayer(null, null); } catch (Throwable ignored) { layer = -1; }
+            }
             try { o.renderer.draw(canvas, now); } catch (Throwable ignored) { }
+            if (punch && layer >= 0) {
+                try {
+                    if (o.cutoutPaint == null) {
+                        o.cutoutPaint = new Paint();
+                        o.cutoutPaint.setAntiAlias(false);
+                        o.cutoutPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+                    }
+                    canvas.drawRect(cut[0], cut[1], cut[2], cut[3], o.cutoutPaint);
+                } catch (Throwable ignored) { }
+                try { canvas.restoreToCount(layer); } catch (Throwable ignored) { }
+            }
             // [0.8.0-rc.19] 有 FX 时自调度下一帧（VSync），空闲不额外绘制
             if ((o.fx != null && o.fx.isActive()) || o.renderer.needsAnimation(now)) postInvalidateOnAnimation();
         }
