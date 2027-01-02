@@ -34,10 +34,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 订阅每 2 秒保活。</p>
  */
 public final class AdasUdpClient {
-    /** 进程内共享实例：Signal Center 启动的订阅可被 DashboardData 直接消费（均在 Cart 内）。 */
-    private static final AdasUdpClient SHARED = new AdasUdpClient();
-    public static AdasUdpClient shared() { return SHARED; }
-
     public static final String SD_MCAST = "224.224.244.245";
     public static final int SD_PORT = 30490;
     public static final int SERVICE_CAN = 36931;
@@ -45,6 +41,9 @@ public final class AdasUdpClient {
     public static final int GROUP_CAN = 17424;
     /** 避开底座 30555 与车友 App 30655。 */
     public static final int LISTEN_PORT = 30656;
+    /** 进程内共享实例：Signal Center 启动的订阅可被 DashboardData 直接消费（均在 Cart 内）。 */
+    private static final AdasUdpClient SHARED = new AdasUdpClient();
+    public static AdasUdpClient shared() { return SHARED; }
 
     /** 事件回调（可选）；文本/时间戳用于 UI 或日志。 */
     public interface Listener {
@@ -85,6 +84,11 @@ public final class AdasUdpClient {
     }
 
     private final Listener listener;
+    private final String sdHost;
+    private final int sdPort;
+    private final int listenPort;
+    /** null/空 = 自动选 eth1 / 192.168.1.x；非空 = 测试用显式绑定地址（回环自测）。 */
+    private final String bindIp;
     private final Map<Integer, Entry> latest = new ConcurrentHashMap<Integer, Entry>();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile Thread worker;
@@ -95,10 +99,20 @@ public final class AdasUdpClient {
     private volatile long lastEventAtMs = 0L;
     private volatile long eventCount = 0L;
 
-    public AdasUdpClient() { this(null); }
+    public AdasUdpClient() { this(null, null, 0, 0, null); }
 
-    public AdasUdpClient(Listener listener) {
+    public AdasUdpClient(Listener listener) { this(listener, null, 0, 0, null); }
+
+    /**
+     * 默认端点（供内部/测试覆写本机回环端点）：sdHost 为空用组播默认值，端口/本地端口 <=0 用默认值。
+     * 生产默认始终使用 SD_MCAST:SD_PORT / LISTEN_PORT；回环配置仅用于本机自测。
+     */
+    public AdasUdpClient(Listener listener, String sdHost, int sdPort, int listenPort, String bindIp) {
         this.listener = listener;
+        this.sdHost = (sdHost == null || sdHost.isEmpty()) ? SD_MCAST : sdHost;
+        this.sdPort = sdPort > 0 ? sdPort : SD_PORT;
+        this.listenPort = listenPort > 0 ? listenPort : LISTEN_PORT;
+        this.bindIp = bindIp;
     }
 
     public boolean isRunning() { return running.get(); }
@@ -106,6 +120,7 @@ public final class AdasUdpClient {
     public String localIp() { return localIp; }
     public long eventCount() { return eventCount; }
     public long lastEventAtMs() { return lastEventAtMs; }
+    public int localPort() { return listenPort; }
 
     public Entry entry(int eventId) { return latest.get(eventId); }
 
@@ -169,18 +184,27 @@ public final class AdasUdpClient {
     }
 
     private void session() throws Exception {
-        NetworkInterface nif = pickInterface();
-        String ip = pickLocalIp(nif);
+        NetworkInterface nif = null;
+        String ip;
+        boolean explicitBind = bindIp != null && !bindIp.isEmpty();
+        if (explicitBind) {
+            ip = bindIp;
+        } else {
+            nif = pickInterface();
+            ip = pickLocalIp(nif);
+        }
         localIp = ip;
         MulticastSocket rs = new MulticastSocket(null);
         rs.setReuseAddress(true);
-        rs.bind(new InetSocketAddress(InetAddress.getByName(ip), LISTEN_PORT));
+        rs.bind(new InetSocketAddress(InetAddress.getByName(ip), listenPort));
         rs.setSoTimeout(1000);
-        InetAddress group = InetAddress.getByName(SD_MCAST);
-        try {
-            if (nif != null) rs.joinGroup(new InetSocketAddress(group, SD_PORT), nif);
-            else rs.joinGroup(group);
-        } catch (Throwable ignored) { /* 加入组播失败仍可收单播事件 */ }
+        InetAddress group = InetAddress.getByName(sdHost);
+        if (!explicitBind) {
+            try {
+                if (nif != null) rs.joinGroup(new InetSocketAddress(group, sdPort), nif);
+                else rs.joinGroup(group);
+            } catch (Throwable ignored) { /* 加入组播失败仍可收单播事件 */ }
+        }
         recvSock = rs;
 
         final DatagramSocket ss = new DatagramSocket();
@@ -192,7 +216,7 @@ public final class AdasUdpClient {
         tx.setDaemon(true);
         tx.start();
 
-        setStatus("监听 " + ip + ":" + LISTEN_PORT + " · 订阅 36931/36932/17424");
+        setStatus("监听 " + ip + ":" + listenPort + " · 订阅 36931/36932/17424");
         byte[] buf = new byte[2048];
         while (running.get()) {
             DatagramPacket p = new DatagramPacket(buf, buf.length);
@@ -224,22 +248,22 @@ public final class AdasUdpClient {
     private void txLoop(DatagramSocket ss, String ip) {
         try {
             byte[] find = buildFindService();
-            byte[] sub = buildSubscribe(ip, LISTEN_PORT);
-            InetAddress group = InetAddress.getByName(SD_MCAST);
+            byte[] sub = buildSubscribe(ip, listenPort);
+            InetAddress group = InetAddress.getByName(sdHost);
             for (int i = 0; i < 3 && running.get(); i++) {
-                ss.send(new DatagramPacket(find, find.length, group, SD_PORT));
+                ss.send(new DatagramPacket(find, find.length, group, sdPort));
                 Thread.sleep(300L);
             }
             if (!running.get()) return;
             Thread.sleep(500L);
             for (int n = 0; n < 2 && running.get(); n++) {
-                ss.send(new DatagramPacket(sub, sub.length, group, SD_PORT));
+                ss.send(new DatagramPacket(sub, sub.length, group, sdPort));
                 Thread.sleep(400L);
             }
             while (running.get()) {
                 Thread.sleep(2000L);
                 if (!running.get()) break;
-                ss.send(new DatagramPacket(sub, sub.length, group, SD_PORT));
+                ss.send(new DatagramPacket(sub, sub.length, group, sdPort));
             }
         } catch (Throwable t) {
             if (running.get()) setStatus("订阅发送异常: " + t.getClass().getSimpleName());
