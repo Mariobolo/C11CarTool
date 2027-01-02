@@ -69,19 +69,38 @@ function Log([string]$msg) {
 }
 
 function Invoke-Adb([string[]]$AdbArgs, [int]$TimeoutMs = 10000) {
-    $script:callId++
-    $outFile = Join-Path $runDir ("adb_{0}.out" -f $script:callId)
-    $errFile = Join-Path $runDir ("adb_{0}.err" -f $script:callId)
-    $p = Start-Process -FilePath $Adb -ArgumentList $AdbArgs -NoNewWindow -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
-    if (-not $p.WaitForExit($TimeoutMs)) {
-        try { $p.Kill() } catch { }
+    # Use System.Diagnostics.Process directly: Windows PowerShell 5.1 Start-Process -PassThru
+    # can leave .ExitCode $null even after exit, which made the first version reject success taps.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Adb
+    $quoted = @()
+    foreach ($a in $AdbArgs) {
+        $t = [string]$a
+        if ($t -match '[\s"]') { $quoted += ('"' + ($t -replace '"', '\"') + '"') } else { $quoted += $t }
+    }
+    $psi.Arguments = ($quoted -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $psi
+    try { [void]$proc.Start() } catch {
+        return [pscustomobject]@{ ExitCode = -2; StdOut = ''; StdErr = [string]$_.Exception.Message; TimedOut = $false }
+    }
+    $outTask = $proc.StandardOutput.ReadToEndAsync()
+    $errTask = $proc.StandardError.ReadToEndAsync()
+    if (-not $proc.WaitForExit($TimeoutMs)) {
+        try { $proc.Kill() } catch { }
         return [pscustomobject]@{ ExitCode = -1; StdOut = ''; StdErr = 'timeout'; TimedOut = $true }
     }
-    $p.WaitForExit()
+    $proc.WaitForExit()
     $o = ''; $e = ''
-    if (Test-Path -LiteralPath $outFile) { $o = Get-Content -LiteralPath $outFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath $errFile) { $e = Get-Content -LiteralPath $errFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue }
-    return [pscustomobject]@{ ExitCode = $p.ExitCode; StdOut = [string]$o; StdErr = [string]$e; TimedOut = $false }
+    try { $o = $outTask.Result } catch { }
+    try { $e = $errTask.Result } catch { }
+    return [pscustomobject]@{ ExitCode = [int]$proc.ExitCode; StdOut = [string]$o; StdErr = [string]$e; TimedOut = $false }
 }
 
 function Test-DeviceOnline {
