@@ -26,9 +26,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.c11.base.BaseClient;
+import com.c11.cartool.adas.AdsVisionClient;
 import com.c11.cartool.adas.AdasDashboardMapper;
 import com.c11.cartool.adas.AdasSignalPolicy;
 import com.c11.cartool.adas.AdasUdpClient;
+import com.c11.cartool.adas.AndroidAdsVisionClient;
 import com.c11.cartool.api.AcPowerPolicy;
 import com.c11.cartool.api.ApiWritePolicy;
 import com.c11.cartool.dashboard.DashboardController;
@@ -165,6 +167,8 @@ public final class MainActivity extends Activity {
     private TextView semBox, telBox, rawBox, rawCountView;
     private AdasUdpClient adasUdp;
     private TextView adasUdpStatus, adasUdpBox;
+    private AdsVisionClient adsVision;
+    private TextView adsVisionStatus, adsVisionBox;
     private String rawFilter = "全部";
     private long lastSignalRender = 0;
     // 实时事件页
@@ -186,6 +190,7 @@ public final class MainActivity extends Activity {
         store = CarStateStore.get(this);
         monitor = ActiveLinkMonitor.get();
         adasUdp = AdasUdpClient.shared();
+        adsVision = new AndroidAdsVisionClient();
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         panelExpanded = prefs.getBoolean("panel_expanded", true);
         selectedThemeId = ThemeStore.lastSelected(this);
@@ -231,6 +236,7 @@ public final class MainActivity extends Activity {
         ui.removeCallbacks(tick);
         try { if (monitor != null) monitor.stop(); } catch (Throwable ignored) { }
         try { if (adasUdp != null) adasUdp.stop(); } catch (Throwable ignored) { }
+        try { if (adsVision != null) adsVision.stop(); } catch (Throwable ignored) { }
         // 正常返回/结束时若仍有未确认恢复的仪表让位，主动停 overlay 并请求归零；异常强杀则由下次启动对账。
         if (isFinishing() && handoffWasApplied()) {
             try {
@@ -478,6 +484,7 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < vehicleVals.length; i++) vehicleVals[i] = null;
         energyViews.clear(); semBox = null; telBox = null; rawBox = null; rawCountView = null;
         adasUdpStatus = null; adasUdpBox = null;
+        adsVisionStatus = null; adsVisionBox = null;
         liveStatus = null; liveEventText = null; themeBox = null; handoffStatus = null; dashStatus = null; themeSelectedInfo = null;
         pageBox.removeAllViews();
         pageBox.addView(UiKit.tv(this, PAGE_TITLES[idx], 22, UiKit.FG, true, false));
@@ -495,7 +502,7 @@ public final class MainActivity extends Activity {
         pageScroll.scrollTo(0, 0);
         lastDataVersion = -1; lastRawVersion = -1; lastEventVersion = -1;
         if (idx == 0) refreshOverviewFromStore();
-        if (idx == 4) { renderSignals(true); updateAdasCard(); }
+        if (idx == 4) { renderSignals(true); updateAdasCard(); updateAdsVisionCard(); }
         if (idx == 5) refreshLivePage();
         if (idx == 6) { refreshThemeList(); refreshDashboardStatus(); }
     }
@@ -817,7 +824,7 @@ public final class MainActivity extends Activity {
                 updateEventViews();
                 if (currentPage == 0) updateDrive();
                 if (currentPage == 2) updateEnergy();
-                if (currentPage == 4) { renderSignals(false); updateAdasCard(); }
+                if (currentPage == 4) { renderSignals(false); updateAdasCard(); updateAdsVisionCard(); }
                 if (currentPage == 5) refreshLivePage();
                 if (currentPage == 6) { updateHandoffAndDashStatus(); }
                 if ("failed".equals(startPhase)) refreshAutoStatus();
@@ -1311,6 +1318,26 @@ public final class MainActivity extends Activity {
         note(udp, "只读订阅：发出的唯一报文是 SOME/IP-SD FindService/SubscribeEventgroup；白名单仅 ACC/LKA/ALC/AEB/LCC/360 标定等状态事件，不含控制请求。车友实测普通 App 的 SD 订阅可能无应答；无数据时显示 —，不代表车辆故障。");
         page.addView(udp);
 
+        // [P0 AdsVision 2027-01-02] ADS621 A200 只读视觉订阅：源端口 30490/A200/数据 31000，目标/车道 JSON；默认关闭。
+        LinearLayout vision = card("ADS 视觉只读（目标/车道）", "ADS621 A200 只读订阅：SD 源端口 30490 → 192.168.1.25:30490；数据 192.168.1.25:30509 → 本机 31000；只读 JSON，不发车控/控制请求", UiKit.GREEN);
+        adsVisionStatus = UiKit.tv(this, "ADS 视觉：未启动", 11, UiKit.FG, false, true);
+        adsVisionStatus.setPadding(dp(4), dp(4), dp(4), dp(4));
+        vision.addView(adsVisionStatus);
+        addFlow(vision,
+                UiKit.ghostBtn(this, "开始 ADS 视觉订阅", UiKit.GREEN, new View.OnClickListener() {
+                    @Override public void onClick(View v) { startAdsVision(); }
+                }),
+                UiKit.ghostBtn(this, "停止", UiKit.RED, new View.OnClickListener() {
+                    @Override public void onClick(View v) { stopAdsVision(); }
+                }));
+        adsVisionBox = UiKit.tv(this, "等待开始（默认关闭，不主动联网）…", 10, UiKit.FG, false, true);
+        adsVisionBox.setPadding(dp(6), dp(5), dp(6), dp(5));
+        adsVisionBox.setBackground(UiKit.rounded(0xFF0D1526, dp(6), UiKit.BORDER, 1));
+        adsVisionBox.setTextIsSelectable(true);
+        vision.addView(adsVisionBox);
+        note(vision, "只读：唯一出站为 SOME/IP-SD SubscribeEventgroup(TTL3s/1.5s续订)/退订 TTL0，service A000/instance A100/eventgroup A200；只收 192.168.1.25:30509 的 NOTIFICATION 并重组 SOME/IP-TP。仅目标/车道可视化数据，不替代现有 ADAS 状态值，不触碰车控/控制请求；默认不启动。若车机或车友 Demo 占用 31000 端口可能启动失败，须先确认；本版未实车验证。");
+        page.addView(vision);
+
         LinearLayout sem = card("语义信号（ActiveLink event，非 raw）", "turn/hazard/gear/locked/fault.*/wheel.key/media.key 等；随事件更新", UiKit.BLUE);
         semBox = valueBox("暂无（等待 ActiveLink 事件；点上方开始监视或读取 live 快照）");
         sem.addView(semBox); page.addView(sem);
@@ -1398,6 +1425,78 @@ public final class MainActivity extends Activity {
             sb.append('\n');
         }
         adasUdpBox.setText(sb.toString());
+    }
+
+    // [P0 AdsVision 2027-01-02] ADS621 A200 只读视觉订阅：默认关闭，由用户显式开始；只显示诊断与目标/车道摘要。
+    private void startAdsVision() {
+        if (adsVision == null) adsVision = new AndroidAdsVisionClient();
+        try { adsVision.start(); } catch (Throwable ignored) { }
+        updateAdsVisionCard();
+    }
+
+    private void stopAdsVision() {
+        try { if (adsVision != null) adsVision.stop(); } catch (Throwable ignored) { }
+        updateAdsVisionCard();
+    }
+
+    private void updateAdsVisionCard() {
+        if (adsVisionStatus == null && adsVisionBox == null) return;
+        AdsVisionClient c = adsVision;
+        if (c == null) {
+            if (adsVisionStatus != null) adsVisionStatus.setText("ADS 视觉：未初始化");
+            return;
+        }
+        AdsVisionClient.Snapshot s = c.snapshot();
+        boolean running = c.isRunning();
+        String last = s.lastRxAtMs > 0 ? clock.format(new Date(s.lastRxAtMs)) : "—";
+        if (adsVisionStatus != null) {
+            StringBuilder st = new StringBuilder();
+            st.append("ADS 视觉：").append(running ? "运行中" : "未运行");
+            String err = c.lastError();
+            if (err != null && !err.isEmpty()) st.append(" · ").append(err);
+            st.append("\nSD 订阅 ").append(s.txSubscriptions)
+                    .append(" · 收包 ").append(s.datagrams).append("（外来 ").append(s.foreignDatagrams).append("）")
+                    .append(" · SOME/IP 帧 ").append(s.someIpFrames)
+                    .append(" · 通知 ").append(s.notifications)
+                    .append("\nTP 完成 ").append(s.tpCompleted).append(" / 丢弃 ").append(s.tpDropped)
+                    .append(" · 解析错误 ").append(s.parseErrors)
+                    .append(" · 目标 ").append(s.obstacleCount()).append(" · 车道 ").append(s.laneCount())
+                    .append("（基础 ").append(s.basicLanes.size()).append(" / 扩展 ").append(s.extLanes.size()).append("）")
+                    .append(" · 最近数据 ").append(last)
+                    .append("\n本地 ").append(c.localIp()).append(":").append(c.localSdPort()).append("/").append(c.localDataPort())
+                    .append(" → ADS ").append(AdsVisionClient.DEFAULT_ADS_IP).append(":").append(c.adsSdPort())
+                    .append(" · service A000 / instance A100 / eventgroup A200 · 源端口 30490");
+            adsVisionStatus.setText(st.toString());
+        }
+        if (adsVisionBox == null) return;
+        StringBuilder sb = new StringBuilder();
+        if (!running && s.txSubscriptions == 0) {
+            sb.append("等待开始（默认关闭，不主动联网）…\n");
+        } else if (s.datagrams == 0) {
+            sb.append("已发送订阅，等待 ADS 192.168.1.25:30509 的通知…\n");
+        }
+        if (s.obstacles.isEmpty()) {
+            sb.append("目标：暂无\n");
+        } else {
+            sb.append("融合目标 ").append(s.obstacles.size()).append(" 个（最多显示前 10）：\n");
+            for (AdsVisionClient.Obstacle o : s.obstacles) {
+                sb.append(String.format(Locale.US, "  #%d x=%.2f z=%.2f type=%d→%d 着色=%d 方向=%d°\n",
+                        o.id, o.x, o.z, o.sourceType, o.carType, o.color, o.direction));
+            }
+        }
+        List<AdsVisionClient.Lane> lanes = !s.extLanes.isEmpty() ? s.extLanes : s.basicLanes;
+        if (lanes.isEmpty()) {
+            sb.append("车道：暂无");
+        } else {
+            sb.append("车道 ").append(lanes.size()).append(" 条（").append(!s.extLanes.isEmpty() ? "扩展" : "基础").append("）：\n");
+            int shown = 0;
+            for (AdsVisionClient.Lane l : lanes) {
+                if (shown++ >= 6) { sb.append("  …\n"); break; }
+                sb.append(String.format(Locale.US, "  id=%d type=%d line=%d near=%.1f far=%.1f c0=%.4f c1=%.5f c2=%.6f\n",
+                        l.laneId, l.laneType, l.lineType, l.nearZ, l.farZ, l.c0, l.c1, l.c2));
+            }
+        }
+        adsVisionBox.setText(sb.toString());
     }
 
     private void renderSignals(boolean force) {
