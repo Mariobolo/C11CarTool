@@ -3,6 +3,8 @@ package com.c11.cartool.dashboard;
 import android.os.SystemClock;
 
 import com.c11.cartool.CarStateStore;
+import com.c11.cartool.adas.AdasDashboardMapper;
+import com.c11.cartool.adas.AdasUdpClient;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -234,6 +236,15 @@ public final class DashboardData {
         m.put("vehicle.adasAebModeText", isNum(aeb) ? i0(num(aeb, 0)) : "--");
         Object lka = tel.get("adasLkaModeRaw");
         m.put("vehicle.adasLkaModeText", isNum(lka) ? i0(num(lka, 0)) : "--");
+        // [A16 2027-01-02] Cart 内 UDP 直订的 ADAS 快照：运行中且有值时覆盖/补充上述字段（纯 Cart 数据流）。
+        AdasUdpClient adasUdp = AdasUdpClient.shared();
+        Map<Integer, String> adasValues = new LinkedHashMap<>();
+        if (adasUdp.isRunning()) {
+            for (Map.Entry<Integer, AdasUdpClient.Entry> en : adasUdp.snapshot().entrySet()) {
+                if (en.getValue() != null) adasValues.put(en.getKey(), en.getValue().value);
+            }
+        }
+        AdasDashboardMapper.apply(m, adasUdp.isRunning(), adasValues);
         Object lk = tel.get("locked");
         boolean lockKnown = (lk instanceof Boolean) || "true".equalsIgnoreCase(String.valueOf(lk)) || "false".equalsIgnoreCase(String.valueOf(lk));
         boolean locked = lockKnown && (Boolean.TRUE.equals(lk) || "true".equalsIgnoreCase(String.valueOf(lk)));

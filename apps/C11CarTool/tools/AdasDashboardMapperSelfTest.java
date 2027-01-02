@@ -1,0 +1,83 @@
+package com.c11.cartool.adas;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** A16 后续纯 JVM 自测：ADAS UDP 快照 → DashboardData 字段映射（不依赖 Android/网络）。 */
+public final class AdasDashboardMapperSelfTest {
+    private static int pass, fail;
+
+    private static void ok(String name, boolean cond) {
+        if (cond) pass++; else fail++;
+        System.out.println((cond ? "PASS " : "FAIL ") + name);
+    }
+
+    private static Map<String, Object> base() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("vehicle.adasAebModeText", "5");
+        m.put("vehicle.adasLkaModeText", "0");
+        return m;
+    }
+
+    public static void main(String[] args) {
+        AdasDashboardMapper.apply(null, true, null); // must not throw
+
+        Map<String, Object> m = base();
+        Map<Integer, String> vals = new LinkedHashMap<>();
+        vals.put(14102, "3");
+        vals.put(14128, "6");
+        vals.put(14130, "2");
+        vals.put(14113, "1");
+        AdasDashboardMapper.apply(m, false, vals);
+        ok("not running: adasUdpActive false", Boolean.FALSE.equals(m.get("vehicle.adasUdpActive")));
+        ok("not running: new fields show --", "--".equals(m.get("vehicle.adasAccModeText"))
+                && "--".equals(m.get("vehicle.adasAccWorkingText")));
+        ok("not running: existing raw AEB/LKA kept", "5".equals(m.get("vehicle.adasAebModeText"))
+                && "0".equals(m.get("vehicle.adasLkaModeText")));
+
+        Map<String, Object> m2 = base();
+        AdasDashboardMapper.apply(m2, true, new LinkedHashMap<Integer, String>());
+        ok("running but no values: active false", Boolean.FALSE.equals(m2.get("vehicle.adasUdpActive")));
+        ok("running but no values: existing kept, new --", "5".equals(m2.get("vehicle.adasAebModeText"))
+                && "0".equals(m2.get("vehicle.adasLkaModeText"))
+                && "--".equals(m2.get("vehicle.adasLccStatusText")));
+
+        Map<String, Object> m3 = base();
+        vals.put(14105, "1");
+        vals.put(14180, "4");
+        vals.put(14321, "1");
+        vals.put(14302, "1");
+        vals.put(14300, "0");
+        vals.put(10114, "2");
+        vals.put(14141, "1");
+        vals.put(14144, "0");
+        AdasDashboardMapper.apply(m3, true, vals);
+        ok("running+values: active true", Boolean.TRUE.equals(m3.get("vehicle.adasUdpActive")));
+        ok("running+values: ACC fields mapped", "3".equals(m3.get("vehicle.adasAccModeText"))
+                && "1".equals(m3.get("vehicle.adasAccAvailableText"))
+                && "1".equals(m3.get("vehicle.adasAccWorkingText")));
+        ok("running+values: ALC/AEB fields mapped", "4".equals(m3.get("vehicle.adasAlcModeText"))
+                && "1".equals(m3.get("vehicle.adasAlcAvailableText"))
+                && "1".equals(m3.get("vehicle.adasAebAvailableText"))
+                && "0".equals(m3.get("vehicle.adasAebWorkingText")));
+        ok("running+values: LCC/360/ACC calib mapped", "2".equals(m3.get("vehicle.adasLccStatusText"))
+                && "1".equals(m3.get("vehicle.adas360CalibText"))
+                && "0".equals(m3.get("vehicle.adasAccCalibText")));
+        ok("running+values: existing AEB/LKA overridden only when present",
+                "6".equals(m3.get("vehicle.adasAebModeText")) && "2".equals(m3.get("vehicle.adasLkaModeText")));
+
+        Map<String, Object> m4 = base();
+        Map<Integer, String> partial = new LinkedHashMap<>();
+        partial.put(14102, "1");
+        partial.put(14113, "");
+        AdasDashboardMapper.apply(m4, true, partial);
+        ok("partial map: present mapped, empty shows --", "1".equals(m4.get("vehicle.adasAccModeText"))
+                && "--".equals(m4.get("vehicle.adasAccWorkingText")));
+        ok("partial map: absent does not override existing raw", "5".equals(m4.get("vehicle.adasAebModeText"))
+                && "0".equals(m4.get("vehicle.adasLkaModeText")));
+        ok("input values map not mutated", vals.size() == 12 && partial.size() == 2);
+
+        System.out.println("RESULT pass=" + pass + " fail=" + fail);
+        if (fail != 0) System.exit(1);
+    }
+}

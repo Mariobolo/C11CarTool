@@ -184,7 +184,7 @@ public final class MainActivity extends Activity {
         BaseClient.setClientId("com.c11.cartool");
         store = CarStateStore.get(this);
         monitor = ActiveLinkMonitor.get();
-        adasUdp = new AdasUdpClient();
+        adasUdp = AdasUdpClient.shared();
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         panelExpanded = prefs.getBoolean("panel_expanded", true);
         selectedThemeId = ThemeStore.lastSelected(this);

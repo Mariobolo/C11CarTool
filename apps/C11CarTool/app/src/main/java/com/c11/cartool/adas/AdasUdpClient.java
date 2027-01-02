@@ -34,6 +34,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 订阅每 2 秒保活。</p>
  */
 public final class AdasUdpClient {
+    /** 进程内共享实例：Signal Center 启动的订阅可被 DashboardData 直接消费（均在 Cart 内）。 */
+    private static final AdasUdpClient SHARED = new AdasUdpClient();
+    public static AdasUdpClient shared() { return SHARED; }
+
     public static final String SD_MCAST = "224.224.244.245";
     public static final int SD_PORT = 30490;
     public static final int SERVICE_CAN = 36931;
