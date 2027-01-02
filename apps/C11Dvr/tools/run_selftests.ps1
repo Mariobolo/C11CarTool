@@ -34,6 +34,7 @@ $sources = @(
     (Join-Path $RemoteDir 'RemoteStreamPacket.java'),
     (Join-Path $RemoteDir 'RemoteStreamQueue.java'),
     (Join-Path $RemoteDir 'RemoteViewSession.java'),
+    (Join-Path $RemoteDir 'RemoteViewControlCodec.java'),
     (Join-Path $RemoteDir 'RemoteRelayConfig.java'),
     (Join-Path $RemoteDir 'RemoteWebSocketHandshake.java'),
     (Join-Path $RemoteDir 'RemoteWebSocketFrame.java'),
@@ -54,6 +55,7 @@ $tests = @(
     'AvccFramingSelfTest',
     'RemoteStreamQueueSelfTest',
     'RemoteViewSessionSelfTest',
+    'RemoteViewControlCodecSelfTest',
     'RemoteRelaySecuritySelfTest',
     'RemoteWebSocketFrameSelfTest',
     'com.c11.dvr.remote.RemoteWebSocketClientSelfTest'
