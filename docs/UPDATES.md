@@ -62,11 +62,11 @@
 
 ## C11Dvr
 
-**当前离线候选：`0.1.0-rc.34 / versionCode 35`**（未发布、未装车；按负责人决定已恢复 DVR 录像主线推进，Media 仍暂停）
+**当前离线候选：`0.1.0-rc.35 / versionCode 36`**（未发布、未装车；按负责人决定已恢复 DVR 录像主线推进，Media 仍暂停）
 
 - **车机当前实装基线：`0.1.0-rc.23 / versionCode 24`**。实车已验证四路 HEVC 1280×960@25 录制/回放、1/3 分钟自动切段、外置 SAF 盘落盘与收尾；60 分钟行驶烤机仅确认到连续约 48 分 21 秒、12 轮 48 文件 `finalizeSaf ok` 零错误，随后车机离线，**最终停止与 60 分钟完整验收尚未完成**。
-- **rc.24–rc.34 为离线候选，均未安装**：远程查看协议准备；rc.30 哨兵运动检测器（17/17）；rc.31 帧直通 `FrameFeedHub`（17/17）；rc.32 设备端发布控制器初版；rc.33 按真实 LpCam 控制面修正（字符串通道 `front/around/inside`→2/1/0、无 seq watch/stop、忽略 `ping`、持续观看不被本地 4s 误停、可配 `User-Agent`）；**rc.34 补全 device state 文本上报**（`capturing`+channel / `stopped` / `error`，10s 心跳，经真实 WebSocket TEXT 帧串行发送；`ModelScopeDeviceBridgeSelfTest` **58/58**）。
-- **统一离线回归**：14 类 **399 项全过** + 真实自签 TLS 回环 3/3。私有回环协议仿真联调 **10/10**（真实 TCP WebSocket、假凭据；校验 0x01/0x02 字节与 `capturing front→around→inside→stopped` 状态序列）。另在临时环境（依赖仅装临时目录）跑通真实 LpCam 0.2.0 `app.py`：自带 smoke/files_smoke/relay_state 测试全过；真实 uvicorn + HTTP 登录/会话 Cookie/一次性票据 + `/ws/view` + `/ws/device` 与 rc.34 桥本机回环联调 **10/10**（三路字节校验通过、真实状态广播 `capturing front/around/inside`、观看者断开后真实服务端 idle stop 停源，`REAL_SERVER_INTEROP PASS version=0.2.0`）。仅纯 JVM/本机回环与临时依赖验证，**不包含真实相机/编码器接线、魔搭公网网关/TLS 实测、设置 UI、上车验收或车机端文件/回放通道验证**；未上报 fps/码率等未测指标。
+- **rc.24–rc.35 为离线候选，均未安装**：远程查看协议准备；rc.30 哨兵运动检测器（17/17）；rc.31 帧直通 `FrameFeedHub`（17/17）；rc.32 设备端发布控制器初版；rc.33 按真实 LpCam 控制面修正（字符串通道 `front/around/inside`→2/1/0、无 seq watch/stop、忽略 `ping`、持续观看不被本地 4s 误停、可配 `User-Agent`）；**rc.34 补全 device state 文本上报**（`capturing`+channel / `stopped` / `error`，10s 心跳，经真实 WebSocket TEXT 帧串行发送；`ModelScopeDeviceBridgeSelfTest` **58/58**）；rc.35 新增连接监督器 `ModelScopeDeviceSupervisor`（生产工厂校验已启用且 `/ws/device`，默认不启动/不启用；断线或连接异常自动重连，退避 1s→2s→…→30s，稳定存活 ≥10s 重置；记住用户开关并应用到新连接；`stop()` 可重启、`close()` 永久幂等；自测 **20/20**）。
+- **统一离线回归**：15 类 **419 项全过** + 真实自签 TLS 回环 3/3。私有回环协议仿真联调 **10/10**（真实 TCP WebSocket、假凭据；校验 0x01/0x02 字节与 `capturing front→around→inside→stopped` 状态序列）。另在临时环境（依赖仅装临时目录）跑通真实 LpCam 0.2.0 `app.py`：自带 smoke/files_smoke/relay_state 测试全过；真实 uvicorn + HTTP 登录/会话 Cookie/一次性票据 + `/ws/view` + `/ws/device` 与 rc.34 桥本机回环联调 **10/10**（三路字节校验通过、真实状态广播 `capturing front/around/inside`、观看者断开后真实服务端 idle stop 停源，`REAL_SERVER_INTEROP PASS version=0.2.0`）。仅纯 JVM/本机回环与临时依赖验证，**不包含真实相机/编码器接线、监督器接入生产服务/真实魔搭公网网关/TLS 实测、设置 UI、上车验收或车机端文件/回放通道验证**；未上报 fps/码率等未测指标。
 - **待办**：车机上线后执行 ADS 只读实车收包与 DVR 行驶录像/60 分钟收尾；远程真实推流仍需真实 AIS→H.264 取流编码 Source、魔搭空间部署/授权与实车在线验证。Media 仍暂停。
 
 ## C11Media

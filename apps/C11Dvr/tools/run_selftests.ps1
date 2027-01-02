@@ -42,7 +42,8 @@ $sources = @(
     (Join-Path $RemoteDir 'RemoteWebSocketHandshake.java'),
     (Join-Path $RemoteDir 'RemoteWebSocketFrame.java'),
     (Join-Path $RemoteDir 'RemoteWebSocketClient.java'),
-    (Join-Path $RemoteDir 'ModelScopeDeviceBridge.java')
+    (Join-Path $RemoteDir 'ModelScopeDeviceBridge.java'),
+    (Join-Path $RemoteDir 'ModelScopeDeviceSupervisor.java')
 )
 $testFiles = @(Get-ChildItem -LiteralPath $ToolsDir -Filter '*SelfTest.java' | Sort-Object Name | Select-Object -ExpandProperty FullName)
 if ($testFiles.Count -eq 0) { throw 'No *SelfTest.java found.' }
@@ -65,7 +66,8 @@ $tests = @(
     'RemoteRelaySecuritySelfTest',
     'RemoteWebSocketFrameSelfTest',
     'com.c11.dvr.remote.RemoteWebSocketClientSelfTest',
-    'com.c11.dvr.remote.ModelScopeDeviceBridgeSelfTest'
+    'com.c11.dvr.remote.ModelScopeDeviceBridgeSelfTest',
+    'com.c11.dvr.remote.ModelScopeDeviceSupervisorSelfTest'
 )
 $totalPass = 0
 $failedClasses = 0
