@@ -67,6 +67,8 @@ public final class RecordService extends Service {
     private SentrySession sentry;
     private StandbyDetector standbyDetector;
     private SentryStandbyGate standbyGate;
+    private volatile long sentryStorageCheckAt = 0L;
+    private volatile boolean sentryStorageOk = false;
     private HandlerThread sentryThread;
     private Handler sentryHandler;
     private volatile boolean sentryDriven = false;
@@ -80,6 +82,13 @@ public final class RecordService extends Service {
                 if (!enabled) { sentry.setUserEnabled(false); return; }
                 long now = SystemClock.elapsedRealtime();
                 sentry.setUserEnabled(true);
+                // [0.1.0-rc.20 S1-fix] 接入 SentrySession.onStorage：此前从未调用，存储不可用不会进 FAULT。
+                // 每 5s 按 startRecording 相同口径探测（SAF canWrite 或外置卷 usable+余量）；异常 fail-closed。
+                if (now - sentryStorageCheckAt >= 5000L) {
+                    sentryStorageCheckAt = now;
+                    sentryStorageOk = sentryStorageHealthy();
+                    sentry.onStorage(sentryStorageOk, sentryStorageOk ? "ok" : "外置存储不可用或余量告急");
+                }
                 boolean lockedKnown = false, locked = false, gearKnown = false, parkedGear = false;
                 boolean accKnown = false, accOn = false;
                 try {
@@ -112,6 +121,27 @@ public final class RecordService extends Service {
         sentryThread.start();
         sentryHandler = new Handler(sentryThread.getLooper());
         sentryHandler.postDelayed(sentryPoll, 1500L);
+    }
+
+    /**
+     * [0.1.0-rc.20 S1-fix] 哨兵存储健康检查（与 startRecording 的存储选择一致）：
+     * 用户配置了 SAF 目录 -> 只认 SafTarget.canWrite（不回退其它卷）；
+     * 否则外置卷 StorageLocator.probe 必须 usable 且未达到 StoragePolicy 停录底线。
+     * 任何异常返回 false（fail-closed）。
+     */
+    private boolean sentryStorageHealthy() {
+        try {
+            RecordingSettings rs = new RecordingStore(this).load();
+            if (rs != null && rs.hasDir()) {
+                Uri u = Uri.parse(rs.dirUri());
+                return SafTarget.canWrite(this, u);
+            }
+            StorageLocator.Report st = StorageLocator.probe(this);
+            if (!st.usable) return false;
+            return !StoragePolicy.mustStop(st.totalBytes, st.availBytes);
+        } catch (Throwable t) {
+            return false;
+        }
     }
     /** 停止收尾有界等待预算（毫秒）：与 OverDrive shutdown hook 的 8s 一致 */
     public static final long SHUTDOWN_BUDGET_MS = 8000L;
