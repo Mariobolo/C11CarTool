@@ -178,6 +178,13 @@ public final class RemoteWebSocketClientSelfTest {
                 expect(IllegalArgumentException.class, () -> RemoteWebSocketClient.connect(null)));
         runCase("non-positive timeout rejected before network", () ->
                 expect(IllegalArgumentException.class, () -> RemoteWebSocketClient.connectPlainForTest(configFor(1, true), 0, 500, 1024, 1024)));
+        runCase("connection refused surfaces as IOException", () -> {
+            int deadPort;
+            try (ServerSocket tmp = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+                deadPort = tmp.getLocalPort();
+            }
+            expect(IOException.class, () -> RemoteWebSocketClient.connectPlainForTest(configFor(deadPort, true), 1000, 1000, 1024, 1024));
+        });
 
         runCase("handshake, binary send/recv, ping->pong, close echo, post-close send fails", () -> {
             try (TestServer srv = new TestServer((s, req, server) -> {

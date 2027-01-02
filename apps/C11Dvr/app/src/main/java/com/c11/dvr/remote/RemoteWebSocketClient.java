@@ -14,8 +14,6 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
-
 import javax.net.SocketFactory;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
@@ -108,10 +106,11 @@ public final class RemoteWebSocketClient implements Closeable {
         Socket conn = null;
         try {
             Socket raw = SocketFactory.getDefault().createSocket();
+            // [rc.28] 创建后立即纳入统一关闭路径：connect/handshake 任一步失败都关闭底层 socket，避免 fd 泄漏。
+            conn = raw;
             raw.connect(new InetSocketAddress(host, port), connectTimeoutMs);
             raw.setSoTimeout(readTimeoutMs);
             raw.setTcpNoDelay(true);
-            conn = raw;
             if (tls) {
                 SSLSocketFactory sf = (SSLSocketFactory) SSLSocketFactory.getDefault();
                 SSLSocket ssl = (SSLSocket) sf.createSocket(raw, host, port, true);
