@@ -244,7 +244,7 @@ public final class DashboardData {
                 if (en.getValue() != null) adasValues.put(en.getKey(), en.getValue().value);
             }
         }
-        AdasDashboardMapper.apply(m, adasUdp.isRunning(), adasValues);
+        AdasDashboardMapper.apply(m, adasUdp.isRunning(), adasValues, raw);
         Object lk = tel.get("locked");
         boolean lockKnown = (lk instanceof Boolean) || "true".equalsIgnoreCase(String.valueOf(lk)) || "false".equalsIgnoreCase(String.valueOf(lk));
         boolean locked = lockKnown && (Boolean.TRUE.equals(lk) || "true".equalsIgnoreCase(String.valueOf(lk)));

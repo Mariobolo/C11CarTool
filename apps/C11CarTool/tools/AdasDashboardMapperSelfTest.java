@@ -77,6 +77,65 @@ public final class AdasDashboardMapperSelfTest {
                 && "0".equals(m4.get("vehicle.adasLkaModeText")));
         ok("input values map not mutated", vals.size() == 12 && partial.size() == 2);
 
+        // [B3 实车后回退] raw.someip.<evt> 十六进制 → 仪表字段；UDP 有值时优先
+        Map<String, Object> raw = new LinkedHashMap<>();
+        raw.put("raw.someip.14102", "00000000");
+        raw.put("raw.someip.14113", "00000000");
+        raw.put("raw.someip.14130", "00000000");
+        raw.put("raw.someip.14128", "05000000");
+        raw.put("raw.someip.14141", "01000000");
+        raw.put("raw.someip.14144", "01000000");
+        raw.put("raw.someip.14180", "00000000");
+        Map<String, Object> m5 = base();
+        AdasDashboardMapper.apply(m5, false, new LinkedHashMap<Integer, String>(), raw);
+        ok("raw fallback: udpActive=false dataKnown=true source=raw",
+                Boolean.FALSE.equals(m5.get("vehicle.adasUdpActive"))
+                        && Boolean.TRUE.equals(m5.get("vehicle.adasDataKnown"))
+                        && "raw".equals(m5.get("vehicle.adasSource")));
+        ok("raw fallback decodes LE hex values",
+                "0".equals(m5.get("vehicle.adasAccModeText"))
+                        && "0".equals(m5.get("vehicle.adasAccWorkingText"))
+                        && "0".equals(m5.get("vehicle.adasLkaModeText"))
+                        && "5".equals(m5.get("vehicle.adasAebModeText"))
+                        && "1".equals(m5.get("vehicle.adas360CalibText"))
+                        && "1".equals(m5.get("vehicle.adasAccCalibText"))
+                        && "0".equals(m5.get("vehicle.adasAlcModeText")));
+        ok("raw missing events remain --", "--".equals(m5.get("vehicle.adasLccStatusText"))
+                && "--".equals(m5.get("vehicle.adasAebAvailableText")));
+        ok("raw fallback does not treat non-adas raw keys", "--".equals(m5.get("vehicle.adasAccAvailableText")));
+
+        Map<Integer, String> udp1 = new LinkedHashMap<>();
+        udp1.put(14128, "6");
+        Map<String, Object> m6 = base();
+        AdasDashboardMapper.apply(m6, true, udp1, raw);
+        ok("UDP overrides same event while raw fills others",
+                Boolean.TRUE.equals(m6.get("vehicle.adasUdpActive"))
+                        && "udp".equals(m6.get("vehicle.adasSource"))
+                        && "6".equals(m6.get("vehicle.adasAebModeText"))
+                        && "0".equals(m6.get("vehicle.adasAccModeText"))
+                        && "1".equals(m6.get("vehicle.adas360CalibText")));
+
+        Map<String, Object> m7 = base();
+        AdasDashboardMapper.apply(m7, true, vals, raw);
+        ok("full UDP values override raw on all present events",
+                "3".equals(m7.get("vehicle.adasAccModeText"))
+                        && "2".equals(m7.get("vehicle.adasLkaModeText"))
+                        && "6".equals(m7.get("vehicle.adasAebModeText")));
+
+        Map<String, Object> m8 = base();
+        AdasDashboardMapper.apply(m8, false, null, new LinkedHashMap<String, Object>());
+        ok("no UDP/no raw: dataKnown=false source=none, existing raw telemetry kept",
+                Boolean.FALSE.equals(m8.get("vehicle.adasDataKnown"))
+                        && "none".equals(m8.get("vehicle.adasSource"))
+                        && "5".equals(m8.get("vehicle.adasAebModeText"))
+                        && "--".equals(m8.get("vehicle.adasAccModeText")));
+        ok("decodeRawHex invalid/odd/empty safe",
+                "".equals(AdasSignalPolicy.decodeRawHex(null))
+                        && "".equals(AdasSignalPolicy.decodeRawHex(""))
+                        && "".equals(AdasSignalPolicy.decodeRawHex("123"))
+                        && "".equals(AdasSignalPolicy.decodeRawHex("ZZZZ"))
+                        && "5".equals(AdasSignalPolicy.decodeRawHex("05000000")));
+
         System.out.println("RESULT pass=" + pass + " fail=" + fail);
         if (fail != 0) System.exit(1);
     }

@@ -98,6 +98,11 @@ public final class AdasUdpClient {
     private volatile String lastStatus = "未启动";
     private volatile long lastEventAtMs = 0L;
     private volatile long eventCount = 0L;
+    /** [B3 实车诊断] 所有收到的 UDP 包分类计数：SD 报文 / NOTIFICATION / 其它（REQUEST 等）。 */
+    private volatile long packetCount = 0L;
+    private volatile long sdCount = 0L;
+    private volatile long notificationCount = 0L;
+    private volatile long otherPacketCount = 0L;
 
     public AdasUdpClient() { this(null, null, 0, 0, null); }
 
@@ -119,6 +124,10 @@ public final class AdasUdpClient {
     public String lastStatus() { return lastStatus; }
     public String localIp() { return localIp; }
     public long eventCount() { return eventCount; }
+    public long packetCount() { return packetCount; }
+    public long sdCount() { return sdCount; }
+    public long notificationCount() { return notificationCount; }
+    public long otherPacketCount() { return otherPacketCount; }
     public long lastEventAtMs() { return lastEventAtMs; }
     public int localPort() { return listenPort; }
 
@@ -231,6 +240,14 @@ public final class AdasUdpClient {
             int len = p.getLength();
             if (len < 16) continue;
             byte[] raw = Arrays.copyOfRange(p.getData(), p.getOffset(), p.getOffset() + len);
+            packetCount++;
+            int rsvc = ((raw[0] & 0xFF) << 8) | (raw[1] & 0xFF);
+            if (rsvc == 0xFFFF) {
+                sdCount++;
+                continue;
+            }
+            if ((raw[14] & 0xFF) == 0x02) notificationCount++;
+            else otherPacketCount++;
             Event ev = parseNotification(raw, System.currentTimeMillis());
             if (ev == null) continue;
             Entry prev = latest.get(ev.eventId);

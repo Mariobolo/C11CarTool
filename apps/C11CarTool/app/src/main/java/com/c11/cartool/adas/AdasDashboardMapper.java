@@ -19,33 +19,65 @@ public final class AdasDashboardMapper {
      * @param values    事件号 → 已解码文本；可为 null/空
      */
     public static void apply(Map<String, Object> m, boolean running, Map<Integer, String> values) {
-        if (m == null) return;
-        boolean hasAny = running && values != null && !values.isEmpty();
-        m.put("vehicle.adasUdpActive", hasAny);
-        putText(m, "vehicle.adasAccModeText", running, values, 14102);
-        putText(m, "vehicle.adasAccAvailableText", running, values, 14105);
-        putText(m, "vehicle.adasAccWorkingText", running, values, 14113);
-        putText(m, "vehicle.adasAlcModeText", running, values, 14180);
-        putText(m, "vehicle.adasAlcAvailableText", running, values, 14321);
-        putText(m, "vehicle.adasAebAvailableText", running, values, 14302);
-        putText(m, "vehicle.adasAebWorkingText", running, values, 14300);
-        putText(m, "vehicle.adasLccStatusText", running, values, 10114);
-        putText(m, "vehicle.adas360CalibText", running, values, 14141);
-        putText(m, "vehicle.adasAccCalibText", running, values, 14144);
-        // 既有字段：只有运行中且本次确有值才覆盖；否则保留调用方已写入的 raw 遥测结果/--
-        putOverride(m, "vehicle.adasAebModeText", running, values, 14128);
-        putOverride(m, "vehicle.adasLkaModeText", running, values, 14130);
+        apply(m, running, values, null);
     }
 
-    private static void putText(Map<String, Object> m, String field, boolean running,
+    /**
+     * [B3 实车后回退] 普通 App 的 UDP SD 订阅在本车收不到数据时的 Cart 内回退：
+     * 从底座已透传的 {@code raw.someip.<evt>} 十六进制值解码 ADAS 状态；UDP 仅在运行且有值时优先。
+     * 两者都没有时新字段为 "--"，既有 AEB/LKA 文本保持调用方原 raw 遥测映射不变。
+     */
+    public static void apply(Map<String, Object> m, boolean running, Map<Integer, String> values,
+                             Map<String, ?> rawSomeIp) {
+        if (m == null) return;
+        Map<Integer, String> merged = new java.util.LinkedHashMap<Integer, String>();
+        if (rawSomeIp != null) {
+            for (AdasSignalPolicy.Signal s : AdasSignalPolicy.signals()) {
+                Object v = rawSomeIp.get("raw.someip." + s.eventId);
+                if (v != null) {
+                    String d = AdasSignalPolicy.decodeRawHex(String.valueOf(v));
+                    if (!d.isEmpty()) merged.put(s.eventId, d);
+                }
+            }
+        }
+        int udpNonEmpty = 0;
+        if (running && values != null) {
+            for (Map.Entry<Integer, String> en : values.entrySet()) {
+                if (en.getValue() != null && !en.getValue().isEmpty()) {
+                    merged.put(en.getKey(), en.getValue());
+                    udpNonEmpty++;
+                }
+            }
+        }
+        boolean udpActive = running && udpNonEmpty > 0;
+        boolean any = !merged.isEmpty();
+        m.put("vehicle.adasUdpActive", udpActive);
+        m.put("vehicle.adasDataKnown", any);
+        m.put("vehicle.adasSource", udpActive ? "udp" : (any ? "raw" : "none"));
+        putText(m, "vehicle.adasAccModeText", merged, 14102);
+        putText(m, "vehicle.adasAccAvailableText", merged, 14105);
+        putText(m, "vehicle.adasAccWorkingText", merged, 14113);
+        putText(m, "vehicle.adasAlcModeText", merged, 14180);
+        putText(m, "vehicle.adasAlcAvailableText", merged, 14321);
+        putText(m, "vehicle.adasAebAvailableText", merged, 14302);
+        putText(m, "vehicle.adasAebWorkingText", merged, 14300);
+        putText(m, "vehicle.adasLccStatusText", merged, 10114);
+        putText(m, "vehicle.adas360CalibText", merged, 14141);
+        putText(m, "vehicle.adasAccCalibText", merged, 14144);
+        // 既有字段：只有运行中且本次确有值才覆盖；否则保留调用方已写入的 raw 遥测结果/--
+        putOverride(m, "vehicle.adasAebModeText", merged, 14128);
+        putOverride(m, "vehicle.adasLkaModeText", merged, 14130);
+    }
+
+    private static void putText(Map<String, Object> m, String field,
                                 Map<Integer, String> values, int evt) {
-        String v = (running && values != null) ? values.get(evt) : null;
+        String v = values != null ? values.get(evt) : null;
         m.put(field, (v == null || v.isEmpty()) ? "--" : v);
     }
 
-    private static void putOverride(Map<String, Object> m, String field, boolean running,
+    private static void putOverride(Map<String, Object> m, String field,
                                    Map<Integer, String> values, int evt) {
-        if (!running || values == null) return;
+        if (values == null) return;
         String v = values.get(evt);
         if (v != null && !v.isEmpty()) m.put(field, v);
     }

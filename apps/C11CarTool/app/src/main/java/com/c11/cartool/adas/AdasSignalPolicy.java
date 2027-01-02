@@ -78,6 +78,22 @@ public final class AdasSignalPolicy {
         return out;
     }
 
+    /** 把 raw.someip.&lt;evt&gt; 的十六进制负载（小端）解码为显示文本；非法/空返回空串。 */
+    public static String decodeRawHex(String hex) {
+        if (hex == null) return "";
+        String s = hex.trim();
+        if (s.isEmpty() || (s.length() & 1) != 0) return "";
+        try {
+            byte[] b = new byte[s.length() / 2];
+            for (int i = 0; i < b.length; i++) {
+                b[i] = (byte) Integer.parseInt(s.substring(i * 2, i * 2 + 2), 16);
+            }
+            return decode(b);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     /** 解码 ADAS 事件负载为显示文本。空/异常负载返回空串/十六进制，不抛异常。 */
     public static String decode(byte[] p) {
         if (p == null || p.length == 0) return "";

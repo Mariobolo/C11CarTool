@@ -147,6 +147,9 @@ public final class AdasUdpLoopbackSelfTest {
         ok("second allowlisted event 14113=5 accepted", waitEntry(client, 14113, "5", 1, 3000));
         ok("snapshot now has two event ids", client.snapshot().size() == 2 && client.eventCount() == 3);
         ok("no event callback for filtered ids", !callbacks.contains(14200) && callbacks.contains(14113));
+        ok("diagnostic counters: 6 packets = 0 SD + 5 notifications + 1 other",
+                client.packetCount() == 6 && client.sdCount() == 0
+                        && client.notificationCount() == 5 && client.otherPacketCount() == 1);
 
         ok("statuses captured start/listen", statuses.size() >= 1 && statuses.get(0).contains("启动"));
         client.stop();

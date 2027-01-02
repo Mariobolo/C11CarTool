@@ -1360,7 +1360,10 @@ public final class MainActivity extends Activity {
         if (adasUdpStatus != null) {
             adasUdpStatus.setText("ADAS UDP：" + (c.isRunning() ? "运行中" : "未运行")
                     + " · " + c.lastStatus()
-                    + "\n事件累计 " + c.eventCount() + " · 最近事件 " + last
+                    + "\n事件累计 " + c.eventCount()
+                    + " · 收包 " + c.packetCount() + "（SD " + c.sdCount()
+                    + " / 通知 " + c.notificationCount() + " / 其他 " + c.otherPacketCount() + "）"
+                    + " · 最近事件 " + last
                     + " · 组播 " + AdasUdpClient.SD_MCAST + ":" + AdasUdpClient.SD_PORT
                     + " · 订阅 36931/36932/17424 · 本地 " + c.localIp() + ":" + AdasUdpClient.LISTEN_PORT);
         }
