@@ -158,13 +158,21 @@ try {
     Log "TAPPED START at ($($tap.X),$($tap.Y))"
 
     $recording = $false
+    $startupOffline = $false
     for ($i = 0; $i -lt 8; $i++) {
         Start-Sleep -Seconds 2
-        if (-not (Test-DeviceOnline)) { continue }
+        if (-not (Test-DeviceOnline)) { $startupOffline = $true; continue }
         $svc = Get-ServiceText
         if ($svc -match 'RecordService') { $recording = $true; break }
     }
-    if (-not $recording) { Log 'ERROR RecordService not observed after start; abort'; exit 5 }
+    if (-not $recording) {
+        if ($startupOffline) {
+            Log 'ERROR device offline while confirming RecordService after start; abort (recording unconfirmed; no stop tap sent)'
+        } else {
+            Log 'ERROR RecordService not observed after start; abort'
+        }
+        exit 5
+    }
     Log 'RecordService observed running; soak timer active'
 
     $nextProgress = 60
