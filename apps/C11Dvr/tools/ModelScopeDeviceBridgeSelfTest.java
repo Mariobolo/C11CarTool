@@ -18,6 +18,11 @@ import java.util.function.BooleanSupplier;
 /** 纯内存假 Transport/Source + 可控时钟；不联网、不接触相机/车机。 */
 public final class ModelScopeDeviceBridgeSelfTest {
     private static int pass = 0, fail = 0;
+    private static final String STATE_FRONT = "{\"type\":\"state\",\"state\":\"capturing\",\"channel\":\"front\"}";
+    private static final String STATE_AROUND = "{\"type\":\"state\",\"state\":\"capturing\",\"channel\":\"around\"}";
+    private static final String STATE_INSIDE = "{\"type\":\"state\",\"state\":\"capturing\",\"channel\":\"inside\"}";
+    private static final String STATE_STOPPED = "{\"type\":\"state\",\"state\":\"stopped\"}";
+    private static final String STATE_ERROR = "{\"type\":\"state\",\"state\":\"error\",\"message\":\"source start failed\"}";
     private static void ok(String name, boolean cond) {
         if (cond) { pass++; System.out.println("PASS " + name); }
         else { fail++; System.out.println("FAIL " + name); }
@@ -65,6 +70,13 @@ public final class ModelScopeDeviceBridgeSelfTest {
             return n;
         }
     }
+    private static int countState(List<String> texts, String exact) {
+        synchronized (texts) {
+            int n = 0;
+            for (String t : texts) if (exact.equals(t)) n++;
+            return n;
+        }
+    }
     private static byte[][] findConfigKeyPair(List<byte[]> sent) {
         synchronized (sent) {
             for (int i = 1; i < sent.size(); i++) {
@@ -80,6 +92,7 @@ public final class ModelScopeDeviceBridgeSelfTest {
     private static final class FakeTransport implements ModelScopeDeviceBridge.Transport {
         final BlockingQueue<Frame> incoming = new LinkedBlockingQueue<>();
         final List<byte[]> sent = Collections.synchronizedList(new ArrayList<byte[]>());
+        final List<String> texts = Collections.synchronizedList(new ArrayList<String>());
         final AtomicBoolean closed = new AtomicBoolean(false);
         volatile boolean failSend = false;
 
@@ -88,6 +101,10 @@ public final class ModelScopeDeviceBridgeSelfTest {
         @Override public void sendBinary(byte[] data) throws IOException {
             if (failSend) throw new IOException("fake send failure");
             sent.add(data.clone());
+        }
+        @Override public void sendText(String text) throws IOException {
+            if (failSend) throw new IOException("fake send failure");
+            texts.add(text);
         }
         @Override public Frame readMessage() throws IOException, ProtocolException {
             while (!closed.get()) {
@@ -156,6 +173,7 @@ public final class ModelScopeDeviceBridgeSelfTest {
             ok("non-key frame sent after key", b.offerFrame(false, 163456L, new byte[]{0,0,0,1,0x41}) && waitFor(() -> tr.sent.size() > sentBeforeDelta && lastIsNonKeyFrame(tr.sent), 1500));
             long bytesExpected = totalBytes(tr.sent);
             ok("txBytes counts packet bytes", b.stats().txBytes == bytesExpected);
+            ok("strict mode sends no device state text", tr.texts.isEmpty() && b.stats().txStateMessages == 0);
 
             // same-channel refresh: no restart
             clock.set(3000L);
@@ -299,16 +317,20 @@ public final class ModelScopeDeviceBridgeSelfTest {
                             && bR.state() == RemoteViewSession.State.IDLE && !bR.isUserEnabled());
             bR.setUserEnabled(true);
             ok("relay pending watch starts front(id2) only after explicit user enable",
-                    waitFor(() -> bR.activeChannel() == 2, 1500) && srcR.started.equals(Collections.singletonList(2))
-                            && bR.state() == RemoteViewSession.State.STREAMING && bR.stats().lastError.isEmpty());
+                    waitFor(() -> bR.activeChannel() == 2 && trR.texts.contains(STATE_FRONT), 1500) && srcR.started.equals(Collections.singletonList(2))
+                            && bR.state() == RemoteViewSession.State.STREAMING && bR.stats().lastError.isEmpty()
+                            && bR.stats().txStateMessages >= 1);
+            int statesAfterFront = trR.texts.size();
             trR.pushText("{\"type\":\"ping\"}");
             ok("relay ping ignored without error or stopping stream",
                     waitFor(() -> bR.stats().rxControls == 2, 1500) && bR.activeChannel() == 2
-                            && bR.state() == RemoteViewSession.State.STREAMING && bR.stats().lastError.isEmpty());
+                            && bR.state() == RemoteViewSession.State.STREAMING && bR.stats().lastError.isEmpty()
+                            && trR.texts.size() == statesAfterFront);
             clockR.set(clockR.get() + 10000L);
             Thread.sleep(350L);
-            ok("relay persistent watch survives >4000ms without server seq renewal",
-                    bR.activeChannel() == 2 && bR.state() == RemoteViewSession.State.STREAMING && srcR.stops == 0);
+            ok("relay persistent watch survives >4000ms without server seq renewal and emits 10s capturing heartbeat",
+                    waitFor(() -> countState(trR.texts, STATE_FRONT) >= 2, 1500)
+                            && bR.activeChannel() == 2 && bR.state() == RemoteViewSession.State.STREAMING && srcR.stops == 0);
             ok("relay mode media still sends 0x01 config then 0x02 keyframe with pts",
                     bR.offerConfig(new byte[]{1,2,3,4,5,6})
                             && bR.offerFrame(true, 555L, new byte[]{0,0,0,1,0x65})
@@ -316,28 +338,28 @@ public final class ModelScopeDeviceBridgeSelfTest {
                             && isPacket(trR.sent.get(trR.sent.size() - 1), RemoteStreamPacket.TYPE_FRAME, Boolean.TRUE, 555L));
             trR.pushText("{\"type\":\"watch\",\"channel\":\"around\"}");
             ok("relay channel switch to around(id1) without seq stops old and starts new",
-                    waitFor(() -> bR.activeChannel() == 1, 1500) && srcR.started.equals(java.util.Arrays.asList(2, 1))
+                    waitFor(() -> bR.activeChannel() == 1 && trR.texts.contains(STATE_AROUND), 1500) && srcR.started.equals(java.util.Arrays.asList(2, 1))
                             && srcR.stops >= 1 && bR.state() == RemoteViewSession.State.STREAMING);
             trR.pushText("{\"type\":\"watch\",\"channel\":\"inside\"}");
             ok("relay channel switch to inside(id0) without seq works",
-                    waitFor(() -> bR.activeChannel() == 0, 1500) && srcR.started.equals(java.util.Arrays.asList(2, 1, 0)));
+                    waitFor(() -> bR.activeChannel() == 0 && trR.texts.contains(STATE_INSIDE), 1500) && srcR.started.equals(java.util.Arrays.asList(2, 1, 0)));
             trR.pushText("{\"type\":\"watch\",\"channel\":\"rear\"}");
             ok("relay invalid channel sets bad control command without dropping active stream",
                     waitFor(() -> "bad control command".equals(bR.stats().lastError), 1500) && bR.activeChannel() == 0
                             && bR.state() == RemoteViewSession.State.STREAMING && !bR.isClosed());
             trR.pushText("{\"type\":\"watch\",\"channel\":\"front\"}");
             ok("relay valid watch after malformed control recovers and clears error",
-                    waitFor(() -> bR.activeChannel() == 2 && bR.stats().lastError.isEmpty(), 1500)
+                    waitFor(() -> bR.activeChannel() == 2 && bR.stats().lastError.isEmpty() && countState(trR.texts, STATE_FRONT) >= 3, 1500)
                             && srcR.started.equals(java.util.Arrays.asList(2, 1, 0, 2)));
             int stopsBeforeRelayStop = srcR.stops;
             trR.pushText("{\"type\":\"stop\"}");
             ok("relay stop without seq stops source and clears active channel",
-                    waitFor(() -> bR.activeChannel() == -1, 1500) && srcR.stops > stopsBeforeRelayStop
+                    waitFor(() -> bR.activeChannel() == -1 && trR.texts.contains(STATE_STOPPED), 1500) && srcR.stops > stopsBeforeRelayStop
                             && bR.state() == RemoteViewSession.State.IDLE);
             ok("relay offerFrame rejected after stop", !bR.offerFrame(true, 9L, new byte[]{0,0,0,1,0x65}));
             trR.pushText("{\"type\":\"watch\",\"channel\":\"front\"}");
             ok("relay new watch after stop restarts same channel",
-                    waitFor(() -> bR.activeChannel() == 2, 1500) && srcR.started.equals(java.util.Arrays.asList(2, 1, 0, 2, 2))
+                    waitFor(() -> bR.activeChannel() == 2 && countState(trR.texts, STATE_FRONT) >= 4, 1500) && srcR.started.equals(java.util.Arrays.asList(2, 1, 0, 2, 2))
                             && bR.state() == RemoteViewSession.State.STREAMING);
             // stop, then source failure, then retry with another seq-less watch
             trR.pushText("{\"type\":\"stop\"}");
@@ -345,12 +367,12 @@ public final class ModelScopeDeviceBridgeSelfTest {
             srcR.failStart = true;
             trR.pushText("{\"type\":\"watch\",\"channel\":\"around\"}");
             ok("relay source start failure stays IDLE and reports source error",
-                    waitFor(() -> bR.stats().lastError.startsWith("source start failed"), 1500)
+                    waitFor(() -> bR.stats().lastError.startsWith("source start failed") && trR.texts.contains(STATE_ERROR), 1500)
                             && bR.activeChannel() == -1 && bR.state() == RemoteViewSession.State.IDLE);
             srcR.failStart = false;
             trR.pushText("{\"type\":\"watch\",\"channel\":\"around\"}");
             ok("relay retries seq-less watch after source failure and starts around(id1)",
-                    waitFor(() -> bR.activeChannel() == 1, 1500) && bR.state() == RemoteViewSession.State.STREAMING
+                    waitFor(() -> bR.activeChannel() == 1 && countState(trR.texts, STATE_AROUND) >= 2, 1500) && bR.state() == RemoteViewSession.State.STREAMING
                             && bR.stats().lastError.isEmpty());
             int stopsBeforeRelayPeer = srcR.stops;
             trR.close();
@@ -369,14 +391,16 @@ public final class ModelScopeDeviceBridgeSelfTest {
             waitFor(() -> bR2.activeChannel() == 0, 1500);
             bR2.setUserEnabled(false);
             ok("relay user disable stops active stream immediately",
-                    bR2.activeChannel() == -1 && srcR2.stops >= 1 && bR2.state() == RemoteViewSession.State.IDLE);
+                    bR2.activeChannel() == -1 && srcR2.stops >= 1 && bR2.state() == RemoteViewSession.State.IDLE
+                            && waitFor(() -> trR2.texts.contains(STATE_STOPPED), 1500));
+            int statesAfterDisable = trR2.texts.size();
             bR2.setUserEnabled(true);
             Thread.sleep(150L);
             ok("relay re-enable without new watch stays idle",
-                    bR2.activeChannel() == -1 && srcR2.started.equals(Collections.singletonList(0)));
+                    bR2.activeChannel() == -1 && srcR2.started.equals(Collections.singletonList(0)) && trR2.texts.size() == statesAfterDisable);
             trR2.pushText("{\"type\":\"watch\",\"channel\":\"front\"}");
             ok("relay watch after re-enable works",
-                    waitFor(() -> bR2.activeChannel() == 2, 1500) && srcR2.started.equals(java.util.Arrays.asList(0, 2)));
+                    waitFor(() -> bR2.activeChannel() == 2 && trR2.texts.contains(STATE_FRONT), 1500) && srcR2.started.equals(java.util.Arrays.asList(0, 2)));
             bR2.close();
         } catch (Throwable t) {
             fail++;

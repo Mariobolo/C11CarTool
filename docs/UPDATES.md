@@ -62,12 +62,12 @@
 
 ## C11Dvr
 
-**当前离线候选：`0.1.0-rc.33 / versionCode 34`**（未发布、未装车；按负责人决定已恢复 DVR 录像主线推进，Media 仍暂停）
+**当前离线候选：`0.1.0-rc.34 / versionCode 35`**（未发布、未装车；按负责人决定已恢复 DVR 录像主线推进，Media 仍暂停）
 
 - **车机当前实装基线：`0.1.0-rc.23 / versionCode 24`**。实车已验证四路 HEVC 1280×960@25 录制/回放、1/3 分钟自动切段、外置 SAF 盘落盘与收尾；60 分钟行驶烤机仅确认到连续约 48 分 21 秒、12 轮 48 文件 `finalizeSaf ok` 零错误，随后车机离线，**最终停止与 60 分钟完整验收尚未完成**。
-- **rc.24–rc.33 为离线候选，均未安装**：远程查看协议准备（配置/WSS 客户端/流包/队列/控制命令/会话状态机）；rc.30 纯 Java 哨兵运动检测器（17/17）；rc.31 帧直通 `FrameFeedHub`（17/17）；rc.32 `ModelScopeDeviceBridge` 设备端发布控制器（初版仅假对象自测）；**rc.33 修正为兼容真实 LpCam 魔搭服务端控制面**——字符串通道 `front/around/inside`（映射 2/1/0）、无 seq 的 watch/stop、忽略 20s 空闲 `ping`、RELAY 模式不因本地 4s 超时误停（由服务端 stop/断线停源）、默认关闭时待处理 watch 仅在用户显式开启后启动，并新增可配置 `User-Agent`；`ModelScopeDeviceBridgeSelfTest` **57/57**，另用私有回环仿真器做真实 TCP WebSocket 联调 **10/10**。
-- **统一离线回归**：14 类 **398 项全过** + 真实自签 TLS 回环 3/3。仅纯 JVM/本机回环协议验证，**不包含真实相机/编码器接线、真实 FastAPI LpCam 服务端验证、TLS/魔搭网关实测、文件/回放通道、设置 UI 或上车验收**。
-- **待办**：车机上线后按内部规划执行 ADS 只读实车收包与 DVR 行驶录像/60 分钟收尾；远程真实推流仍需真实 AIS→H.264 取流编码 Source、魔搭空间部署/授权与实车在线验证。Media 仍暂停。
+- **rc.24–rc.34 为离线候选，均未安装**：远程查看协议准备；rc.30 哨兵运动检测器（17/17）；rc.31 帧直通 `FrameFeedHub`（17/17）；rc.32 设备端发布控制器初版；rc.33 按真实 LpCam 控制面修正（字符串通道 `front/around/inside`→2/1/0、无 seq watch/stop、忽略 `ping`、持续观看不被本地 4s 误停、可配 `User-Agent`）；**rc.34 补全 device state 文本上报**（`capturing`+channel / `stopped` / `error`，10s 心跳，经真实 WebSocket TEXT 帧串行发送；`ModelScopeDeviceBridgeSelfTest` **58/58**）。
+- **统一离线回归**：14 类 **399 项全过** + 真实自签 TLS 回环 3/3。私有回环协议仿真联调 **10/10**（真实 TCP WebSocket、假凭据；校验 0x01/0x02 字节与 `capturing front→around→inside→stopped` 状态序列）。仅纯 JVM/本机回环验证，**不包含真实相机/编码器接线、真实 FastAPI LpCam 服务端或魔搭网关/TLS 实测、文件/回放通道、设置 UI 或上车验收**；未上报 fps/码率等未测指标。
+- **待办**：车机上线后执行 ADS 只读实车收包与 DVR 行驶录像/60 分钟收尾；远程真实推流仍需真实 AIS→H.264 取流编码 Source、魔搭空间部署/授权与实车在线验证。Media 仍暂停。
 
 ## C11Media
 

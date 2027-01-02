@@ -7,10 +7,11 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
 /**
- * [0.1.0-rc.33 魔搭/LpCam 兼容修正] 车机端设备发布控制器（纯 Java，无 Android/相机实现）。
+ * [0.1.0-rc.34 魔搭/LpCam 兼容补全] 车机端设备发布控制器（纯 Java，无 Android/相机实现）。
  *
  * <p>对接车友推荐的魔搭（ModelScope）创空间接口，按 LpCam 0.1.0/0.2.0 源码核对的真实线格式实现：
  * 媒体 0x01/0x02 一致；控制为字符串通道 watch（front=2/around=1/inside=0）、无 seq 的 stop、20s 空闲 ping。
@@ -33,7 +34,8 @@ import java.util.function.LongSupplier;
  *
  * <p>边界：本类不包含真实相机取流、H264 编码器或 Android 服务/设置UI；Source 需后续接 DVR 的
  * 按需单路 AIS 取流+编码（不能与本地四路录制抢相机，需实车仲裁）；未接真实魔搭/TLS/车机验证；
- * 未上报 device state 文本（网页可能无 fps/状态细节，不影响视频）；未实现 0.2.0 文件/回放通道。</p>
+ * rc.34 在 RELAY 模式通过 WebSocket TEXT 上报 LpCam 0.2.0 兼容的 device state（capturing+channel /
+ * stopped / error，10s 心跳；不含 fps/码率等未测指标）；未实现 0.2.0 文件/回放通道。</p>
  */
 public final class ModelScopeDeviceBridge implements Closeable {
     public static final String DEVICE_PATH = "/ws/device";
@@ -51,6 +53,8 @@ public final class ModelScopeDeviceBridge implements Closeable {
     /** WebSocket 传输抽象；生产为 RemoteWebSocketClient 适配器，测试可注入内存假 Transport。 */
     public interface Transport extends Closeable {
         void sendBinary(byte[] data) throws IOException;
+        /** 发送文本消息（RELAY 模式的 device state；STRICT 模式不会调用）。 */
+        void sendText(String text) throws IOException;
         Frame readMessage() throws IOException, ProtocolException;
         boolean isClosed();
     }
@@ -59,6 +63,7 @@ public final class ModelScopeDeviceBridge implements Closeable {
         private final RemoteWebSocketClient client;
         ClientTransport(RemoteWebSocketClient client) { this.client = client; }
         @Override public void sendBinary(byte[] data) throws IOException { client.sendBinary(data); }
+        @Override public void sendText(String text) throws IOException { client.sendText(text); }
         @Override public Frame readMessage() throws IOException, ProtocolException { return client.readMessage(); }
         @Override public boolean isClosed() { return client.isClosed(); }
         @Override public void close() { client.close(); }
@@ -69,6 +74,7 @@ public final class ModelScopeDeviceBridge implements Closeable {
         public final int activeChannel;
         public final long txPackets;
         public final long txBytes;
+        public final long txStateMessages;
         public final long droppedByQueue;
         public final long droppedNoChannel;
         public final int queueSize;
@@ -82,6 +88,7 @@ public final class ModelScopeDeviceBridge implements Closeable {
             this.activeChannel = b.activeChannel;
             this.txPackets = b.txPackets;
             this.txBytes = b.txBytes;
+            this.txStateMessages = b.txStateMessages;
             this.droppedByQueue = b.queue.framesDropped();
             this.droppedNoChannel = b.droppedNoChannel;
             this.queueSize = b.queue.size();
@@ -102,9 +109,12 @@ public final class ModelScopeDeviceBridge implements Closeable {
     private long relaySeq = 0L;
     private volatile int pendingRelayChannel = -1;
     private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final AtomicReference<String> pendingState = new AtomicReference<String>();
     private volatile int activeChannel = -1;
     private volatile long txPackets = 0;
     private volatile long txBytes = 0;
+    private volatile long txStateMessages = 0;
+    private volatile long lastStateAtMs = 0;
     private volatile long droppedNoChannel = 0;
     private volatile long rxControls = 0;
     private volatile long lastControlAtMs = 0;
@@ -158,11 +168,13 @@ public final class ModelScopeDeviceBridge implements Closeable {
         } catch (Throwable t) {
             lastError = "source start failed: " + t.getClass().getSimpleName();
             activeChannel = -1;
+            queueStateError();
             return false;
         }
         activeChannel = channel;
         queue.clearOutgoing();
         lastError = "";
+        queueStateCapturing(channel);
         return true;
     }
 
@@ -170,6 +182,35 @@ public final class ModelScopeDeviceBridge implements Closeable {
         activeChannel = -1;
         queue.clearOutgoing();
         try { source.stopChannel(); } catch (Throwable t) { lastError = "source stop failed: " + t.getClass().getSimpleName(); }
+        queueStateStopped();
+    }
+
+    // ---- device state text (LpCam 0.2.0 /ws/device text JSON: type=state; server merges state/channel/message) ----
+    private static String relayChannelKey(int channel) {
+        if (channel == 2) return "front";
+        if (channel == 1) return "around";
+        if (channel == 0) return "inside";
+        return null;
+    }
+
+    private void queueStateCapturing(int channel) {
+        if (mode != ControlMode.RELAY) return;
+        String key = relayChannelKey(channel);
+        if (key == null) return;
+        pendingState.set("{\"type\":\"state\",\"state\":\"capturing\",\"channel\":\"" + key + "\"}");
+        lastStateAtMs = clockMs.getAsLong();
+    }
+
+    private void queueStateStopped() {
+        if (mode != ControlMode.RELAY) return;
+        pendingState.set("{\"type\":\"state\",\"state\":\"stopped\"}");
+        lastStateAtMs = clockMs.getAsLong();
+    }
+
+    private void queueStateError() {
+        if (mode != ControlMode.RELAY) return;
+        pendingState.set("{\"type\":\"state\",\"state\":\"error\",\"message\":\"source start failed\"}");
+        lastStateAtMs = clockMs.getAsLong();
     }
 
     /** 显式启用本机远程订阅（默认关闭；上层设置UI在用户开启后才应调用）。 */
@@ -277,6 +318,16 @@ public final class ModelScopeDeviceBridge implements Closeable {
 
     private void senderLoop() {
         while (!closed.get()) {
+            String stateText = pendingState.getAndSet(null);
+            if (stateText != null) {
+                try {
+                    transport.sendText(stateText);
+                    txStateMessages++;
+                } catch (Throwable t) {
+                    fail("send failed: " + t.getClass().getSimpleName(), true);
+                    return;
+                }
+            }
             byte[] packet = queue.poll();
             if (packet == null) {
                 try { Thread.sleep(5L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
@@ -296,7 +347,13 @@ public final class ModelScopeDeviceBridge implements Closeable {
     private void tickLoop() {
         while (!closed.get()) {
             try {
-                session.tick(clockMs.getAsLong());
+                long now = clockMs.getAsLong();
+                session.tick(now);
+                if (mode == ControlMode.RELAY && !closed.get() && session.isEnabled()
+                        && session.state() == RemoteViewSession.State.STREAMING && activeChannel >= 0
+                        && pendingState.get() == null && now - lastStateAtMs >= 10_000L) {
+                    queueStateCapturing(activeChannel);
+                }
                 Thread.sleep(100L);
             } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
             catch (Throwable t) { lastError = "tick failed: " + t.getClass().getSimpleName(); }

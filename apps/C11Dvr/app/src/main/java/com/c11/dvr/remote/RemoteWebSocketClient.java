@@ -188,6 +188,28 @@ public final class RemoteWebSocketClient implements Closeable {
         }
     }
 
+    /** 发送一条完整文本消息（单帧 FIN=1、UTF-8、客户端掩码；用于 device state 等低速率控制/状态文本）。 */
+    public void sendText(String text) throws IOException {
+        if (text == null) throw new IOException("text required");
+        byte[] payload = text.getBytes(StandardCharsets.UTF_8);
+        synchronized (writeLock) {
+            if (closed) throw new IOException("websocket closed");
+            byte[] frame;
+            try {
+                frame = RemoteWebSocketFrame.encodeClient(RemoteWebSocketFrame.OP_TEXT, payload, true);
+            } catch (ProtocolException e) {
+                throw new IOException("encode failed: " + e.getMessage());
+            }
+            try {
+                out.write(frame);
+                out.flush();
+            } catch (IOException e) {
+                markClosed();
+                throw e;
+            }
+        }
+    }
+
     private void sendControl(int opcode, byte[] payload) throws IOException {
         synchronized (writeLock) {
             if (closed) throw new IOException("websocket closed");
